@@ -193,6 +193,33 @@ struct ClaudeCodeMonitorTests {
 
     // MARK: - Sessions sans nouvelles
 
+    @Test func clickOpensTheSessionAppOrTheNotch() async throws {
+        var revealed: [pid_t] = []
+        var opened: [String] = []
+        monitor.revealSession = { pid, _, _ in
+            revealed.append(pid)
+            return true
+        }
+        monitor.openInNotch = { opened.append($0) }
+
+        send("PreToolUse", ["tool_name": "Bash", "_claude_pid": Int32(4242)])
+        monitor.focus("s1")
+        for _ in 0..<50 where revealed.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(revealed == [4242])
+        #expect(opened.isEmpty)
+
+        // App introuvable : la session s'ouvre dans l'encoche.
+        monitor.revealSession = { _, _, _ in false }
+        monitor.focus("s1")
+        for _ in 0..<50 where opened.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(opened == ["s1"])
+
+        // Session fermée : directement dans l'encoche.
+        send("SessionEnd", session: "s1")
+        monitor.focus("s1")
+        #expect(opened == ["s1", "s1"])
+    }
+
     @Test func parallelAgentDoesNotCancelARequest() {
         send("PreToolUse", ["tool_name": "Bash", "tool_use_id": "t1", "tool_input": ["command": "rm -rf build"]])
         askPermission()

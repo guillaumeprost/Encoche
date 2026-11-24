@@ -193,10 +193,23 @@ final class ClaudeCodeMonitor {
         hooksInstalled = ClaudeHooksInstaller.isInstalled()
     }
 
-    /// Ramène au premier plan l'app où tourne la session (terminal, éditeur, app Claude…).
+    /// Ramène au premier plan l'app où tourne la session (terminal sur le bon onglet, conversation
+    /// de l'app Claude, éditeur…). Session fermée ou app introuvable : la session s'ouvre dans l'encoche.
     func focus(_ sessionID: String) {
-        guard let pid = sessions.first(where: { $0.id == sessionID })?.pid else { return }
-        ProcessOwner.activateApp(of: pid)
+        let session = sessions.first { $0.id == sessionID }
+        guard let session, session.state != .inactive, let pid = session.pid else {
+            openInNotch(sessionID)
+            return
+        }
+        Task {
+            let shown = await revealSession(pid, session.title, sessionID)
+            if !shown { openInNotch(sessionID) }
+        }
+    }
+
+    /// Remplaçable dans les tests (pas d'AppleScript ni de changement d'app).
+    @ObservationIgnored var revealSession: @MainActor (pid_t, String?, String) async -> Bool = { pid, title, id in
+        await ClaudeReply.reveal(process: pid, sessionTitle: title, cliID: id)
     }
 
     /// Envoie un message à la session : tapé dans son terminal, écrit dans sa conversation de
@@ -321,7 +334,8 @@ final class ClaudeCodeMonitor {
             if let permission { self?.decide(permission, decision) }
         }
         let focus: @MainActor () -> Void = { [weak self] in self?.focus(sessionID) }
-        let open: @MainActor () -> Void = { [weak self] in self?.openInNotch(sessionID) }
+        // Un clic sur la notification : l'app de la session (sinon l'encoche).
+        let open: @MainActor () -> Void = { [weak self] in self?.focus(sessionID) }
         // Question à choix : un bouton par réponse.
         let alert =
             (tool == "AskUserQuestion" ? ClaudeAlerts.question(permission, decide: decide, focus: focus) : nil)
@@ -628,7 +642,7 @@ final class ClaudeCodeMonitor {
                 session, reply: reply ?? info?.lastMessage,
                 choose: { [weak self] option in self?.sendChoice(option, to: id) },
                 focus: { [weak self] in self?.focus(id) },
-                open: { [weak self] in self?.openInNotch(id) })
+                open: { [weak self] in self?.focus(id) })
             // Réponses proposées : retirée si tu réponds directement dans Claude.
             if session.choices != nil { trackWaitingAlert(alert, of: id) }
             postClaudeAlert(alert, of: id)

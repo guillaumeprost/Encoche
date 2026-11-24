@@ -6,7 +6,7 @@ import Foundation
 enum ClaudeAlerts {
     typealias Decide = @MainActor (PendingPermission.Decision) -> Void
     typealias Focus = @MainActor () -> Void
-    /// Ouvre la session dans l'encoche (onglet Claude) : détail, aperçu et réponse en entier.
+    /// Un clic sur la notification : l'app où tourne la session, ou à défaut la session dans l'encoche.
     typealias Open = @MainActor () -> Void
 
     /// Demande de permission : Refuser, Terminal, Toujours (si Claude Code le propose), Autoriser.

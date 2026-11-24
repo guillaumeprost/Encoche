@@ -230,3 +230,28 @@ struct ClaudePermissionRulesTests {
         #expect(ClaudePermissionRules.describe([]) == nil)
     }
 }
+
+/// Conversations de l'app Claude, retrouvées à partir de la session Claude Code.
+struct ClaudeAppSessionsTests {
+    @Test func findsTheAppConversationOfASession() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folder = root.appendingPathComponent("acct/org")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let entries: [(String, [String: Any])] = [
+            ("local_aaa", ["sessionId": "local_aaa", "cliSessionId": "cli-1", "isArchived": false]),
+            ("local_bbb", ["sessionId": "local_bbb", "cliSessionId": "cli-2", "isArchived": true]),
+        ]
+        for (name, entry) in entries {
+            try JSONSerialization.data(withJSONObject: entry).write(to: folder.appendingPathComponent("\(name).json"))
+        }
+        #expect(ClaudeAppSessions.localID(forCLISession: "cli-1", root: root) == "local_aaa")
+        // Archivée ou inconnue : rien.
+        #expect(ClaudeAppSessions.localID(forCLISession: "cli-2", root: root) == nil)
+        #expect(ClaudeAppSessions.localID(forCLISession: "cli-3", root: root) == nil)
+        #expect(
+            ClaudeAppSessions.url(forLocalSession: "local_aaa")?.absoluteString
+                == "claude://code/continue?session=local_aaa&source=desktop_action")
+        #expect(ClaudeAppSessions.url(forLocalSession: "local_a&b=c") == nil)
+    }
+}

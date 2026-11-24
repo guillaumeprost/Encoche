@@ -18,13 +18,6 @@ enum ProcessOwner {
         return nil
     }
 
-    /// Ramène au premier plan l'app où tourne ce processus.
-    @discardableResult
-    static func activateApp(of pid: pid_t) -> Bool {
-        guard let app = app(of: pid) else { return false }
-        return app.activate()
-    }
-
     /// Terminal du processus (`/dev/ttys003`), ou `nil` s'il n'en a pas (app Claude…).
     static func ttyPath(of pid: pid_t) -> String? {
         guard let device = info(of: pid)?.kp_eproc.e_tdev, device != -1,

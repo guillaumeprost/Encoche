@@ -115,6 +115,87 @@ enum ClaudeReply {
         }
     }
 
+    /// Met au premier plan l'app où tourne la session, sur son onglet (Terminal, iTerm) ou sa
+    /// conversation (app Claude). `false` si l'app est introuvable.
+    static func reveal(process pid: pid_t, sessionTitle: String?, cliID: String? = nil) async -> Bool {
+        guard let app = ProcessOwner.app(of: pid) else { return false }
+        let tty = ProcessOwner.ttyPath(of: pid)
+        switch (app.bundleIdentifier, tty) {
+        case (terminalID, let tty?):
+            let script = """
+                tell application id "\(terminalID)"
+                    repeat with w in windows
+                        repeat with t in tabs of w
+                            if tty of t is "\(tty)" then
+                                set selected of t to true
+                                set index of w to 1
+                                activate
+                                return "ok"
+                            end if
+                        end repeat
+                    end repeat
+                end tell
+                return "missing"
+                """
+            if await AppleScriptRunner.run(script, cached: false)?.stringValue == "ok" { return true }
+        case (iTermID, let tty?):
+            let script = """
+                tell application id "\(iTermID)"
+                    repeat with w in windows
+                        repeat with t in tabs of w
+                            repeat with s in sessions of t
+                                if tty of s is "\(tty)" then
+                                    tell w to select
+                                    tell t to select
+                                    tell s to select
+                                    activate
+                                    return "ok"
+                                end if
+                            end repeat
+                        end repeat
+                    end repeat
+                end tell
+                return "missing"
+                """
+            if await AppleScriptRunner.run(script, cached: false)?.stringValue == "ok" { return true }
+        case (claudeAppID, _):
+            // Lien de l'app vers la conversation de la session : elle s'ouvre directement dessus.
+            if let cliID,
+                let localID = await Task.detached(operation: { ClaudeAppSessions.localID(forCLISession: cliID) }).value,
+                let url = ClaudeAppSessions.url(forLocalSession: localID),
+                (try? await NSWorkspace.shared.open(url, configuration: .init())) != nil
+            {
+                return true
+            }
+            await bringToFront(app)
+            // Sinon, sa conversation par son titre (clic dans la barre latérale).
+            let appPID = pid_t(app.processIdentifier)
+            await Task.detached {
+                raiseMainWindow(ofAppWith: appPID)
+                _ = composer(inAppWith: appPID, conversation: sessionTitle)
+            }.value
+            return true
+        default:
+            break
+        }
+        await bringToFront(app)
+        return true
+    }
+
+    /// Premier plan fiable depuis l'encoche : macOS peut ignorer `activate()` venant d'une app qui
+    /// n'est pas active ; rouvrir l'app (déjà lancée) l'amène toujours devant.
+    static func bringToFront(_ app: NSRunningApplication) async {
+        guard let url = app.bundleURL else {
+            app.activate()
+            return
+        }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        if (try? await NSWorkspace.shared.openApplication(at: url, configuration: configuration)) == nil {
+            app.activate()
+        }
+    }
+
     /// Commande shell qui ouvre Claude Code dans ce dossier avec ce premier message.
     /// Script iTerm qui lance `commands` (avec `s`, la session) dans la session de ce terminal.
     /// Il renvoie « ok » s'il l'a trouvée, « missing » sinon.
