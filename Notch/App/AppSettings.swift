@@ -69,12 +69,32 @@ final class AppSettings {
         didSet { UserDefaults.standard.set(showMeetingActivity, forKey: "showMeetingActivity") }
     }
 
+    /// ⌃⌥M coupe ou réactive le micro de partout ; maintenu, il fait parler micro coupé.
+    var muteShortcut: Bool = UserDefaults.standard.object(forKey: "muteShortcut") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(muteShortcut, forKey: "muteShortcut") }
+    }
+
+    /// Pendant une visio : musique en pause et notifications de macOS rangées sans s'afficher.
+    var callMode: Bool = UserDefaults.standard.object(forKey: "callMode") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(callMode, forKey: "callMode") }
+    }
+
     var showFocusActivity: Bool = UserDefaults.standard.object(forKey: "showFocusActivity") as? Bool ?? true {
         didSet { UserDefaults.standard.set(showFocusActivity, forKey: "showFocusActivity") }
     }
 
     var showBluetoothActivity: Bool = UserDefaults.standard.object(forKey: "showBluetoothActivity") as? Bool ?? true {
         didSet { UserDefaults.standard.set(showBluetoothActivity, forKey: "showBluetoothActivity") }
+    }
+
+    /// Prévenir quand les AirPods (ou un casque) passent sous 20 % puis 10 %.
+    var airPodsLowBattery: Bool = UserDefaults.standard.object(forKey: "airPodsLowBattery") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(airPodsLowBattery, forKey: "airPodsLowBattery") }
+    }
+
+    /// AirPods connectés et leur batterie en haut à gauche de l'encoche ouverte.
+    var showAirPodsChip: Bool = UserDefaults.standard.object(forKey: "showAirPodsChip") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showAirPodsChip, forKey: "showAirPodsChip") }
     }
 
     /// Mode karaoké de l'onglet Musique : paroles synchronisées sous l'encoche repliée.

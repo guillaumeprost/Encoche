@@ -366,30 +366,25 @@ struct CollapsedDownloadView: View {
     }
 }
 
-/// Appareil Bluetooth connecté ou déconnecté (AirPods, clavier…), sous l'encoche.
+/// Appareil Bluetooth connecté ou déconnecté (AirPods, clavier…), sous l'encoche ; pour
+/// les AirPods, batterie de chaque écouteur et du boîtier, et alerte de batterie faible.
 struct DeviceHUDView: View {
     @Environment(BluetoothMonitor.self) private var bluetooth
 
     var body: some View {
         if let event = bluetooth.lastEvent {
             HStack(spacing: 8) {
-                Image(systemName: event.symbol)
+                Image(systemName: event.isLowBattery ? "battery.25percent" : event.symbol)
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(event.isConnected ? .white : .white.opacity(0.5))
+                    .foregroundStyle(event.isLowBattery ? .red : event.isConnected ? .white : .white.opacity(0.5))
                     .frame(width: 18)
-                Text(event.name)
+                Text(event.isLowBattery ? "\(event.name) · batterie faible" : event.name)
                     .font(.system(size: 11, weight: .semibold))
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 if let battery = event.battery, event.isConnected {
-                    HStack(spacing: 3) {
-                        Image(systemName: BatteryMonitor.symbol(forLevel: battery))
-                            .symbolRenderingMode(.hierarchical)
-                        Text("\(battery) %")
-                    }
-                    .font(.system(size: 10, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(battery <= 20 ? .red : .white)
-                    .transition(.opacity)
+                    BatteryLevelsView(levels: battery)
+                        .transition(.opacity)
                 } else {
                     Text(event.isConnected ? "Connecté" : "Déconnecté")
                         .font(.system(size: 10, weight: .medium))
@@ -400,7 +395,58 @@ struct DeviceHUDView: View {
             .animation(.snappy, value: event.battery)
         }
     }
+}
 
+/// Batterie d'un appareil Bluetooth : « G 80 % D 75 % ▢ 40 % » pour des écouteurs,
+/// sinon le niveau unique. Rouge sous 20 %.
+struct BatteryLevelsView: View {
+    let levels: BluetoothMonitor.BatteryLevels
+    var compact = false
+
+    var body: some View {
+        HStack(spacing: compact ? 5 : 7) {
+            if levels.hasBuds {
+                // Deux écouteurs au même niveau : un seul chiffre, comme sur iPhone.
+                if let left = levels.left, let right = levels.right, left != right {
+                    level("G", left)
+                    level("D", right)
+                } else if let buds = levels.lowest {
+                    level(nil, buds, symbol: "earbuds")
+                }
+                if let box = levels.case, !compact {
+                    level(nil, box, symbol: "earbuds.case")
+                }
+            } else if let main = levels.lowest ?? levels.case {
+                level(nil, main)
+            }
+        }
+        .font(.system(size: 10, weight: .semibold).monospacedDigit())
+    }
+
+    private func level(_ label: String?, _ value: Int, symbol: String? = nil) -> some View {
+        HStack(spacing: 2) {
+            if let symbol {
+                Image(systemName: symbol).font(.system(size: 9, weight: .semibold))
+            } else if let label {
+                Text(label).foregroundStyle(.secondary)
+            } else {
+                Image(systemName: BatteryMonitor.symbol(forLevel: value)).symbolRenderingMode(.hierarchical)
+            }
+            Text("\(value) %")
+        }
+        .foregroundStyle(value <= 20 ? .red : .primary)
+        .help(help(label, symbol: symbol, value))
+    }
+
+    private func help(_ label: String?, symbol: String?, _ value: Int) -> String {
+        switch (label, symbol) {
+        case ("G", _): return "Écouteur gauche : \(value) %"
+        case ("D", _): return "Écouteur droit : \(value) %"
+        case (_, "earbuds.case"): return "Boîtier : \(value) %"
+        case (_, "earbuds"): return "Écouteurs : \(value) %"
+        default: return "Batterie : \(value) %"
+        }
+    }
 }
 
 // MARK: - Réunion, minuteur, Concentration

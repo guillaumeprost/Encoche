@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import CoreAudio
 import Observation
 import SwiftUI
@@ -21,14 +22,47 @@ final class MeetingController {
             case .teams: "Teams"
             }
         }
+
+        /// Icône de l'app (Zoom, Teams), ou du navigateur où se trouve l'onglet Meet.
+        @MainActor var icon: NSImage? {
+            let ids: [String]
+            switch self {
+            case .meet(let browser): ids = [browser]
+            case .zoom: ids = [MeetingController.zoomID]
+            case .teams: ids = MeetingController.teamsIDs
+            }
+            guard let url = ids.lazy.compactMap({ NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }).first
+            else { return nil }
+            return NSWorkspace.shared.icon(forFile: url.path)
+        }
     }
 
     private(set) var isMuted = false
     private(set) var app: App?
 
+    /// Icône de la visio en cours : le favicon du site pour Meet, sinon l'icône de l'app.
+    var callIcon: NSImage? {
+        if case .meet = app, let favicon = Favicons.shared.image(for: "meet.google.com") { return favicon }
+        return app?.icon
+    }
+    /// Début de l'appel en cours (caméra ou micro utilisés), pour le chrono de l'encoche.
+    private(set) var callStart: Date?
+
     @ObservationIgnored var privacy: PrivacyMonitor?
+    @ObservationIgnored var hud: HUDCenter?
+    /// Début et fin d'un appel (mode visio : musique en pause, notifications discrètes).
+    @ObservationIgnored var onCallStart: (@MainActor () -> Void)?
+    @ObservationIgnored var onCallEnd: (@MainActor () -> Void)?
     /// Volume d'entrée à rétablir quand l'appareil ne sait pas se couper (pas de « mute »).
     @ObservationIgnored private var savedVolume: Float32?
+    @ObservationIgnored private var endTask: Task<Void, Never>?
+    /// Raccourci maintenu : moment de l'appui, et micro coupé à ce moment-là.
+    @ObservationIgnored private var shortcutPress: (date: Date, wasMuted: Bool)?
+
+    /// Caméra et micro libérés depuis ce délai : l'appel est terminé (évite les coupures brèves).
+    static let endGrace: Duration = .seconds(5)
+    /// Raccourci maintenu au moins ce temps micro coupé : « appuyer pour parler ».
+    nonisolated static let pushToTalkThreshold: TimeInterval = 0.35
 
     static let zoomID = "us.zoom.xos"
     static let teamsIDs = ["com.microsoft.teams2", "com.microsoft.teams"]
@@ -37,7 +71,7 @@ final class MeetingController {
     ]
 
     /// Un appel semble en cours : caméra ou micro utilisé, ou micro coupé par Encoche.
-    var isInCall: Bool { (privacy?.isActive ?? false) || isMuted }
+    var isInCall: Bool { callStart != nil || (privacy?.isActive ?? false) || isMuted }
     /// La caméra filme : l'app de visio la libère quand on la coupe.
     var isCameraOn: Bool { privacy?.isCameraInUse ?? false }
 
@@ -53,31 +87,96 @@ final class MeetingController {
     // MARK: - Micro
 
     /// Coupe ou réactive le micro par défaut du Mac (toutes les apps l'entendent).
-    func toggleMute() {
-        let target = !isMuted
-        guard let device = AudioHardware.defaultDevice(.input) else { return }
+    func toggleMute() { setMuted(!isMuted) }
+
+    func setMuted(_ target: Bool, showHUD: Bool = false) {
+        guard target != isMuted, let device = AudioHardware.defaultDevice(.input) else { return }
         if Self.setMute(target, on: device) {
             isMuted = target
-            return
-        }
-        // Pas de « mute » sur cet appareil : on passe par le volume d'entrée.
-        if target {
+        } else if target {
+            // Pas de « mute » sur cet appareil : on passe par le volume d'entrée.
             savedVolume = AudioHardware.get(kAudioDevicePropertyVolumeScalar, .input, on: device) ?? 1
             if AudioHardware.set(Float32(0), kAudioDevicePropertyVolumeScalar, .input, on: device) { isMuted = true }
         } else if AudioHardware.set(savedVolume ?? 1, kAudioDevicePropertyVolumeScalar, .input, on: device) {
             isMuted = false
             savedVolume = nil
         }
+        if showHUD { hud?.show(.microphone) }
+    }
+
+    // MARK: - Raccourci clavier
+
+    /// Raccourci enfoncé. Micro coupé : on le rouvre tout de suite (on parle tant qu'on maintient).
+    func shortcutPressed() {
+        guard shortcutPress == nil else { return }
+        shortcutPress = (Date(), isMuted)
+        if isMuted { setMuted(false, showHUD: true) }
+    }
+
+    /// Raccourci relâché : un appui bref bascule le micro, un appui long (micro coupé au
+    /// départ) le recoupe, comme un talkie-walkie.
+    func shortcutReleased() {
+        guard let press = shortcutPress else { return }
+        shortcutPress = nil
+        if press.wasMuted {
+            if Self.isPushToTalk(heldFor: Date().timeIntervalSince(press.date)) { setMuted(true, showHUD: true) }
+        } else {
+            setMuted(true, showHUD: true)
+        }
+    }
+
+    @ObservationIgnored private var hotKey: GlobalHotKey?
+
+    /// Active ou retire le raccourci ⌃⌥M.
+    func setShortcutEnabled(_ enabled: Bool) {
+        hotKey?.unregister()
+        hotKey = nil
+        guard enabled else { return }
+        hotKey = GlobalHotKey(
+            keyCode: kVK_ANSI_M, modifiers: controlKey | optionKey,
+            onPress: { [weak self] in self?.shortcutPressed() },
+            onRelease: { [weak self] in self?.shortcutReleased() })
+    }
+
+    nonisolated static func isPushToTalk(heldFor seconds: TimeInterval) -> Bool { seconds >= pushToTalkThreshold }
+
+    // MARK: - Début et fin d'appel
+
+    /// Caméra ou micro ont changé : début de l'appel, ou fin après quelques secondes sans eux.
+    func privacyChanged() {
+        if privacy?.isActive == true {
+            endTask?.cancel()
+            endTask = nil
+            if callStart == nil {
+                callStart = Date()
+                refresh()
+                onCallStart?()
+            } else if app == nil {
+                refresh()
+            }
+        } else if callStart != nil, endTask == nil {
+            endTask = Task { [weak self] in
+                try? await Task.sleep(for: Self.endGrace)
+                guard !Task.isCancelled, let self else { return }
+                self.endTask = nil
+                if self.privacy?.isActive != true { self.endCall() }
+            }
+        }
+    }
+
+    private func endCall() {
+        callStart = nil
+        app = nil
+        // Le micro coupé depuis l'encoche ne doit pas le rester pour la suite.
+        setMuted(false)
+        onCallEnd?()
     }
 
     // MARK: - Caméra et fin d'appel
 
     /// Retrouve l'app de visio en cours (à l'ouverture de l'encoche pendant un appel).
     func refresh() {
-        guard isInCall else {
-            app = nil
-            return
-        }
+        guard isInCall else { return }
         Task {
             let found = await Self.detectApp()
             if found != app { app = found }
@@ -110,15 +209,127 @@ final class MeetingController {
         self.app = nil
     }
 
+    /// Met la fenêtre de la visio au premier plan : l'onglet Meet, ou la fenêtre de réunion
+    /// de Zoom ou Teams (l'app seule si la fenêtre n'est pas reconnue).
+    func focusCall() {
+        guard let app else {
+            // App pas encore reconnue : on la cherche, puis on l'affiche.
+            Task {
+                guard let found = await Self.detectApp() else { return }
+                if self.app == nil { self.app = found }
+                self.focusCall()
+            }
+            return
+        }
+        switch app {
+        case .meet(let browser):
+            Task { await Self.focusMeetTab(in: browser) }
+        case .zoom:
+            Self.focus(bundleIDs: [Self.zoomID], windowTitles: Self.zoomWindowTitles)
+        case .teams:
+            Self.focus(bundleIDs: Self.teamsIDs, windowTitles: Self.teamsWindowTitles)
+        }
+    }
+
+    /// Titres des fenêtres de réunion (français, anglais).
+    nonisolated static let zoomWindowTitles = ["Réunion Zoom", "Zoom Meeting", "Zoom Webinar", "Webinaire Zoom"]
+    nonisolated static let teamsWindowTitles = ["Réunion", "Meeting", "Appel", "Call"]
+
+    /// Le titre est celui d'une fenêtre de réunion.
+    nonisolated static func isCallWindow(_ title: String, titles: [String]) -> Bool {
+        titles.contains { title.localizedCaseInsensitiveContains($0) }
+    }
+
+    private static func runningApp(_ bundleIDs: [String]) -> NSRunningApplication? {
+        bundleIDs.lazy.compactMap({ NSRunningApplication.runningApplications(withBundleIdentifier: $0).first }).first
+    }
+
+    /// Fenêtre de réunion de l'app (par l'Accessibilité).
+    private static func callWindow(bundleIDs: [String], titles: [String]) -> AXUIElement? {
+        guard AXIsProcessTrusted(), let app = runningApp(bundleIDs) else { return nil }
+        return AX.elements(AX.app(app.processIdentifier, manual: true), kAXWindowsAttribute).first {
+            isCallWindow(AX.string($0, kAXTitleAttribute) ?? "", titles: titles)
+        }
+    }
+
+    private static func hasCallWindow(bundleIDs: [String], titles: [String]) -> Bool {
+        callWindow(bundleIDs: bundleIDs, titles: titles) != nil
+    }
+
+    private static func focus(bundleIDs: [String], windowTitles: [String]) {
+        guard let app = runningApp(bundleIDs) else { return }
+        if let window = callWindow(bundleIDs: bundleIDs, titles: windowTitles) {
+            // Fenêtre réduite dans le Dock : on la ressort.
+            AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+            AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+        }
+        app.activate()
+    }
+
+    /// Sélectionne l'onglet Meet, ressort sa fenêtre si elle est réduite, la met devant et
+    /// active le navigateur. Un onglet de réunion (avec son code) passe avant l'accueil de Meet.
+    private static func focusMeetTab(in browser: String) async {
+        let isSafari = browser == "com.apple.Safari"
+        let select =
+            isSafari
+            ? "set current tab of w to t" : browser == "company.thebrowser.Browser" ? "tell t to select" : "set active tab index of w to i"
+        let unminimize = isSafari ? "set miniaturized of w to false" : "set minimized of w to false"
+        func pass(_ condition: String) -> String {
+            """
+                repeat with w in windows
+                    set i to 0
+                    repeat with t in tabs of w
+                        set i to i + 1
+                        set u to URL of t
+                        if \(condition) then
+                            \(select)
+                            try
+                                \(unminimize)
+                            end try
+                            set index of w to 1
+                            activate
+                            return "yes"
+                        end if
+                    end repeat
+                end repeat
+            """
+        }
+        let script = """
+            tell application id "\(browser)"
+            \(pass(meetCallCondition))
+            \(pass("u contains \"meet.google.com/\""))
+            end tell
+            return "no"
+            """
+        if await AppleScriptRunner.run(script, cached: false)?.stringValue != "yes" {
+            NSRunningApplication.runningApplications(withBundleIdentifier: browser).first?.activate()
+        }
+    }
+
+    /// Onglet d'une réunion Meet (meet.google.com/abc-defg-hij), pas l'accueil.
+    nonisolated static let meetCallCondition =
+        "u contains \"meet.google.com/\" and u does not contain \"/landing\" and u is not \"https://meet.google.com/\""
+
+    /// Même règle en Swift (tests).
+    nonisolated static func isMeetCall(_ url: String) -> Bool {
+        url.contains("meet.google.com/") && !url.contains("/landing") && url != "https://meet.google.com/"
+    }
+
     // MARK: - Reconnaissance de l'app
 
     private static func detectApp() async -> App? {
         let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
-        if running.contains(zoomID) { return .zoom }
-        if teamsIDs.contains(where: running.contains) { return .teams }
+        // Zoom ou Teams simplement ouverts en arrière-plan ne doivent pas masquer une visio Meet :
+        // d'abord une vraie fenêtre de réunion, puis un onglet Meet, puis l'app ouverte.
+        if running.contains(zoomID), hasCallWindow(bundleIDs: [zoomID], titles: zoomWindowTitles) { return .zoom }
+        if teamsIDs.contains(where: running.contains), hasCallWindow(bundleIDs: teamsIDs, titles: teamsWindowTitles) {
+            return .teams
+        }
         for browser in browsers where running.contains(browser) {
             if await hasMeetTab(in: browser) { return .meet(browser: browser) }
         }
+        if running.contains(zoomID) { return .zoom }
+        if teamsIDs.contains(where: running.contains) { return .teams }
         return nil
     }
 
@@ -199,6 +410,14 @@ struct MeetingControls: View {
                     filled: meeting.isMuted,
                     help: meeting.isMuted ? "Réactiver le micro" : "Couper le micro"
                 ) { meeting.toggleMute() }
+                // Retrouver la visio : l'onglet Meet, ou la fenêtre de Zoom ou Teams.
+                MeetingButton(
+                    symbol: "macwindow.on.rectangle", icon: meeting.callIcon, tint: .primary, filled: false,
+                    help: meeting.app.map { app in
+                        if case .meet = app { return "Afficher l'onglet Meet" }
+                        return "Afficher la fenêtre \(app.name)"
+                    } ?? "Retrouver la visio"
+                ) { meeting.focusCall() }
                 if let app = meeting.app {
                     let camera = MeetingController.cameraButton(isOn: meeting.isCameraOn, app: app.name)
                     MeetingButton(
@@ -218,6 +437,8 @@ struct MeetingControls: View {
 
 private struct MeetingButton: View {
     let symbol: String
+    /// Icône d'app à la place du symbole (ex. Safari pour l'onglet Meet).
+    var icon: NSImage? = nil
     let tint: Color
     let filled: Bool
     let help: String
@@ -225,14 +446,94 @@ private struct MeetingButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(filled ? Color.white : tint)
-                .frame(width: 26, height: 22)
-                .glassButton(in: Capsule(), tint: filled ? tint : nil)
-                .contentShape(Capsule())
+            Group {
+                if let icon {
+                    Image(nsImage: icon).resizable().frame(width: 15, height: 15)
+                } else {
+                    Image(systemName: symbol)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(filled ? Color.white : tint)
+                }
+            }
+            .frame(width: 26, height: 22)
+            .glassButton(in: Capsule(), tint: filled ? tint : nil)
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .help(help)
+    }
+}
+
+/// Indicateur du raccourci micro : micro coupé en rouge, ouvert en vert.
+struct MicrophoneHUDView: View {
+    @Environment(MeetingController.self) private var meeting
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: meeting.isMuted ? "mic.slash.fill" : "mic.fill")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(meeting.isMuted ? .red : .green)
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: 18)
+            Text(meeting.isMuted ? "Micro coupé" : "Micro ouvert")
+                .font(.system(size: 11, weight: .semibold))
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            if let app = meeting.app {
+                Text(app.name)
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.5))
+            }
+        }
+        .foregroundStyle(.white)
+    }
+}
+
+/// Visio en cours dans l'encoche repliée : l'app (ou le micro coupé, en rouge) à gauche,
+/// la durée de l'appel à droite. Un clic sur la gauche coupe ou réactive le micro.
+struct CollapsedCallTimerView: View {
+    @Environment(MeetingController.self) private var meeting
+    @Environment(PrivacyMonitor.self) private var privacy
+    let slotWidth: CGFloat
+
+    var body: some View {
+        let indicator = PrivacyIndicator(privacy: privacy, meeting: meeting)
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            CollapsedActivityLayout(slotWidth: slotWidth) {
+                leading(indicator)
+            } trailing: {
+                Text(meeting.callStart.map { Clock.text(Int(context.date.timeIntervalSince($0))) } ?? "")
+                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(meeting.isMuted ? .red : indicator.color)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .padding(.trailing, 4)
+            }
+        }
+        .help(help)
+    }
+
+    @ViewBuilder
+    private func leading(_ indicator: PrivacyIndicator) -> some View {
+        if meeting.isMuted {
+            Image(systemName: "mic.slash.fill")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.red)
+                .transition(.scale.combined(with: .opacity))
+        } else if let icon = meeting.callIcon {
+            Image(nsImage: icon)
+                .resizable()
+                .frame(width: 16, height: 16)
+                .transition(.scale.combined(with: .opacity))
+        } else {
+            Image(systemName: indicator.symbol)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(indicator.color)
+        }
+    }
+
+    private var help: String {
+        let mute = meeting.isMuted ? "Clic à gauche : réactiver le micro" : "Clic à gauche : couper le micro"
+        return [meeting.app?.name, mute, "clic à droite : afficher la visio"].compactMap { $0 }.joined(separator: " · ")
     }
 }

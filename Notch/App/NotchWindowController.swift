@@ -7,7 +7,7 @@ import SwiftUI
 final class NotchWindowController {
     /// Assez large pour l'accueil le plus large (avec la colonne ClickUp) et ses arrondis.
     private static let panelSize = CGSize(
-        width: NotchViewModel.expandedBodyWidth + NotchViewModel.homeExtraWidth + NotchViewModel.clickUpExtraWidth + 60,
+        width: NotchViewModel.maxOpenBodyWidth + 60,
         height: 280)
 
     private let viewModel = NotchViewModel()
@@ -20,6 +20,8 @@ final class NotchWindowController {
     private let focus: FocusMonitor
     private let focusGuard: FocusGuard
     private let calls: CallMonitor
+    private let meeting: MeetingController
+    private let bluetooth: BluetoothMonitor
     private let settings: AppSettings
     private let alerts: AlertCenter
     private let panel: NotchPanel
@@ -45,6 +47,8 @@ final class NotchWindowController {
         focus = services.focus
         focusGuard = services.focusGuard
         calls = services.calls
+        meeting = services.meeting
+        bluetooth = services.bluetooth
         settings = services.settings
         alerts = services.alerts
         panel = NotchPanel(contentRect: NSRect(origin: .zero, size: Self.panelSize))
@@ -181,6 +185,21 @@ final class NotchWindowController {
         return bubble.insetBy(dx: -8, dy: -6).contains(mouse) ? activities[1] : nil
     }
 
+    private enum Slot { case leading, trailing }
+
+    /// Case de l'activité principale sous le curseur (encoche repliée), à gauche ou à droite de l'encoche.
+    private func callSlotUnderMouse() -> Slot? {
+        let mouse = NSEvent.mouseLocation
+        let hot = hotRect()
+        guard hot.contains(mouse), mouse.y >= hot.maxY - viewModel.activityHeight - 2 else { return nil }
+        // La rangée des activités est centrée sur l'encoche, même quand la forme s'élargit.
+        let half = viewModel.notchSize.width / 2
+        let reach = viewModel.activitySlotWidth + 6
+        if mouse.x < hot.midX - half, mouse.x >= hot.midX - half - reach { return .leading }
+        if mouse.x > hot.midX + half, mouse.x <= hot.midX + half + reach { return .trailing }
+        return nil
+    }
+
     /// Repliée, l'encoche ne s'ouvre qu'avec le curseur collé en haut de l'écran, au-dessus d'elle.
     private func openingRect() -> NSRect {
         let hot = hotRect()
@@ -191,6 +210,16 @@ final class NotchWindowController {
         switch type {
         case .leftMouseDown:
             if let activity = activityUnderMouse() {
+                // Visio : un clic sur la gauche de l'encoche coupe ou réactive le micro.
+                if activity == .privacy, meeting.callStart != nil, let side = callSlotUnderMouse() {
+                    // Gauche : micro ; droite (le chrono) : la fenêtre de la visio au premier plan.
+                    if side == .leading {
+                        meeting.toggleMute()
+                        return
+                    }
+                    meeting.focusCall()
+                    return
+                }
                 pendingToggle?.cancel()
                 pendingToggle = nil
                 settings.tab = activity.tab
@@ -298,7 +327,10 @@ final class NotchWindowController {
 
     private func setOpen(_ open: Bool) {
         viewModel.isOpen = open
-        if !open { viewModel.holdOpen = false }
+        if !open {
+            viewModel.holdOpen = false
+            bluetooth.hideBatteries()
+        }
         panel.ignoresMouseEvents = !open
         if open {
             settings.refreshSystemGlassTint()

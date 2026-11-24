@@ -47,8 +47,12 @@ final class NotchViewModel {
             topBarWidth.map { $0 + 2 * Self.topBarPadding }
             ?? (hasPhysicalNotch ? notchSize.width + Self.sideSpaceAroundNotch : 0)
         let wanted = max(Self.expandedBodyWidth + extraWidth, topBar)
-        return min(wanted, screenWidth - 2 * Self.screenMargin - 2 * topRadius)
+        return min(wanted, Self.maxOpenBodyWidth, screenWidth - 2 * Self.screenMargin - 2 * topRadius)
     }
+
+    /// Plus large corps ouvert (l'accueil avec la colonne ClickUp) : la fenêtre est taillée
+    /// pour lui, une encoche plus large serait coupée des deux côtés.
+    static var maxOpenBodyWidth: CGFloat { expandedBodyWidth + homeExtraWidth + clickUpExtraWidth }
     static let expandedContentHeight: CGFloat = 136
     /// Hauteur en plus pour l'accueil, qui porte le champ Claude sous la musique et le calendrier.
     static let homeExtraHeight: CGFloat = 42

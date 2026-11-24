@@ -51,11 +51,16 @@ struct AppServices {
         bluetooth.hud = hud
         let appSettings = settings
         bluetooth.isEnabled = { appSettings.showBluetoothActivity }
+        bluetooth.lowBatteryAlertsEnabled = { appSettings.airPodsLowBattery }
         bluetooth.start()
         focus = FocusMonitor()
         sidecar = SidecarController()
         meeting = MeetingController()
         meeting.privacy = privacy
+        meeting.hud = hud
+        meeting.setShortcutEnabled(settings.muteShortcut)
+        let meetingController = meeting
+        privacy.onChange = { meetingController.privacyChanged() }
         calls = CallMonitor()
         calls.alerts = alerts
         calls.privacy = privacy
@@ -86,6 +91,7 @@ struct AppServices {
         volume.hud = hud
         volume.brightness = brightness
         calendar.alerts = alerts
+        calendar.isInCall = { meetingController.callStart != nil }
         calendar.startMeetingReminders()
         volume.setReplacesSystemHUD(settings.replaceSystemVolumeHUD)
         ask = ClaudeAsk()
@@ -126,8 +132,12 @@ struct AppServices {
         focusGuard.timerController = timer
         focusGuard.focusMonitor = focus
         let focusMonitor = focus
+        // Mode visio : les notifications de macOS vont dans l'historique sans s'afficher.
+        let callMode = CallMode(music: music, calendar: calendar, isEnabled: { appSettings.callMode })
+        meeting.onCallStart = { callMode.callStarted() }
+        meeting.onCallEnd = { callMode.callEnded() }
         systemNotifications = SystemNotificationWatcher(alerts: alerts, settings: settings) {
-            focusMonitor.activeMode != nil
+            focusMonitor.activeMode != nil || callMode.isActive
         }
 
         // Bannières de macOS fermées tant qu'Encoche les relaie : lues dans la base des
@@ -144,8 +154,9 @@ struct AppServices {
         // fermée seulement si la base l'a relayée, pour ne rien perdre.
         bannerSuppressor.relay = { appName, title, body in
             guard let title else { return watcher.access == .granted }
-            // macOS l'affiche malgré la Concentration : elle s'affiche aussi dans l'encoche.
-            if alertCenter.presentSilenced(title: title) { return true }
+            // macOS l'affiche malgré la Concentration : elle s'affiche aussi dans l'encoche
+            // (pas pendant une visio, où macOS ne la fait pas taire et l'encoche, si).
+            if focusMonitor.activeMode != nil, alertCenter.presentSilenced(title: title) { return true }
             guard !alertCenter.hasRecent(title: title) else { return true }
             let bundleID = AppDirectory.bundleID(forName: appName)
             alertCenter.post(

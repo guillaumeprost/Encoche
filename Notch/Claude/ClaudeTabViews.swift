@@ -10,6 +10,8 @@ extension Color {
 struct ClaudeTab: View {
     @Environment(ClaudeCodeMonitor.self) private var monitor
     @Environment(ClaudeAsk.self) private var ask
+    /// Détail des quotas à la place de la session (clic sur l'anneau ou le compteur).
+    @State private var showsQuota = false
 
     /// Session affichée : celle choisie (pastilles ou champ), sinon la plus urgente.
     private var selectedSession: ClaudeCodeSession? {
@@ -29,28 +31,50 @@ struct ClaudeTab: View {
                         set: { id in ask.target = id.map { .session($0) } }
                     ))
             }
-            HStack(spacing: 20) {
-                SessionsPanel(session: selectedSession)
-                    .frame(width: 290)
-                Rectangle()
-                    .fill(.primary.opacity(0.12))
-                    .frame(width: 1)
-                    .padding(.vertical, 4)
-                switch ClaudeTabField.resolve(ask.target, default: selectedSession, among: monitor.sessions) {
-                case .session(let session): SessionConversation(session: session)
-                case .newConversation: NewConversationHint()
-                case .newSession(let cwd): NewSessionHint(cwd: cwd)
-                case .quickQuestion: AskPanel()
+            if showsQuota {
+                ClaudeQuotaPanel { showsQuota = false }
+                    .frame(maxHeight: .infinity)
+                    .transition(.opacity.combined(with: .scale(scale: 0.98)))
+            } else {
+                HStack(spacing: 20) {
+                    SessionsPanel(session: selectedSession)
+                        .frame(width: 290)
+                    Rectangle()
+                        .fill(.primary.opacity(0.12))
+                        .frame(width: 1)
+                        .padding(.vertical, 4)
+                    switch ClaudeTabField.resolve(ask.target, default: selectedSession, among: monitor.sessions) {
+                    case .session(let session): SessionConversation(session: session)
+                    case .newConversation: NewConversationHint()
+                    case .newSession(let cwd): NewSessionHint(cwd: cwd)
+                    case .quickQuestion: AskPanel()
+                    }
                 }
+                .transition(.opacity)
             }
             HStack(spacing: 6) {
                 @Bindable var ask = ask
                 ClaudeTabField(target: $ask.target, defaultSession: selectedSession)
                 ClaudeLiveButton()
-                // Quota hebdomadaire de l'abonnement, comme dans l'app Claude.
-                ClaudeQuotaRing()
+                // Tokens consommés et quota hebdomadaire : un clic affiche le détail des quotas.
+                Button {
+                    showsQuota.toggle()
+                } label: {
+                    HStack(spacing: 0) {
+                        ClaudeUsageLabel()
+                            .fixedSize()
+                        ClaudeQuotaRing()
+                    }
+                    .background(Capsule().fill(.primary.opacity(showsQuota ? 0.12 : 0)))
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .help(showsQuota ? "Revenir à la session" : "Voir les quotas")
             }
         }
+        .animation(.snappy(duration: 0.25), value: showsQuota)
+        // Choisir une session ou écrire ailleurs ramène la discussion.
+        .onChange(of: ask.target) { showsQuota = false }
         .foregroundStyle(.primary)
     }
 }

@@ -11,6 +11,7 @@ struct HUDView: View {
         case .battery: BatteryHUDView()
         case .device: DeviceHUDView()
         case .track: TrackHUDView()
+        case .microphone: MicrophoneHUDView()
         }
     }
 }

@@ -8,6 +8,7 @@ struct NotchRootView: View {
     @Environment(MusicExtras.self) private var extras
     @Environment(HUDCenter.self) private var hud
     @Environment(PrivacyMonitor.self) private var privacy
+    @Environment(MeetingController.self) private var meeting
     @Environment(DownloadMonitor.self) private var downloads
     @Environment(ShelfController.self) private var shelf
     @State private var dropTargeted = false
@@ -274,7 +275,12 @@ struct NotchRootView: View {
     private func activityView(_ activity: LiveActivity) -> some View {
         switch activity {
         case .claudeWaiting: CollapsedClaudeView(slotWidth: vm.activitySlotWidth)
-        case .privacy: CollapsedPrivacyView(slotWidth: vm.activitySlotWidth)
+        case .privacy:
+            if meeting.callStart != nil {
+                CollapsedCallTimerView(slotWidth: vm.activitySlotWidth)
+            } else {
+                CollapsedPrivacyView(slotWidth: vm.activitySlotWidth)
+            }
         case .call: CollapsedCallView(slotWidth: vm.activitySlotWidth)
         case .meeting: CollapsedMeetingView(slotWidth: vm.activitySlotWidth)
         case .timer: CollapsedTimerView(slotWidth: vm.activitySlotWidth)

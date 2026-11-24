@@ -34,6 +34,7 @@ struct SettingsView: View {
     @Environment(LaunchAtLogin.self) private var launchAtLogin
     @Environment(SystemNotificationWatcher.self) private var notifications
     @Environment(VolumeController.self) private var volume
+    @Environment(MeetingController.self) private var meeting
     @Environment(CalendarController.self) private var calendar
     @Environment(ClaudeCodeMonitor.self) private var claudeCode
     @Environment(ClaudeAsk.self) private var ask
@@ -105,11 +106,33 @@ struct SettingsView: View {
                     Toggle("Réunion dans moins de 10 minutes", isOn: $settings.showMeetingActivity)
                     Toggle("Mode Concentration", isOn: $settings.showFocusActivity)
                     Toggle("Appareils Bluetooth (AirPods…)", isOn: $settings.showBluetoothActivity)
+                    Toggle("Batterie faible des AirPods", isOn: $settings.airPodsLowBattery)
+                    Toggle("AirPods dans l'encoche ouverte", isOn: $settings.showAirPodsChip)
                     Toggle("Titre du morceau suivant", isOn: $settings.showTrackChanges)
                 } header: {
                     Text("Activités en direct")
                 } footer: {
                     Text("Affichées autour de l'encoche repliée, comme la musique, la caméra et le micro.")
+                }
+
+                Section {
+                    Toggle(
+                        "Raccourci ⌃⌥M pour couper le micro",
+                        isOn: Binding(
+                            get: { settings.muteShortcut },
+                            set: {
+                                settings.muteShortcut = $0
+                                meeting.setShortcutEnabled($0)
+                            }
+                        ))
+                    Toggle("Mode visio automatique", isOn: $settings.callMode)
+                } header: {
+                    Text("Visio")
+                } footer: {
+                    Text(
+                        "Un appui sur ⌃⌥M coupe ou réactive le micro ; maintenu micro coupé, il te laisse parler le temps de l'appui. "
+                            + "Le mode visio met la musique en pause et range les notifications de macOS sans les afficher pendant l'appel."
+                    )
                 }
 
                 Section {

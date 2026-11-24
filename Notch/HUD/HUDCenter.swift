@@ -13,6 +13,8 @@ final class HUDCenter {
         case device
         /// Nouveau morceau de musique.
         case track
+        /// Micro coupé ou réactivé au raccourci clavier.
+        case microphone
     }
 
     private(set) var current: Kind?

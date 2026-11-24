@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 
 @testable import Encoche
@@ -84,6 +85,34 @@ struct BluetoothAudioTests {
         #expect(BluetoothMonitor.isBackgroundDevice("iPhone de Guillaume"))
         #expect(!BluetoothMonitor.isBackgroundDevice("AirPods de Guy"))
         #expect(!BluetoothMonitor.isBackgroundDevice("Guy's Magic mouse 1"))
+    }
+
+    @Test func readsEachBudAndTheCaseFromTheSystemReport() {
+        let json = """
+            {"SPBluetoothDataType": [{"device_connected": [
+              {"AirPods de Guy": {"device_address": "1C:77:54:6F:6B:3C", "device_batteryLevelCase": "71 %",
+                "device_batteryLevelLeft": "93 %", "device_batteryLevelRight": "88 %"}},
+              {"Clavier": {"device_address": "AA:BB:CC:DD:EE:FF", "device_batteryLevelMain": "40%"}}
+            ]}]}
+            """
+        let data = Data(json.utf8)
+        let buds = BluetoothMonitor.parseBattery(data, address: "1c-77-54-6f-6b-3c")
+        #expect(buds == BluetoothMonitor.BatteryLevels(left: 93, right: 88, case: 71, main: nil))
+        #expect(buds?.lowest == 88)
+        let keyboard = BluetoothMonitor.parseBattery(data, address: "AA:BB:CC:DD:EE:FF")
+        #expect(keyboard?.lowest == 40)
+        #expect(keyboard?.hasBuds == false)
+        #expect(BluetoothMonitor.parseBattery(data, address: "00:00:00:00:00:00") == nil)
+    }
+
+    @Test func announcesEachLowBatteryThresholdOnce() {
+        #expect(BluetoothMonitor.lowBatteryThreshold(level: 50, alreadyAlerted: nil) == nil)
+        #expect(BluetoothMonitor.lowBatteryThreshold(level: 19, alreadyAlerted: nil) == 20)
+        #expect(BluetoothMonitor.lowBatteryThreshold(level: 15, alreadyAlerted: 20) == nil)
+        #expect(BluetoothMonitor.lowBatteryThreshold(level: 9, alreadyAlerted: 20) == 10)
+        #expect(BluetoothMonitor.lowBatteryThreshold(level: 5, alreadyAlerted: 10) == nil)
+        // Déjà sous 10 % à la connexion : une seule alerte, au seuil le plus bas.
+        #expect(BluetoothMonitor.lowBatteryThreshold(level: 8, alreadyAlerted: nil) == 10)
     }
 }
 

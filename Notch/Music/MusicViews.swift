@@ -641,7 +641,23 @@ private struct VideoPlayerView: View {
                                 .font(.system(size: 13))
                                 .foregroundStyle(.primary.opacity(0.65))
                                 .lineLimit(1)
-                            if let app = appName {
+                            if let host = music.siteHost {
+                                HStack(spacing: 4) {
+                                    Text("·")
+                                    if let favicon = Favicons.shared.image(for: host) {
+                                        Image(nsImage: favicon)
+                                            .resizable()
+                                            .interpolation(.high)
+                                            .frame(width: 13, height: 13)
+                                            .clipShape(RoundedRectangle(cornerRadius: 3))
+                                    }
+                                    Text(Favicons.displayName(of: host))
+                                }
+                                .font(.system(size: 12))
+                                .foregroundStyle(.primary.opacity(0.4))
+                                .lineLimit(1)
+                                .help(appName.map { "Dans \($0)" } ?? host)
+                            } else if let app = appName {
                                 Text("· \(app)")
                                     .font(.system(size: 12))
                                     .foregroundStyle(.primary.opacity(0.4))

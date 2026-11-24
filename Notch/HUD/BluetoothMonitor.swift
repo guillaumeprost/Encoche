@@ -17,13 +17,59 @@ final class BluetoothMonitor: NSObject {
         let name: String
         let symbol: String
         let isConnected: Bool
-        var battery: Int?
+        var battery: BatteryLevels?
+        /// Annonce de batterie faible (et non de connexion).
+        var isLowBattery = false
+    }
+
+    /// Batterie d'un appareil : écouteurs gauche et droit et boîtier pour les AirPods,
+    /// sinon la batterie principale.
+    struct BatteryLevels: Equatable {
+        var left: Int?
+        var right: Int?
+        var `case`: Int?
+        var main: Int?
+
+        /// Le plus faible des écouteurs, sinon la batterie principale.
+        var lowest: Int? { [left, right].compactMap { $0 }.min() ?? main }
+        var hasBuds: Bool { left != nil || right != nil }
+    }
+
+    /// Casque ou écouteurs Bluetooth connectés en ce moment, pour l'encoche ouverte.
+    struct Accessory: Identifiable, Equatable {
+        let name: String
+        let address: String?
+        let symbol: String
+        var battery: BatteryLevels?
+        var id: String { address ?? name }
     }
 
     private(set) var lastEvent: Event?
+    private(set) var accessories: [Accessory] = []
+    /// Appareils dont on a cliqué l'icône dans l'encoche ouverte pour voir la batterie.
+    private(set) var revealedBattery: Set<String> = []
+
+    /// Clic sur l'icône d'un casque : affiche sa batterie (relue au plus toutes les 30 s), ou la masque.
+    func toggleBattery(of accessory: Accessory) {
+        if revealedBattery.remove(accessory.id) == nil {
+            revealedBattery.insert(accessory.id)
+            Task { await refreshBatteries() }
+        }
+    }
+
+    /// Encoche refermée : les icônes repartent sans batterie.
+    func hideBatteries() { revealedBattery = [] }
+
+    /// Seuils de batterie faible annoncés, du plus haut au plus bas.
+    nonisolated static let lowBatteryThresholds = [20, 10]
 
     @ObservationIgnored var hud: HUDCenter?
     @ObservationIgnored var isEnabled: () -> Bool = { true }
+    @ObservationIgnored var lowBatteryAlertsEnabled: () -> Bool = { true }
+    /// Dernier seuil de batterie faible annoncé, par appareil.
+    @ObservationIgnored private var alertedThreshold: [String: Int] = [:]
+    @ObservationIgnored private var pollTask: Task<Void, Never>?
+    @ObservationIgnored private var lastBatteryRead: Date?
     @ObservationIgnored private var connectNotification: IOBluetoothUserNotification?
     @ObservationIgnored private var disconnectNotifications: [String: IOBluetoothUserNotification] = [:]
     /// À l'abonnement, macOS annonce les appareils déjà connectés : on les ignore.
@@ -38,6 +84,7 @@ final class BluetoothMonitor: NSObject {
             selector: #selector(deviceConnected(_:device:))
         )
         audioAccessories = Self.bluetoothAudioDevices()
+        syncAccessories()
         var address = AudioHardware.address(kAudioHardwarePropertyDevices)
         AudioObjectAddPropertyListenerBlock(AudioHardware.system, &address, DispatchQueue.main) { [weak self] _, _ in
             MainActor.assumeIsolated { self?.audioDevicesChanged() }
@@ -61,8 +108,85 @@ final class BluetoothMonitor: NSObject {
         }
         for (name, address) in audioAccessories where current[name] == nil {
             announce(name: name, address: address, symbol: Self.symbol(forName: name, isAudio: true), connected: false)
+            alertedThreshold[address.map(Self.normalized) ?? name] = nil
         }
         audioAccessories = current
+        syncAccessories()
+    }
+
+    /// Recopie les appareils audio présents dans `accessories`, en gardant les batteries connues,
+    /// et relève la batterie régulièrement tant qu'il y en a.
+    private func syncAccessories() {
+        let known = Dictionary(accessories.map { ($0.id, $0.battery) }, uniquingKeysWith: { first, _ in first })
+        accessories = audioAccessories
+            .compactMap { name, address -> Accessory? in
+                let address = address.map(Self.normalized)
+                // CoreAudio garde parfois l'appareil un instant après la déconnexion.
+                if let address, let device = IOBluetoothDevice(addressString: address), !device.isConnected() {
+                    return nil
+                }
+                return Accessory(
+                    name: name, address: address, symbol: Self.symbol(forName: name, isAudio: true),
+                    battery: known[address ?? name] ?? nil)
+            }
+            .sorted { $0.name < $1.name }
+        if accessories.isEmpty {
+            pollTask?.cancel()
+            pollTask = nil
+        } else if pollTask == nil {
+            pollTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(4))
+                while !Task.isCancelled, let self {
+                    self.syncAccessories()
+                    await self.refreshBatteries(force: true)
+                    // macOS ne connaît pas toujours la batterie juste après la connexion :
+                    // on réessaie vite tant qu'elle manque, puis toutes les 5 minutes.
+                    let missing = self.accessories.contains { $0.battery == nil }
+                    try? await Task.sleep(for: .seconds(missing ? 15 : 5 * 60))
+                }
+            }
+        }
+    }
+
+    /// Relit la batterie des casques connectés (au plus toutes les 30 s), et prévient
+    /// quand un écouteur passe sous 20 % puis 10 %.
+    func refreshBatteries(force: Bool = false) async {
+        guard !accessories.isEmpty else { return }
+        if !force, let lastBatteryRead, Date().timeIntervalSince(lastBatteryRead) < 30 { return }
+        lastBatteryRead = Date()
+        guard let output = await ProcessRunner.run("/usr/sbin/system_profiler", ["SPBluetoothDataType", "-json"])
+        else { return }
+        for index in accessories.indices {
+            guard let address = accessories[index].address,
+                let levels = Self.parseBattery(output.data, address: address)
+            else { continue }
+            accessories[index].battery = levels
+            checkLowBattery(accessories[index], levels: levels)
+        }
+    }
+
+    private func checkLowBattery(_ accessory: Accessory, levels: BatteryLevels) {
+        guard let lowest = levels.lowest else { return }
+        let previous = alertedThreshold[accessory.id]
+        guard let threshold = Self.lowBatteryThreshold(level: lowest, alreadyAlerted: previous) else {
+            // Rechargé au-dessus du dernier seuil annoncé : on pourra prévenir à nouveau.
+            if let previous, lowest > previous { alertedThreshold[accessory.id] = nil }
+            return
+        }
+        alertedThreshold[accessory.id] = threshold
+        guard lowBatteryAlertsEnabled() else { return }
+        lastAnnounce = Date()
+        lastEvent = Event(
+            address: accessory.id, name: accessory.name, symbol: accessory.symbol, isConnected: true,
+            battery: levels, isLowBattery: true)
+        hud?.show(.device, for: .seconds(4))
+    }
+
+    /// Seuil à annoncer pour ce niveau, s'il est plus bas que le dernier annoncé.
+    nonisolated static func lowBatteryThreshold(level: Int, alreadyAlerted: Int?) -> Int? {
+        guard let threshold = lowBatteryThresholds.last(where: { level <= $0 }) else { return nil }
+        if let alreadyAlerted, threshold >= alreadyAlerted { return nil }
+        return threshold
     }
 
     /// Appareils audio Bluetooth par nom, avec leur adresse lue dans leur identifiant
@@ -116,6 +240,7 @@ final class BluetoothMonitor: NSObject {
         )
         guard Date().timeIntervalSince(startDate) > 3 else { return }
         announce(device, connected: true)
+        syncAccessories()
         Task { await self.loadBattery(address: address) }
     }
 
@@ -123,6 +248,7 @@ final class BluetoothMonitor: NSObject {
         notification.unregister()
         if let address = device.addressString { disconnectNotifications[address] = nil }
         announce(device, connected: false)
+        syncAccessories()
     }
 
     private func announce(_ device: IOBluetoothDevice, connected: Bool) {
@@ -139,7 +265,7 @@ final class BluetoothMonitor: NSObject {
         guard isEnabled() else { return }
         let id = address ?? name
         // Les deux sources peuvent signaler le même appareil : une seule annonce.
-        if let lastEvent, lastEvent.address == id || lastEvent.name == name, lastEvent.isConnected == connected,
+        if let lastEvent, !lastEvent.isLowBattery, lastEvent.address == id || lastEvent.name == name, lastEvent.isConnected == connected,
             let lastAnnounce, Date().timeIntervalSince(lastAnnounce) < 10
         {
             return
@@ -158,21 +284,24 @@ final class BluetoothMonitor: NSObject {
             try? await Task.sleep(for: .seconds(delay))
             guard let event = lastEvent, Self.normalized(event.address) == Self.normalized(address), event.isConnected
             else { return }
-            if let level = await Self.batteryLevel(address: address) {
-                lastEvent?.battery = level
-                hud?.show(.device, for: .seconds(3))
+            if let levels = await Self.batteryLevels(address: address) {
+                lastEvent?.battery = levels
+                if let index = accessories.firstIndex(where: { $0.address == Self.normalized(address) }) {
+                    accessories[index].battery = levels
+                }
+                hud?.show(.device, for: .seconds(levels.hasBuds ? 4 : 3))
                 return
             }
         }
     }
 
-    private nonisolated static func batteryLevel(address: String) async -> Int? {
+    private nonisolated static func batteryLevels(address: String) async -> BatteryLevels? {
         guard let output = await ProcessRunner.run("/usr/sbin/system_profiler", ["SPBluetoothDataType", "-json"]) else { return nil }
         return parseBattery(output.data, address: address)
     }
 
     /// `SPBluetoothDataType[0].device_connected` : `[{ "Nom": { "device_address": …, "device_batteryLevelLeft": "80%" … } }]`.
-    private nonisolated static func parseBattery(_ data: Data, address: String) -> Int? {
+    nonisolated static func parseBattery(_ data: Data, address: String) -> BatteryLevels? {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
             let controllers = root["SPBluetoothDataType"] as? [[String: Any]]
         else { return nil }
@@ -181,10 +310,12 @@ final class BluetoothMonitor: NSObject {
             for entry in controller["device_connected"] as? [[String: Any]] ?? [] {
                 for case let info as [String: Any] in entry.values {
                     guard normalized(info["device_address"] as? String ?? "") == wanted else { continue }
-                    // Écouteurs : le plus faible des deux ; sinon la batterie principale.
-                    let buds = ["device_batteryLevelLeft", "device_batteryLevelRight"].compactMap { percent(info[$0]) }
-                    if let lowest = buds.min() { return lowest }
-                    return percent(info["device_batteryLevelMain"]) ?? percent(info["device_batteryLevel"])
+                    let levels = BatteryLevels(
+                        left: percent(info["device_batteryLevelLeft"]),
+                        right: percent(info["device_batteryLevelRight"]),
+                        case: percent(info["device_batteryLevelCase"]),
+                        main: percent(info["device_batteryLevelMain"]) ?? percent(info["device_batteryLevel"]))
+                    return levels.lowest == nil && levels.case == nil ? nil : levels
                 }
             }
         }

@@ -12,6 +12,9 @@ final class PrivacyMonitor {
 
     var isActive: Bool { isCameraInUse || isMicrophoneInUse }
 
+    /// Appelé quand la caméra ou le micro change d'état.
+    @ObservationIgnored var onChange: (@MainActor () -> Void)?
+
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var soonTask: Task<Void, Never>?
 
@@ -40,8 +43,10 @@ final class PrivacyMonitor {
     private func refresh() {
         let camera = Self.cameraInUse()
         let microphone = Self.microphoneInUse()
+        let changed = camera != isCameraInUse || microphone != isMicrophoneInUse
         if camera != isCameraInUse { isCameraInUse = camera }
         if microphone != isMicrophoneInUse { isMicrophoneInUse = microphone }
+        if changed { onChange?() }
     }
 
     // MARK: - Caméra (CoreMediaIO)

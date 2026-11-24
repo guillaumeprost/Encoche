@@ -35,6 +35,10 @@ final class MusicController {
 
     /// La lecture vient d'une vidéo dans le navigateur (YouTube…), pas d'une app de musique.
     var isPlayingVideo: Bool { PictureInPicture.isSupported(externalPlayer) }
+    /// Adresse de l'onglet qui joue la vidéo, pour le retrouver d'un clic.
+    private(set) var siteURL: String?
+    /// Site de l'onglet qui joue la vidéo (« www.youtube.com »), pour son favicon.
+    var siteHost: String? { siteURL.flatMap { URL(string: $0)?.host() } }
     private(set) var track: Track?
     private(set) var isPlaying = false
     private(set) var artwork: NSImage?
@@ -155,6 +159,10 @@ final class MusicController {
     }
 
     func openSourceApp() {
+        if let externalPlayer, PictureInPicture.isSupported(externalPlayer), let track {
+            Task { await showVideoTab(of: track, in: externalPlayer) }
+            return
+        }
         if let externalPlayer, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: externalPlayer) {
             NSWorkspace.shared.openApplication(at: url, configuration: .init())
             return
@@ -280,6 +288,7 @@ final class MusicController {
         isPlaying = info.playing
         announce(newTrack, after: previous)
         setPosition(info.elapsed)
+        if changed { findSite(for: newTrack, in: info.bundleID) }
         if let artwork = info.artwork {
             if changed || artworkData != artwork {
                 artworkData = artwork
@@ -298,12 +307,85 @@ final class MusicController {
 
     private func clear() {
         externalPlayer = nil
+        siteURL = nil
         artworkData = nil
         source = nil
         track = nil
         isPlaying = false
         artwork = nil
         accent = .primary
+    }
+
+    // MARK: - Site de la vidéo
+
+    /// Cherche l'onglet dont le titre contient celui de la vidéo, sinon l'onglet au premier plan.
+    private func findSite(for track: Track, in browser: String) {
+        guard PictureInPicture.isSupported(browser) else {
+            siteURL = nil
+            return
+        }
+        let title = AppleScriptRunner.escape(String(track.title.prefix(80)))
+        let nameKey = browser == PictureInPicture.safari ? "name" : "title"
+        let front = browser == PictureInPicture.safari ? "current tab of front window" : "active tab of front window"
+        let script = """
+            tell application id "\(browser)"
+                repeat with w in windows
+                    repeat with t in tabs of w
+                        if \(nameKey) of t contains "\(title)" then return URL of t
+                    end repeat
+                end repeat
+                return URL of \(front)
+            end tell
+            """
+        Task {
+            let url = await AppleScriptRunner.run(script, cached: false)?.stringValue
+            guard self.track == track, self.externalPlayer == browser else { return }
+            self.siteURL = url
+        }
+    }
+
+    /// Met au premier plan l'onglet de la vidéo : celui dont le titre contient celui de la vidéo,
+    /// sinon celui de l'adresse retenue. À défaut, le navigateur seul.
+    private func showVideoTab(of track: Track, in browser: String) async {
+        let isSafari = browser == PictureInPicture.safari
+        let nameKey = isSafari ? "name" : "title"
+        let select =
+            isSafari
+            ? "set current tab of w to t" : browser == "company.thebrowser.Browser" ? "tell t to select" : "set active tab index of w to i"
+        let unminimize = isSafari ? "set miniaturized of w to false" : "set minimized of w to false"
+        func pass(_ condition: String) -> String {
+            """
+                repeat with w in windows
+                    set i to 0
+                    repeat with t in tabs of w
+                        set i to i + 1
+                        if \(condition) then
+                            \(select)
+                            try
+                                \(unminimize)
+                            end try
+                            set index of w to 1
+                            activate
+                            return "yes"
+                        end if
+                    end repeat
+                end repeat
+            """
+        }
+        let title = AppleScriptRunner.escape(String(track.title.prefix(80)))
+        var passes = [pass("\(nameKey) of t contains \"\(title)\"")]
+        if let siteURL { passes.append(pass("URL of t is \"\(AppleScriptRunner.escape(siteURL))\"")) }
+        let script = """
+            tell application id "\(browser)"
+            \(passes.joined(separator: "\n"))
+            end tell
+            return "no"
+            """
+        if await AppleScriptRunner.run(script, cached: false)?.stringValue != "yes",
+            let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: browser)
+        {
+            NSWorkspace.shared.openApplication(at: url, configuration: .init(), completionHandler: nil)
+        }
     }
 
     // MARK: - Pochette
