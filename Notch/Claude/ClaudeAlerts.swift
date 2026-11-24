@@ -59,9 +59,22 @@ enum ClaudeAlerts {
             icon: .symbol("hand.raised.fill", .claude),
             source: "Claude Code",
             title: "\(project) t'attend",
-            body: message.isEmpty ? nil : message,
+            body: message.isEmpty ? nil : translated(message),
             action: .run(focus)
         )
+    }
+
+    /// Messages courants de Claude Code (en anglais) traduits ; les autres restent tels quels.
+    nonisolated static func translated(_ message: String) -> String {
+        if let match = message.firstMatch(of: /^Claude needs your permission to use (.+)$/) {
+            return "Claude a besoin de ton autorisation pour \(match.1)"
+        }
+        switch message {
+        case "Claude is waiting for your input": return "Claude attend ta réponse"
+        case "Claude Code needs your attention": return "Claude Code a besoin de toi"
+        case "Claude needs your approval for the plan": return "Claude attend que tu valides son plan"
+        default: return message
+        }
     }
 
     /// Fin de tâche avec le début de la réponse de Claude ; s'il propose des réponses,
@@ -73,12 +86,15 @@ enum ClaudeAlerts {
         let name = session.title ?? session.projectName
         guard let choices = session.choices else {
             // Un clic ouvre la réponse en entier dans l'encoche.
+            // Le bilan (fichiers, lignes, tests) à droite du titre : le texte reste à la réponse de Claude,
+            // qui n'a qu'une ligne tant que la notification n'est pas survolée.
+            // Tests en échec : icône orange, à voir avant de passer à autre chose.
+            let testsFailed = session.testsPassed == false
             return NotchAlert(
-                icon: .symbol("checkmark", .green),
-                source: session.projectName,
+                icon: testsFailed ? .symbol("exclamationmark", .orange) : .symbol("checkmark", .green),
+                source: session.changeSummary ?? session.projectName,
                 title: "Terminé · \(name)",
-                body: [session.changeSummary, reply.map(ClaudeCodeMonitor.plainSummary)].compactMap { $0 }
-                    .joined(separator: " — "),
+                body: reply.map(ClaudeCodeMonitor.plainSummary),
                 action: .run(open)
             )
         }

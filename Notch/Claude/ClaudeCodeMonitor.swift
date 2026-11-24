@@ -8,13 +8,29 @@ final class ClaudeCodeMonitor {
     private static let staleAfter: TimeInterval = 2 * 3600
     /// Sans nouvelle d'une session qui travaille depuis ce délai, on regarde si tu l'as interrompue.
     static let quietAfter: TimeInterval = 20
+    /// Sans nouvelle depuis ce délai après une réponse écrite sans outil, la session a fini.
+    static let answeredAfter: TimeInterval = 90
     /// Sessions gardées dans le sélecteur (les plus récentes).
     static let recentLimit = 5
 
     private(set) var sessions: [ClaudeCodeSession] = []
     private(set) var permissions: [PendingPermission] = []
     /// Dernier appel d'outil annoncé par session (PreToolUse), pour relier la demande qui suit.
-    @ObservationIgnored private var lastToolUse: [String: (tool: String, id: String)] = [:]
+    /// Derniers appels d'outils annoncés par session (PreToolUse), pour relier la demande qui suit
+    /// au bon appel, même quand des agents travaillent en parallèle.
+    @ObservationIgnored private var recentToolUses: [String: [ToolUse]] = [:]
+    private struct ToolUse {
+        let tool: String
+        let id: String
+        let input: String
+    }
+    /// Déclencheur de la compaction en cours (« manual » pour /compact, « auto »), par session.
+    @ObservationIgnored private var compactTrigger: [String: String] = [:]
+
+    /// Paramètres d'un outil sous une forme comparable.
+    nonisolated static func inputKey(_ input: [String: Any]) -> String {
+        (try? JSONSerialization.data(withJSONObject: input, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? ""
+    }
     @ObservationIgnored private var answerCheck: Timer?
     /// Alerte qui attend ta réponse (« … t'attend », « … te demande »), retirée dès que la session reprend.
     @ObservationIgnored private var waitingAlerts: [String: UUID] = [:]
@@ -248,7 +264,8 @@ final class ClaudeCodeMonitor {
         permission.reply.send(body)
         remove(permission)
 
-        if decision != .terminal {
+        // D'autres demandes de la session attendent encore : elle reste « en attente ».
+        if decision != .terminal, self.permission(for: permission.sessionID) == nil {
             update(permission.sessionID) {
                 $0.state = .working
                 $0.detail = permission.toolName
@@ -285,8 +302,12 @@ final class ClaudeCodeMonitor {
         reply.onClosed = { [weak self, weak permission] in
             guard let self, let permission else { return }
             self.remove(permission)
+            self.resumeAfterWithdrawal(of: permission.sessionID)
         }
-        if let last = lastToolUse[sessionID], last.tool == tool { permission.toolUseID = last.id }
+        // L'appel concerné : même outil et mêmes paramètres, sinon le dernier appel de cet outil.
+        let candidates = recentToolUses[sessionID, default: []].filter { $0.tool == tool }
+        let key = Self.inputKey(input)
+        permission.toolUseID = (candidates.last { $0.input == key } ?? candidates.last)?.id
         permissions.append(permission)
         startAnswerCheck()
 
@@ -307,6 +328,17 @@ final class ClaudeCodeMonitor {
             ?? ClaudeAlerts.permission(permission, decide: decide, focus: focus, open: open)
         permission.alertID = alert.id
         postClaudeAlert(alert, of: sessionID)
+    }
+
+    /// La demande a été tranchée ailleurs (terminal, app Claude) ou abandonnée (Échap) : la session
+    /// ne t'attend plus. Elle repart « au travail » ; si tu l'as interrompue, la vérification des
+    /// sessions muettes le verra dans la conversation.
+    private func resumeAfterWithdrawal(of sessionID: String) {
+        guard permission(for: sessionID) == nil, sessions.first(where: { $0.id == sessionID })?.state == .waiting else { return }
+        update(sessionID) { session in
+            session.state = .working
+            session.detail = nil
+        }
     }
 
     private func remove(_ permission: PendingPermission) {
@@ -349,6 +381,7 @@ final class ClaudeCodeMonitor {
             for permission in self.permissions where answered.contains(permission.toolUseID ?? "") {
                 permission.reply.send(nil)
                 self.remove(permission)
+                self.resumeAfterWithdrawal(of: permission.sessionID)
             }
         }
     }
@@ -391,9 +424,22 @@ final class ClaudeCodeMonitor {
         let cwd = event["cwd"] as? String ?? ""
         if isAskSession(cwd) { return }
 
-        // Tout événement qui suit montre que la demande a été tranchée ailleurs.
-        if ["PreToolUse", "PostToolUse", "UserPromptSubmit", "Stop", "SessionEnd", "PreCompact"].contains(name) {
+        // Nouvelle demande, fin de réponse ou de session : les demandes en attente n'ont plus lieu d'être.
+        // Un outil qui avance (PreToolUse, PostToolUse) peut venir d'un agent qui travaille en parallèle :
+        // seul le résultat de l'appel concerné montre que sa demande a été tranchée ailleurs.
+        if ["UserPromptSubmit", "Stop", "SessionEnd", "PreCompact"].contains(name) {
             resolvePermissions(of: id)
+        } else if name == "PostToolUse" {
+            let toolUseID = event["tool_use_id"] as? String
+            let tool = event["tool_name"] as? String
+            for permission in permissions where permission.sessionID == id {
+                let sameCall = permission.toolUseID.map { $0 == toolUseID } ?? (permission.toolName == tool)
+                guard sameCall else { continue }
+                permission.reply.send(nil)
+                remove(permission)
+            }
+        }
+        if ["PreToolUse", "PostToolUse", "UserPromptSubmit", "Stop", "SessionEnd", "PreCompact"].contains(name) {
             clearWaitingAlert(of: id)
         }
 
@@ -422,8 +468,10 @@ final class ClaudeCodeMonitor {
         case "SessionStart":
             // Après une compaction, la session reprend là où elle en était.
             let afterCompact = event["source"] as? String == "compact"
+            // /compact tapé à la main : rien ne suit, la session redevient prête.
+            let manualCompact = afterCompact && compactTrigger.removeValue(forKey: id) == "manual"
             upsert(id, cwd: cwd) {
-                if afterCompact {
+                if afterCompact, !manualCompact {
                     if $0.detail == ClaudeActivity.compacting { $0.detail = nil }
                 } else {
                     $0.state = .idle
@@ -451,11 +499,17 @@ final class ClaudeCodeMonitor {
             let tool = event["tool_name"] as? String ?? ""
             let input = event["tool_input"] as? [String: Any] ?? [:]
             let toolUseID = event["tool_use_id"] as? String
-            if let toolUseID { lastToolUse[id] = (tool, toolUseID) }
+            if let toolUseID {
+                var list = recentToolUses[id, default: []]
+                list.append(ToolUse(tool: tool, id: toolUseID, input: Self.inputKey(input)))
+                recentToolUses[id] = Array(list.suffix(20))
+            }
+            // Une demande attend ta décision : un agent qui travaille en parallèle ne la masque pas.
+            let isWaiting = permission(for: id) != nil
             upsert(id, cwd: cwd) { session in
-                session.state = .working
+                session.state = isWaiting ? .waiting : .working
                 if session.workStartedAt == nil { session.workStartedAt = Date() }
-                session.detail = ClaudeActivity.describe(tool: tool, input: input)
+                if !isWaiting { session.detail = ClaudeActivity.describe(tool: tool, input: input) }
                 // Tests lancés : en échec jusqu'à preuve du contraire (un échec n'envoie pas toujours PostToolUse).
                 if tool == "Bash", ClaudeActivity.isTestCommand(input["command"] as? String ?? "") {
                     session.testsPassed = false
@@ -475,8 +529,9 @@ final class ClaudeCodeMonitor {
             let input = event["tool_input"] as? [String: Any] ?? [:]
             let failed = ClaudeActivity.didFail(event["tool_response"])
             if failed { setMood(worried: id) }
+            let isWaiting = permission(for: id) != nil
             upsert(id, cwd: cwd) { session in
-                session.state = .working
+                session.state = isWaiting ? .waiting : .working
                 if tool == "Bash", ClaudeActivity.isTestCommand(input["command"] as? String ?? "") {
                     session.testsPassed = !failed
                 }
@@ -503,6 +558,7 @@ final class ClaudeCodeMonitor {
                 if let index = session.agents.firstIndex(where: \.isRunning) { session.agents[index].isRunning = false }
             }
         case "PreCompact":
+            compactTrigger[id] = event["trigger"] as? String ?? "auto"
             upsert(id, cwd: cwd) { session in
                 session.state = .working
                 if session.workStartedAt == nil { session.workStartedAt = Date() }
@@ -519,7 +575,7 @@ final class ClaudeCodeMonitor {
             guard previousState != .waiting, previousState != .done else { return }
             upsert(id, cwd: cwd) {
                 $0.state = .waiting
-                $0.detail = message.isEmpty ? nil : message
+                $0.detail = message.isEmpty ? nil : ClaudeAlerts.translated(message)
             }
             let project = sessions.first { $0.id == id }?.projectName ?? "Claude Code"
             let alert = ClaudeAlerts.waiting(project: project, message: message) { [weak self] in self?.focus(id) }
@@ -583,8 +639,12 @@ final class ClaudeCodeMonitor {
     /// notifications du Mac) disent la même chose, on les ignore un moment.
     /// Pas de notification quand tu es déjà dans l'app de la session (app Claude, terminal).
     private func postClaudeAlert(_ alert: NotchAlert, of sessionID: String) {
-        alerts?.muteRelayedNotifications(from: ClaudeReply.claudeAppID)
-        guard !isSessionAppInFront(sessions.first { $0.id == sessionID }?.pid) else { return }
+        let pid = sessions.first { $0.id == sessionID }?.pid
+        // Seule une session de l'app Claude fait aussi notifier l'app Claude.
+        if pid.map(ClaudeReply.isInClaudeApp) ?? true {
+            alerts?.muteRelayedNotifications(from: ClaudeReply.claudeAppID)
+        }
+        guard !isSessionAppInFront(pid) else { return }
         alerts?.post(alert)
     }
 
@@ -661,19 +721,31 @@ final class ClaudeCodeMonitor {
         }
         if !quiet.isEmpty {
             let checks = quiet.map { ($0.id, $0.transcriptPath ?? "") }
-            let interrupted = await Task.detached(priority: .utility) {
-                checks.filter { _, path in Self.transcriptTail(at: path).map(Self.endsWithInterruption) ?? false }.map(\.0)
+            let endings = await Task.detached(priority: .utility) {
+                checks.map { id, path in (id, Self.transcriptTail(at: path).map(Self.ending) ?? .other) }
             }.value
-            for id in interrupted {
+            for (id, ending) in endings where ending != .other {
                 // Un événement est arrivé pendant la lecture : la session a repris.
-                guard let session = sessions.first(where: { $0.id == id }), session.state == .working,
-                    now.timeIntervalSince(session.updatedAt) > Self.quietAfter
-                else { continue }
-                update(id) { session in
-                    session.state = .idle
-                    session.detail = "Interrompue"
-                    session.workStartedAt = nil
-                    for index in session.agents.indices { session.agents[index].isRunning = false }
+                guard let session = sessions.first(where: { $0.id == id }), session.state == .working else { continue }
+                let silence = now.timeIntervalSince(session.updatedAt)
+                switch ending {
+                case .interrupted where silence > Self.quietAfter:
+                    update(id) { session in
+                        session.state = .idle
+                        session.detail = "Interrompue"
+                        session.workStartedAt = nil
+                        for index in session.agents.indices { session.agents[index].isRunning = false }
+                    }
+                case .answered where silence > Self.answeredAfter:
+                    // Réponse écrite mais « Stop » perdu (erreur de l'API, Encoche occupé…).
+                    update(id) { session in
+                        session.state = .done
+                        session.detail = nil
+                        session.workStartedAt = nil
+                        for index in session.agents.indices { session.agents[index].isRunning = false }
+                    }
+                default:
+                    continue
                 }
             }
         }

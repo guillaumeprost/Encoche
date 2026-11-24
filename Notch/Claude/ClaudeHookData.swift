@@ -51,22 +51,39 @@ extension ClaudeCodeMonitor {
         return cleaned.count > 400 ? String(cleaned.prefix(400)) + "…" : cleaned
     }
 
-    /// La conversation se termine par ton interruption (Échap) : dernier échange = « [Request interrupted by user…] ».
-    nonisolated static func endsWithInterruption(_ text: String) -> Bool {
+    /// Comment se termine la conversation.
+    enum TranscriptEnding: Equatable, Sendable {
+        /// Tu l'as interrompue (Échap) : « [Request interrupted by user…] ».
+        case interrupted
+        /// Claude a répondu sans lancer d'outil, ou l'API a renvoyé une erreur : il a fini.
+        case answered
+        /// Autre chose (outil en cours, réflexion…).
+        case other
+    }
+
+    /// Dernier échange de la conversation principale (les sous-agents sont ignorés).
+    nonisolated static func ending(of text: String) -> TranscriptEnding {
         for line in text.split(separator: "\n").reversed() {
             guard let entry = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
                 let type = entry["type"] as? String, type == "user" || type == "assistant",
                 entry["isSidechain"] as? Bool != true
             else { continue }
-            guard type == "user", let message = entry["message"] as? [String: Any] else { return false }
-            let texts: [String]
-            if let content = message["content"] as? String {
-                texts = [content]
-            } else {
-                texts = (message["content"] as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }
+            guard let message = entry["message"] as? [String: Any] else { return .other }
+            let blocks = message["content"] as? [[String: Any]] ?? []
+            if type == "assistant" {
+                if entry["isApiErrorMessage"] as? Bool == true { return .answered }
+                let hasTool = blocks.contains { $0["type"] as? String == "tool_use" }
+                let hasText = blocks.contains { ($0["text"] as? String).map { !$0.isEmpty } ?? false }
+                return !hasTool && hasText ? .answered : .other
             }
-            return texts.contains { $0.hasPrefix("[Request interrupted by user") }
+            let texts = (message["content"] as? String).map { [$0] } ?? blocks.compactMap { $0["text"] as? String }
+            return texts.contains { $0.hasPrefix("[Request interrupted by user") } ? .interrupted : .other
         }
-        return false
+        return .other
+    }
+
+    /// La conversation se termine par ton interruption (Échap).
+    nonisolated static func endsWithInterruption(_ text: String) -> Bool {
+        ending(of: text) == .interrupted
     }
 }

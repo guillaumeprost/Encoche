@@ -81,6 +81,11 @@ struct ClaudePromptsTests {
         #expect(ClaudeReply.sessionCommand(prompt: "", in: "/p", cli: nil) == "cd '/p' && claude")
     }
 
+    @MainActor @Test func claudeMessagesAreTranslated() {
+        #expect(ClaudeAlerts.translated("Claude needs your permission to use Bash") == "Claude a besoin de ton autorisation pour Bash")
+        #expect(ClaudeAlerts.translated("Something else") == "Something else")
+    }
+
     @Test func testCommandsAndFailures() {
         #expect(ClaudeActivity.isTestCommand("./scripts/test.sh 2>&1 | tail"))
         #expect(ClaudeActivity.isTestCommand("xcodebuild -scheme Notch test"))
@@ -120,13 +125,14 @@ struct ClaudeSessionReactionTests {
         send("PreToolUse", ["tool_name": "Bash", "tool_input": ["command": "swift test"]])
         #expect(session?.testsPassed == false)
         send("PostToolUse", ["tool_name": "Bash", "tool_input": ["command": "swift test"], "tool_response": ["stdout": "ok"]])
-        #expect(session?.changeSummary == "2 fichiers modifiés · +3 −1 · tests OK")
+        #expect(session?.changeSummary == "2 fichiers · +3 −1 · tests ✓")
 
         send("Stop", ["last_assistant_message": "C'est fait."])
         #expect(monitor.isCelebrating)
         #expect(monitor.mood(of: session!) == .celebrating)
         for _ in 0..<50 where alerts.current == nil { try await Task.sleep(for: .milliseconds(20)) }
-        #expect(alerts.current?.body == "2 fichiers modifiés · +3 −1 · tests OK — C'est fait.")
+        #expect(alerts.current?.source == "2 fichiers · +3 −1 · tests ✓")
+        #expect(alerts.current?.body == "C'est fait.")
 
         send("UserPromptSubmit", ["prompt": "Encore"])
         #expect(session?.editedFiles.isEmpty == true)

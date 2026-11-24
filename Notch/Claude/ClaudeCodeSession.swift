@@ -46,15 +46,18 @@ struct ClaudeCodeSession: Identifiable, Equatable {
     /// Résultat des derniers tests lancés pendant la demande (`nil` : pas de tests).
     var testsPassed: Bool?
 
-    /// Bilan de la demande : « 3 fichiers modifiés · +120 −40 · tests OK », ou `nil` sans changement.
+    /// Bilan de la demande : « 3 fichiers · +120 −40 · tests ✓ », ou `nil` sans changement.
     var changeSummary: String? {
         var parts: [String] = []
         if !editedFiles.isEmpty {
             let count = editedFiles.count
-            parts.append(count == 1 ? "1 fichier modifié" : "\(count) fichiers modifiés")
-            if linesAdded + linesRemoved > 0 { parts.append("+\(linesAdded) −\(linesRemoved)") }
+            parts.append(count == 1 ? "1 fichier" : "\(count) fichiers")
+            // Court : il tient à droite du titre de la notification.
+            if linesAdded + linesRemoved > 0 {
+                parts.append(linesRemoved > 0 ? "+\(linesAdded) −\(linesRemoved)" : "+\(linesAdded)")
+            }
         }
-        if let testsPassed { parts.append(testsPassed ? "tests OK" : "tests en échec") }
+        if let testsPassed { parts.append(testsPassed ? "tests ✓" : "tests ✗") }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 

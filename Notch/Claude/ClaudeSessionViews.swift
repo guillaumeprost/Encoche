@@ -195,7 +195,36 @@ private struct SessionDetail: View {
         }
     }
 
+    @ViewBuilder
     private func permissionButtons(_ permission: PendingPermission) -> some View {
+        if permission.toolName == "AskUserQuestion",
+            let question = ClaudeCodeMonitor.singleQuestion(in: permission.input)
+        {
+            questionButtons(permission, question: question)
+        } else {
+            toolButtons(permission)
+        }
+    }
+
+    /// Question de Claude : sa question et un bouton par réponse ; « Autre… » pour répondre dans le terminal.
+    private func questionButtons(_ permission: PendingPermission, question: (text: String, options: [String])) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(question.text)
+                .font(.system(size: 12.5, weight: .medium))
+                .fixedSize(horizontal: false, vertical: true)
+            FlowingButtons {
+                smallButton("Autre…", color: .primary) {
+                    monitor.decide(permission, .terminal)
+                    monitor.focus(permission.sessionID)
+                }
+                ForEach(Array(question.options.enumerated()), id: \.offset) { index, label in
+                    smallButton(label, color: .claude, filled: index == 0) { monitor.decide(permission, .answer(label)) }
+                }
+            }
+        }
+    }
+
+    private func toolButtons(_ permission: PendingPermission) -> some View {
         HStack(spacing: 6) {
             Spacer(minLength: 0)
             smallButton("Refuser", color: .red) { monitor.decide(permission, .deny) }
@@ -364,6 +393,18 @@ private struct ChangesView: View {
             }
         }
         .padding(.top, 2)
+    }
+}
+
+/// Boutons qui passent à la ligne quand la place manque (réponses de longueur variable).
+private struct FlowingButtons<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) { content }
+            VStack(alignment: .leading, spacing: 6) { content }
+        }
     }
 }
 

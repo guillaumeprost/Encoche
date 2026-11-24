@@ -91,17 +91,26 @@ final class ClaudeAsk {
     /// Demande préparée par l'encoche (presse-papier, étagère, briefing…) : `label` s'affiche à
     /// la place du texte complet envoyé à Claude, et Claude peut lire `files` (images, documents).
     /// Elle ouvre une nouvelle conversation, puis l'onglet Claude pour suivre la réponse.
-    func ask(_ prompt: String, label: String, files: [URL] = []) {
+    /// `show: false` (briefing) : l'onglet ne change pas, la réponse s'annonce par une notification.
+    func ask(_ prompt: String, label: String, files: [URL] = [], show: Bool = true) {
         reset()
         start(prompt, label: label, files: files)
-        openAnswer()
+        if show { openAnswer() }
     }
 
-    func ask(_ request: ClaudePrompts.Request) {
-        ask(request.prompt, label: request.label, files: request.files)
+    func ask(_ request: ClaudePrompts.Request, show: Bool = true) {
+        ask(request.prompt, label: request.label, files: request.files, show: show)
     }
+
+    /// Une question est en cours ou vient d'être posée (moins de 10 min) : à ne pas écraser sans
+    /// que tu l'aies demandé.
+    var isBusy: Bool {
+        isStreaming || (lastStart.map { Date().timeIntervalSince($0) < 600 } ?? false)
+    }
+    @ObservationIgnored private var lastStart: Date?
 
     private func start(_ text: String, label: String, files: [URL]) {
+        lastStart = Date()
         guard let cliURL else {
             errorMessage = "Claude Code est introuvable : installe-le pour poser des questions."
             return
@@ -128,7 +137,20 @@ final class ClaudeAsk {
 
     /// Notification avec le début de la réponse ; un clic montre l'onglet Claude.
     private func announceAnswer() {
-        guard errorMessage == nil, !answer.isEmpty else { return }
+        // Échec (connexion expirée…) : on le dit, sinon une demande lancée encoche fermée
+        // (briefing, clic droit) semble ne jamais aboutir.
+        if let errorMessage {
+            alerts?.post(
+                NotchAlert(
+                    icon: .symbol("exclamationmark.triangle.fill", .orange),
+                    source: "Claude",
+                    title: "Claude n'a pas pu répondre · \(askedQuestion)",
+                    body: needsLogin ? "Lance `claude` dans un terminal puis /login." : errorMessage,
+                    action: .run { [weak self] in self?.openAnswer() }
+                ))
+            return
+        }
+        guard !answer.isEmpty else { return }
         let plain = answer.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "**", with: "")
         alerts?.post(
             NotchAlert(
@@ -184,6 +206,8 @@ final class ClaudeAsk {
         process.standardError = FileHandle.nullDevice
         process.standardInput = FileHandle.nullDevice
 
+        // Remplacée entre-temps par une autre question : on ne lance rien.
+        guard !Task.isCancelled else { return }
         do {
             try process.run()
         } catch {
