@@ -25,6 +25,9 @@ struct AppServices {
     let clickUp: ClickUpController
     let clipboard: ClipboardController
     let shelf: ShelfController
+    let airDrop: AirDropWatcher
+    let load: LoadMonitor
+    let micLevel: MicLevelMonitor
     let screenshots: ScreenshotWatcher
     let home: HomeShortcuts
     let claudeCode: ClaudeCodeMonitor
@@ -82,6 +85,17 @@ struct AppServices {
         if settings.tab == .clickUp, !clickUp.isActive { settings.tab = .home }
         clipboard = ClipboardController()
         shelf = ShelfController()
+        airDrop = AirDropWatcher()
+        airDrop.shelf = shelf
+        airDrop.alerts = alerts
+        airDrop.isEnabled = { appSettings.airDropToShelf }
+        airDrop.start()
+        load = LoadMonitor()
+        load.alerts = alerts
+        load.isEnabled = { appSettings.loadAlerts }
+        load.start()
+        micLevel = MicLevelMonitor()
+        micLevel.isEnabled = { appSettings.micLevelMeter }
         screenshots = ScreenshotWatcher()
         home = HomeShortcuts()
         claudeCode = ClaudeCodeMonitor()
@@ -197,6 +211,7 @@ extension View {
             .environment(services.clickUp)
             .environment(services.clipboard)
             .environment(services.shelf)
+            .environment(services.micLevel)
             .environment(services.screenshots)
             .environment(services.home)
             .environment(services.claudeCode)

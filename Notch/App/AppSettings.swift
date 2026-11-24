@@ -92,6 +92,21 @@ final class AppSettings {
         didSet { UserDefaults.standard.set(airPodsLowBattery, forKey: "airPodsLowBattery") }
     }
 
+    /// Fichiers reçus par AirDrop posés sur l'Étagère, et annoncés dans l'encoche.
+    var airDropToShelf: Bool = UserDefaults.standard.object(forKey: "airDropToShelf") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(airDropToShelf, forKey: "airDropToShelf") }
+    }
+
+    /// Prévenir quand une app s'emballe (processeur) ou que la mémoire est saturée.
+    var loadAlerts: Bool = UserDefaults.standard.object(forKey: "loadAlerts") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(loadAlerts, forKey: "loadAlerts") }
+    }
+
+    /// Vu-mètre du micro pendant une visio.
+    var micLevelMeter: Bool = UserDefaults.standard.object(forKey: "micLevelMeter") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(micLevelMeter, forKey: "micLevelMeter") }
+    }
+
     /// AirPods connectés et leur batterie en haut à gauche de l'encoche ouverte.
     var showAirPodsChip: Bool = UserDefaults.standard.object(forKey: "showAirPodsChip") as? Bool ?? true {
         didSet { UserDefaults.standard.set(showAirPodsChip, forKey: "showAirPodsChip") }

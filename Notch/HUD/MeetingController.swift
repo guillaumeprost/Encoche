@@ -400,6 +400,7 @@ final class MeetingController {
 /// Commandes d'appel en haut à gauche de l'encoche ouverte : micro, caméra, quitter.
 struct MeetingControls: View {
     @Environment(MeetingController.self) private var meeting
+    @Environment(AppSettings.self) private var settings
 
     var body: some View {
         if meeting.isInCall {
@@ -408,6 +409,7 @@ struct MeetingControls: View {
                     symbol: meeting.isMuted ? "mic.slash.fill" : "mic.fill",
                     tint: meeting.isMuted ? .red : .primary,
                     filled: meeting.isMuted,
+                    showsLevel: !meeting.isMuted && settings.micLevelMeter,
                     help: meeting.isMuted ? "Réactiver le micro" : "Couper le micro"
                 ) { meeting.toggleMute() }
                 // Retrouver la visio : l'onglet Meet, ou la fenêtre de Zoom ou Teams.
@@ -441,12 +443,14 @@ private struct MeetingButton: View {
     var icon: NSImage? = nil
     let tint: Color
     let filled: Bool
+    /// Vu-mètre du micro à côté de l'icône.
+    var showsLevel = false
     let help: String
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Group {
+            HStack(spacing: 3) {
                 if let icon {
                     Image(nsImage: icon).resizable().frame(width: 15, height: 15)
                 } else {
@@ -454,8 +458,11 @@ private struct MeetingButton: View {
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(filled ? Color.white : tint)
                 }
+                if showsLevel {
+                    MicLevelBars()
+                }
             }
-            .frame(width: 26, height: 22)
+            .frame(width: showsLevel ? 38 : 26, height: 22)
             .glassButton(in: Capsule(), tint: filled ? tint : nil)
             .contentShape(Capsule())
         }
@@ -493,6 +500,7 @@ struct MicrophoneHUDView: View {
 /// la durée de l'appel à droite. Un clic sur la gauche coupe ou réactive le micro.
 struct CollapsedCallTimerView: View {
     @Environment(MeetingController.self) private var meeting
+    @Environment(AppSettings.self) private var settings
     @Environment(PrivacyMonitor.self) private var privacy
     let slotWidth: CGFloat
 
@@ -524,6 +532,10 @@ struct CollapsedCallTimerView: View {
             Image(nsImage: icon)
                 .resizable()
                 .frame(width: 16, height: 16)
+                .background {
+                    // On parle : un halo vert qui suit la voix.
+                    if settings.micLevelMeter { MicLevelHalo() }
+                }
                 .transition(.scale.combined(with: .opacity))
         } else {
             Image(systemName: indicator.symbol)

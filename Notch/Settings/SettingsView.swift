@@ -108,6 +108,8 @@ struct SettingsView: View {
                     Toggle("Appareils Bluetooth (AirPods…)", isOn: $settings.showBluetoothActivity)
                     Toggle("Batterie faible des AirPods", isOn: $settings.airPodsLowBattery)
                     Toggle("AirPods dans l'encoche ouverte", isOn: $settings.showAirPodsChip)
+                    Toggle("Fichiers AirDrop sur l'Étagère", isOn: $settings.airDropToShelf)
+                    Toggle("App qui s'emballe ou mémoire saturée", isOn: $settings.loadAlerts)
                     Toggle("Titre du morceau suivant", isOn: $settings.showTrackChanges)
                 } header: {
                     Text("Activités en direct")
@@ -126,6 +128,7 @@ struct SettingsView: View {
                             }
                         ))
                     Toggle("Mode visio automatique", isOn: $settings.callMode)
+                    Toggle("Vu-mètre du micro", isOn: $settings.micLevelMeter)
                 } header: {
                     Text("Visio")
                 } footer: {

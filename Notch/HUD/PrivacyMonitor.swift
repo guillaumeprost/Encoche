@@ -86,9 +86,19 @@ final class PrivacyMonitor {
 
     private static func microphoneInUse() -> Bool {
         // Seulement les appareils d'entrée (micros).
-        AudioHardware.devices().contains { device in
+        let deviceRunning = AudioHardware.devices().contains { device in
             AudioHardware.hasInput(device)
                 && AudioHardware.flag(kAudioDevicePropertyDeviceIsRunningSomewhere, on: device) == true
+        }
+        guard deviceRunning else { return false }
+        // Sans compter l'Encoche elle-même : le vu-mètre du micro l'écoute pendant une visio,
+        // sinon l'appel ne se terminerait jamais. (La liste par processus seule ne suffit pas :
+        // l'écoute de « Dis Siri » y figure sans allumer le micro.)
+        guard let processes = AudioHardware.objects(kAudioHardwarePropertyProcessObjectList) else { return true }
+        let me = getpid()
+        return processes.contains { process in
+            let pid: pid_t? = AudioHardware.get(kAudioProcessPropertyPID, on: process)
+            return pid != me && AudioHardware.flag(kAudioProcessPropertyIsRunningInput, on: process) == true
         }
     }
 }
