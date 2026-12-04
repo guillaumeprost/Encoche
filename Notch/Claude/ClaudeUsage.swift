@@ -45,6 +45,8 @@ final class ClaudeUsage {
     private(set) var weekByProject: [(name: String, totals: Totals)] = []
     private(set) var weekByModel: [(name: String, totals: Totals)] = []
     private(set) var isLoaded = false
+    /// Tokens consommés par session, par chemin de sa transcription (sessions des 8 derniers jours).
+    private(set) var sessionTotals: [String: Totals] = [:]
 
     @ObservationIgnored private let scanner = Scanner()
     @ObservationIgnored private var isRefreshing = false
@@ -54,7 +56,8 @@ final class ClaudeUsage {
         guard !isRefreshing else { return }
         isRefreshing = true
         Task {
-            let days = await scanner.scan()
+            let (days, files) = await scanner.scan()
+            sessionTotals = files
             let calendar = Calendar.current
             let startOfToday = calendar.startOfDay(for: Date())
             let weekStart = calendar.date(byAdding: .day, value: -6, to: startOfToday) ?? startOfToday
@@ -106,21 +109,23 @@ final class ClaudeUsage {
         /// Réponses déjà comptées, avec leur jour (oubliées avec les jours trop anciens).
         private var seenMessages: [String: Date] = [:]
         private var days: [Date: Day] = [:]
+        /// Consommation par transcription (une par session).
+        private var files: [String: Totals] = [:]
         private let isoFormatter: ISO8601DateFormatter = {
             let formatter = ISO8601DateFormatter()
             formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
             return formatter
         }()
 
-        func scan() -> [Date: Day] {
+        func scan() -> (days: [Date: Day], files: [String: Totals]) {
             let fm = FileManager.default
             let root = fm.homeDirectoryForCurrentUser.appendingPathComponent(".claude/projects")
             let since = Date().addingTimeInterval(-8 * 86_400)
             let keys: [URLResourceKey] = [.contentModificationDateKey, .fileSizeKey]
-            guard let files = fm.enumerator(at: root, includingPropertiesForKeys: keys) else { return days }
+            guard let enumerator = fm.enumerator(at: root, includingPropertiesForKeys: keys) else { return (days, files) }
 
             var seenPaths: Set<String> = []
-            for case let url as URL in files where url.pathExtension == "jsonl" {
+            for case let url as URL in enumerator where url.pathExtension == "jsonl" {
                 guard let values = try? url.resourceValues(forKeys: Set(keys)),
                     (values.contentModificationDate ?? .distantPast) >= since
                 else { continue }
@@ -135,7 +140,8 @@ final class ClaudeUsage {
             days = days.filter { $0.key >= oldest }
             seenMessages = seenMessages.filter { $0.value >= oldest }
             offsets = offsets.filter { seenPaths.contains($0.key) }
-            return days
+            files = files.filter { seenPaths.contains($0.key) }
+            return (days, files)
         }
 
         /// Analyse les lignes complètes à partir de `offset` ; renvoie le nombre d'octets lus.
@@ -172,6 +178,7 @@ final class ClaudeUsage {
                     (entry["cwd"] as? String).map(ClaudeCodeSession.projectName(for:))
                     ?? url.deletingLastPathComponent().lastPathComponent
                 days[day, default: Day()].add(totals, project: project, model: ClaudeUsage.modelName(message["model"] as? String))
+                files[url.path] = (files[url.path] ?? Totals()) + totals
             }
             return UInt64(complete.count)
         }

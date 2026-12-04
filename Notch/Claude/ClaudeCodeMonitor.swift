@@ -91,6 +91,13 @@ final class ClaudeCodeMonitor {
                 session.prompt = item.info.lastPrompt
                 session.lastMessage = item.info.lastMessage
                 session.transcriptPath = item.path
+                learnContextWindow(item.info)
+                session.contextTokens = item.info.contextTokens
+                session.model = item.info.model
+                if let tokens = item.info.contextTokens {
+                    session.contextWindow = ClaudeCodeSession.contextWindow(
+                        model: item.info.model, tokens: tokens, largeModels: largeContextModels)
+                }
                 sessions.append(session)
             }
             trimSessions()
@@ -237,6 +244,38 @@ final class ClaudeCodeMonitor {
         return outcome
     }
 
+    /// Sessions ouvertes qui peuvent recevoir un message (processus connu), les plus récentes d'abord.
+    var reachableSessions: [ClaudeCodeSession] {
+        sortedSessions.filter { $0.state != .inactive && $0.pid != nil }
+    }
+
+    /// Ajoute des fichiers au message en cours de la session (sans l'envoyer).
+    func attach(_ urls: [URL], to sessionID: String) async -> ClaudeReply.Outcome {
+        guard let session = sessions.first(where: { $0.id == sessionID }) else { return .failed("Session introuvable") }
+        guard session.state != .inactive, let pid = session.pid else { return .failed("Session fermée") }
+        let outcome = await ClaudeReply.attach(urls, toProcess: pid, sessionTitle: session.title, cliID: sessionID)
+        reportAttach(outcome, count: urls.count, to: session)
+        return outcome
+    }
+
+    /// Dit où sont allés les fichiers (l'encoche est souvent déjà refermée).
+    private func reportAttach(_ outcome: ClaudeReply.Outcome, count: Int, to session: ClaudeCodeSession) {
+        let what = count == 1 ? "Fichier ajouté" : "\(count) fichiers ajoutés"
+        switch outcome {
+        case .pasted(let app), .sent(let app):
+            alerts?.post(
+                NotchAlert(
+                    icon: .symbol("paperclip", .claude), source: "Claude Code",
+                    title: "\(what) · \(session.title ?? session.projectName)",
+                    body: "Complète ton message dans \(app), puis envoie-le."))
+        case .failed(let reason):
+            alerts?.post(
+                NotchAlert(
+                    icon: .symbol("exclamationmark.triangle.fill", .orange), source: "Claude Code",
+                    title: "Fichier non envoyé", body: reason))
+        }
+    }
+
     func dismiss(_ session: ClaudeCodeSession) {
         resolvePermissions(of: session.id)
         sessions.removeAll { $0.id == session.id }
@@ -267,6 +306,13 @@ final class ClaudeCodeMonitor {
             }
         case .terminal:
             output = nil
+        case .approvePlan(let autoEdits):
+            output = ["behavior": "allow"]
+            if autoEdits {
+                output?["updatedPermissions"] = [["type": "setMode", "mode": "acceptEdits", "destination": "session"]]
+            }
+        case .refinePlan:
+            output = ["behavior": "deny", "message": "Pas encore : continue d'affiner le plan avant de commencer."]
         }
 
         let body = output.flatMap {
@@ -339,6 +385,9 @@ final class ClaudeCodeMonitor {
         // Question à choix : un bouton par réponse.
         let alert =
             (tool == "AskUserQuestion" ? ClaudeAlerts.question(permission, decide: decide, focus: focus) : nil)
+            ?? (permission.isPlan
+                ? ClaudeAlerts.plan(permission, decide: decide, focus: focus, read: { [weak self] in self?.openInNotch(sessionID) })
+                : nil)
             ?? ClaudeAlerts.permission(permission, decide: decide, focus: focus, open: open)
         permission.alertID = alert.id
         postClaudeAlert(alert, of: sessionID)
@@ -538,6 +587,7 @@ final class ClaudeCodeMonitor {
                 }
             }
         case "PostToolUse":
+            refreshContextIfDue(id)
             let tool = event["tool_name"] as? String ?? ""
             let toolUseID = event["tool_use_id"] as? String
             let input = event["tool_input"] as? [String: Any] ?? [:]
@@ -705,7 +755,68 @@ final class ClaudeCodeMonitor {
             if session.prompt == nil { session.prompt = info.lastPrompt }
             if let message = info.lastMessage, session.state != .working { session.lastMessage = message }
         }
+        applyContext(info, to: id)
         return info
+    }
+
+    /// Modèles déjà vus avec plus de 200 k tokens de contexte : leur fenêtre est d'1 M.
+    @ObservationIgnored private(set) var largeContextModels: Set<String> = Set(
+        UserDefaults.standard.stringArray(forKey: "claudeLargeContextModels") ?? [])
+
+    /// Une conversation au-delà de 200 k montre que son modèle a une grande fenêtre de contexte.
+    func learnContextWindow(_ info: ClaudeTranscript.Info) {
+        guard let model = info.model, let tokens = info.contextTokens, tokens > 200_000,
+            largeContextModels.insert(model).inserted
+        else { return }
+        UserDefaults.standard.set(Array(largeContextModels).sorted(), forKey: "claudeLargeContextModels")
+    }
+
+    /// Seuil d'alerte du contexte, et seuil sous lequel il est de nouveau « libre » (après une compaction).
+    static let contextAlertFraction = 0.85
+    static let contextResetFraction = 0.5
+    /// Sessions déjà prévenues que leur contexte est presque plein.
+    @ObservationIgnored private var contextAlerted: Set<String> = []
+    /// Dernière lecture de la taille du contexte par session (au plus toutes les 30 s en cours de travail).
+    @ObservationIgnored private var contextReadAt: [String: Date] = [:]
+
+    /// Range la taille du contexte dans la session (sans la compter comme une activité) et prévient
+    /// une fois quand il approche de la limite.
+    func applyContext(_ info: ClaudeTranscript.Info, to id: String) {
+        learnContextWindow(info)
+        guard let tokens = info.contextTokens, let index = sessions.firstIndex(where: { $0.id == id }) else { return }
+        sessions[index].contextTokens = tokens
+        sessions[index].model = info.model ?? sessions[index].model
+        sessions[index].contextWindow = ClaudeCodeSession.contextWindow(
+            model: sessions[index].model, tokens: tokens, largeModels: largeContextModels)
+        guard let fraction = sessions[index].contextFraction else { return }
+        if fraction < Self.contextResetFraction { contextAlerted.remove(id) }
+        guard fraction >= Self.contextAlertFraction, contextAlerted.insert(id).inserted else { return }
+        let session = sessions[index]
+        var alert = NotchAlert(
+            icon: .symbol("gauge.with.dots.needle.100percent", .orange),
+            source: "Claude Code",
+            title: "Contexte à \(Int((fraction * 100).rounded())) % · \(session.title ?? session.projectName)",
+            body: "Claude va bientôt résumer la conversation. /compact le fait tout de suite.",
+            action: .run { [weak self] in self?.focus(id) }
+        )
+        // Session au repos : la compaction peut partir tout de suite.
+        if session.state != .working {
+            alert.buttons = [
+                .init(label: "Plus tard", role: .normal) {},
+                .init(label: "Compacter", role: .primary) { [weak self] in
+                    Task { _ = await self?.reply("/compact", to: id) }
+                },
+            ]
+        }
+        postClaudeAlert(alert, of: id)
+    }
+
+    /// Relit la taille du contexte en cours de travail, sans relire la transcription à chaque outil.
+    private func refreshContextIfDue(_ id: String) {
+        let now = Date()
+        guard now.timeIntervalSince(contextReadAt[id] ?? .distantPast) > 30 else { return }
+        contextReadAt[id] = now
+        readTranscript(of: id)
     }
 
     /// Fait le ménage dans les sessions dont Claude Code ne donne plus de nouvelles :

@@ -128,6 +128,7 @@ private struct ScreenshotTile: View {
             } label: {
                 Label("Décrire avec Claude", systemImage: "sparkle")
             }
+            ClaudeSendMenu(urls: [screenshot.url])
             Divider()
             Button("Garder sur l'étagère") { withAnimation(.snappy) { shelf.add([screenshot.url]) } }
         }
@@ -175,6 +176,7 @@ private struct ShelfItem: View {
             } label: {
                 Label("Demander à Claude", systemImage: "sparkle")
             }
+            ClaudeSendMenu(urls: [url])
             Divider()
             Button("Retirer de l'étagère") {
                 withAnimation(.snappy) { shelf.remove(url) }

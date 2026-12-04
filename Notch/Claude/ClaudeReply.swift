@@ -115,6 +115,71 @@ enum ClaudeReply {
         }
     }
 
+    /// Chemin tel qu'un glisser-déposer l'écrit dans un terminal (espaces et caractères spéciaux échappés).
+    nonisolated static func terminalPath(_ url: URL) -> String {
+        let special = CharacterSet(charactersIn: " \\'\"()[]{}&;!$`*?<>|#~")
+        return url.path.unicodeScalars.map { special.contains($0) ? "\\" + String($0) : String($0) }.joined()
+    }
+
+    /// Ajoute des fichiers au message en cours de la session, sans l'envoyer : leur chemin dans un
+    /// terminal (Claude Code les lira), une pièce jointe dans l'app Claude. Tu complètes et tu envoies.
+    static func attach(_ urls: [URL], toProcess pid: pid_t, sessionTitle: String?, cliID: String?) async -> Outcome {
+        guard !urls.isEmpty else { return .failed("Aucun fichier") }
+        guard let app = ProcessOwner.app(of: pid) else { return .failed("Session introuvable") }
+        let appName = app.localizedName ?? "l'app"
+        let paths = urls.map(terminalPath).joined(separator: " ") + " "
+
+        switch (app.bundleIdentifier, ProcessOwner.ttyPath(of: pid)) {
+        case (iTermID, let tty?):
+            // iTerm écrit dans la session sans valider.
+            let script = """
+                tell application id "\(iTermID)"
+                    repeat with w in windows
+                        repeat with t in tabs of w
+                            repeat with s in sessions of t
+                                if tty of s is "\(tty)" then
+                                    tell w to select
+                                    tell t to select
+                                    tell s to select
+                                    tell s to write text "\(AppleScriptRunner.escape(paths))" newline no
+                                    activate
+                                    return "ok"
+                                end if
+                            end repeat
+                        end repeat
+                    end repeat
+                end tell
+                return "missing"
+                """
+            return await AppleScriptRunner.run(script, cached: false)?.stringValue == "ok"
+                ? .pasted(app: appName) : .failed("Onglet iTerm introuvable")
+
+        case (claudeAppID, _):
+            // Sa conversation à l'écran, puis les fichiers collés dans son champ : des pièces jointes.
+            guard await reveal(process: pid, sessionTitle: sessionTitle, cliID: cliID) else {
+                return .failed("Impossible d'ouvrir \(appName)")
+            }
+            let appPID = pid_t(app.processIdentifier)
+            try? await Task.sleep(for: .milliseconds(700))
+            await Task.detached {
+                if let composer = composer(inAppWith: appPID, conversation: sessionTitle) {
+                    AXUIElementSetAttributeValue(composer, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+                }
+            }.value
+            await paste(files: urls, to: appPID)
+            return .pasted(app: appName)
+
+        default:
+            // Terminal (sur le bon onglet) ou autre app : les chemins collés dans le message.
+            guard await reveal(process: pid, sessionTitle: sessionTitle, cliID: cliID) else {
+                return .failed("Impossible d'ouvrir \(appName)")
+            }
+            try? await Task.sleep(for: .milliseconds(300))
+            await paste(paths, thenReturn: false, to: pid_t(app.processIdentifier))
+            return .pasted(app: appName)
+        }
+    }
+
     /// Met au premier plan l'app où tourne la session, sur son onglet (Terminal, iTerm) ou sa
     /// conversation (app Claude). `false` si l'app est introuvable.
     static func reveal(process pid: pid_t, sessionTitle: String?, cliID: String? = nil) async -> Bool {
@@ -472,6 +537,39 @@ enum ClaudeReply {
     /// Colle le texte avec ⌘V (le presse-papier est rétabli juste après), puis Entrée si demandé.
     /// Les touches sont envoyées à l'app visée (`pid`) : l'encoche, où l'on vient de taper,
     /// garde sinon le clavier et les recevrait.
+    /// Colle des fichiers (comme un ⌘V après les avoir copiés dans le Finder), presse-papier rétabli ensuite.
+    private static func paste(files urls: [URL], to pid: pid_t) async {
+        await withTemporaryPasteboard {
+            let pasteboard = NSPasteboard.general
+            pasteboard.writeObjects(urls as [NSURL])
+            // Ignoré par l'historique du presse-papier d'Encoche.
+            pasteboard.setString("", forType: .init("org.nspasteboard.ConcealedType"))
+            AX.press(key: 9, flags: .maskCommand, to: pid) // V
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+    }
+
+    /// Exécute `body` avec le presse-papier, puis remet ce qu'il contenait.
+    private static func withTemporaryPasteboard(_ body: () async -> Void) async {
+        let pasteboard = NSPasteboard.general
+        let saved =
+            pasteboard.pasteboardItems?.map { item in
+                item.types.reduce(into: [NSPasteboard.PasteboardType: Data]()) { result, type in
+                    result[type] = item.data(forType: type)
+                }
+            } ?? []
+        pasteboard.clearContents()
+        await body()
+        try? await Task.sleep(for: .milliseconds(300))
+        pasteboard.clearContents()
+        let restored = saved.map { types in
+            let item = NSPasteboardItem()
+            for (type, data) in types { item.setData(data, forType: type) }
+            return item
+        }
+        if !restored.isEmpty { pasteboard.writeObjects(restored) }
+    }
+
     private static func paste(_ text: String, thenReturn: Bool, to pid: pid_t) async {
         let pasteboard = NSPasteboard.general
         let saved =

@@ -64,6 +64,7 @@ struct ClipboardView: View {
                 } label: {
                     Label("Décrire avec Claude", systemImage: "sparkle")
                 }
+                ClaudeSendMenu(urls: [url])
             }
         case .files(let urls):
             Button {
@@ -71,6 +72,7 @@ struct ClipboardView: View {
             } label: {
                 Label("Résumer avec Claude", systemImage: "sparkle")
             }
+            ClaudeSendMenu(urls: urls)
         }
     }
 

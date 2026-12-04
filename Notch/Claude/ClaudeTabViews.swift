@@ -50,6 +50,8 @@ struct ClaudeTab: View {
                     case .quickQuestion: AskPanel()
                     }
                 }
+                // Un fichier déposé ici rejoint le message en cours de la session affichée.
+                .claudeDropTarget(selectedSession)
                 .transition(.opacity)
             }
             HStack(spacing: 6) {

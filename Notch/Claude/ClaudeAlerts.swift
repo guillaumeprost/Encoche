@@ -34,6 +34,26 @@ enum ClaudeAlerts {
         return alert
     }
 
+    /// Plan proposé par Claude (sortie du mode plan) : son début, « Lire » pour l'ouvrir en entier dans
+    /// l'encoche, « Affiner » pour qu'il continue, « Valider » pour qu'il commence.
+    static func plan(
+        _ permission: PendingPermission, decide: @escaping Decide, focus: @escaping Focus, read: @escaping Open
+    ) -> NotchAlert {
+        var alert = NotchAlert(
+            icon: .symbol("list.bullet.clipboard.fill", .claude),
+            source: "Claude Code",
+            title: "Plan prêt · \(permission.projectName)",
+            body: permission.plan.map(ClaudePlanText.preview),
+            action: .run(focus)
+        )
+        alert.buttons = [
+            .init(label: "Lire", role: .normal) { read() },
+            .init(label: "Affiner", role: .normal) { decide(.refinePlan) },
+            .init(label: "Valider", role: .primary) { decide(.approvePlan(autoEdits: false)) },
+        ]
+        return alert
+    }
+
     /// Question de Claude à une seule réponse : la question et ses choix.
     /// Plusieurs questions ou choix multiples : `nil`, la réponse se fait dans le terminal.
     static func question(_ permission: PendingPermission, decide: @escaping Decide, focus: @escaping Focus) -> NotchAlert? {

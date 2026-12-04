@@ -255,3 +255,67 @@ struct ClaudeAppSessionsTests {
         #expect(ClaudeAppSessions.url(forLocalSession: "local_a&b=c") == nil)
     }
 }
+
+/// Plans, fichiers envoyés aux sessions et remplissage du contexte.
+@MainActor
+struct ClaudePlanAndContextTests {
+    private let monitor = ClaudeCodeMonitor(listens: false)
+    private let alerts = AlertCenter(historyURL: nil)
+
+    init() {
+        monitor.alerts = alerts
+        monitor.isSessionAppInFront = { _ in false }
+    }
+
+    @Test func planRequestOffersReadRefineApprove() throws {
+        let plan = "# Ajouter le partage\n\n1. Créer `ShareLink`\n- [ ] Tester\n```swift\nlet x = 1\n```"
+        monitor.handlePermission(
+            ["session_id": "s1", "cwd": "/p/Encoche", "tool_name": "ExitPlanMode", "tool_input": ["plan": plan]],
+            reply: testReply())
+        #expect(alerts.current?.title == "Plan prêt · Encoche")
+        #expect(alerts.current?.body == "Ajouter le partage")
+        #expect(alerts.current?.buttons.map(\.label) == ["Lire", "Affiner", "Valider"])
+        let permission = try #require(monitor.permission(for: "s1"))
+        #expect(permission.isPlan)
+        #expect(!permission.canAllowAlways)
+        monitor.decide(permission, .approvePlan(autoEdits: true))
+        #expect(monitor.permissions.isEmpty)
+    }
+
+    @Test func planTextIsStructured() {
+        let lines = ClaudePlanText.lines("# Titre\nIntro\n1. Un\n- [x] Deux\n```\ncode\n```")
+        #expect(lines.map(\.kind) == [.heading, .text, .numbered("1"), .bullet, .code])
+        #expect(lines.map(\.text) == ["Titre", "Intro", "Un", "Deux", "code"])
+        #expect(ClaudePlanText.preview("Pas de titre ici.\n- point") == "Pas de titre ici.")
+    }
+
+    @Test func droppedPathsAreEscapedLikeTheFinder() {
+        #expect(
+            ClaudeReply.terminalPath(URL(fileURLWithPath: "/Users/me/Capture d'écran (1).png"))
+                == "/Users/me/Capture\\ d\\'écran\\ \\(1\\).png")
+    }
+
+    @Test func contextFillWarnsOnce() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).jsonl")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let usage = #"{"input_tokens":10,"cache_creation_input_tokens":2000,"cache_read_input_tokens":170000,"output_tokens":990}"#
+        try (#"{"type":"assistant","message":{"model":"test-model-200k","usage":"# + usage + #","content":[{"type":"text","text":"ok"}]}}"#)
+            .write(to: file, atomically: true, encoding: .utf8)
+
+        let info = await ClaudeTranscript.read(path: file.path)
+        #expect(info.contextTokens == 173_000)
+        #expect(ClaudeCodeSession.contextWindow(model: info.model, tokens: 173_000) == 200_000)
+        #expect(ClaudeCodeSession.contextWindow(model: nil, tokens: 250_000) == 1_000_000)
+        #expect(ClaudeCodeSession.contextWindow(model: "m", tokens: 150_000, largeModels: ["m"]) == 1_000_000)
+
+        // Session au repos (pas de notification de fin en attente devant celle du contexte).
+        monitor.handle(["hook_event_name": "SessionStart", "session_id": "s1", "cwd": "/p/Encoche"])
+        monitor.applyContext(info, to: "s1")
+        #expect(monitor.sessions.first?.contextFraction == 0.865)
+        #expect(alerts.current?.title == "Contexte à 87 % · Encoche")
+        #expect(alerts.current?.buttons.map(\.label) == ["Plus tard", "Compacter"])
+        alerts.dismiss()
+        monitor.applyContext(info, to: "s1")
+        #expect(alerts.current == nil)
+    }
+}
