@@ -6,6 +6,10 @@ import AppKit
 /// donc on le détecte nous-mêmes : en plein écran, une fenêtre normale (niveau 0)
 /// couvre tout l'écran, barre de menus comprise — ce qu'une fenêtre simplement
 /// agrandie ne fait jamais. Les bornes des fenêtres sont lisibles sans permission.
+///
+/// Sur un écran à encoche, une app plein écran (vidéo de Safari…) s'arrête sous l'encoche :
+/// elle a alors les mêmes bornes qu'une fenêtre agrandie. On regarde donc aussi le type du
+/// bureau affiché sur chaque écran (bureau plein écran ou non), lu via SkyLight (privé).
 @MainActor
 final class FullScreenDetector {
     private let onChange: (Set<CGDirectDisplayID>) -> Void
@@ -62,10 +66,51 @@ final class FullScreenDetector {
         }
 
         var screens: [CGDirectDisplayID: CGRect] = [:]
+        var uuids: [CGDirectDisplayID: String] = [:]
         for screen in NSScreen.screens {
-            if let id = screen.displayID { screens[id] = screen.quartzFrame }
+            guard let id = screen.displayID else { continue }
+            screens[id] = screen.quartzFrame
+            if let uuid = CGDisplayCreateUUIDFromDisplayID(id)?.takeRetainedValue() {
+                uuids[id] = CFUUIDCreateString(nil, uuid) as String
+            }
         }
         return ScreenLayout.coveredDisplays(screens: screens, windows: covering)
+            .union(ScreenLayout.fullScreenSpaceDisplays(currentSpaceTypes: Spaces.currentTypes(), displayUUIDs: uuids))
+    }
+}
+
+/// Bureaux (Spaces) affichés sur chaque écran, lus via SkyLight (privé). Si une mise à jour
+/// de macOS change cette fonction, on ne lit rien et seule la détection par les bornes reste.
+@MainActor
+private enum Spaces {
+    private typealias MainConnectionID = @convention(c) () -> Int32
+    private typealias CopyManagedDisplaySpaces = @convention(c) (Int32) -> Unmanaged<CFArray>?
+
+    private static let functions: (connection: Int32, copy: CopyManagedDisplaySpaces)? = {
+        guard let handle = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight", RTLD_NOW),
+            let mainConnection = dlsym(handle, "SLSMainConnectionID"),
+            let copy = dlsym(handle, "SLSCopyManagedDisplaySpaces")
+        else { return nil }
+        return (
+            unsafeBitCast(mainConnection, to: MainConnectionID.self)(),
+            unsafeBitCast(copy, to: CopyManagedDisplaySpaces.self)
+        )
+    }()
+
+    /// Type du bureau affiché, par identifiant d'écran (UUID, ou « Main » quand les écrans
+    /// partagent leurs bureaux).
+    static func currentTypes() -> [String: Int] {
+        guard let functions, let displays = functions.copy(functions.connection)?.takeRetainedValue() as? [[String: Any]]
+        else { return [:] }
+        var types: [String: Int] = [:]
+        for display in displays {
+            guard let id = display["Display Identifier"] as? String,
+                let current = display["Current Space"] as? [String: Any],
+                let type = current["type"] as? Int
+            else { continue }
+            types[id] = type
+        }
+        return types
     }
 }
 

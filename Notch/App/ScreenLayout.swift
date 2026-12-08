@@ -83,4 +83,21 @@ enum ScreenLayout {
                 windows.contains { $0.insetBy(dx: -1, dy: -1).contains(frame) } ? id : nil
             })
     }
+
+    /// Type de bureau (Space) d'une app en plein écran.
+    static let fullScreenSpaceType = 4
+
+    /// Écrans dont le bureau affiché est celui d'une app en plein écran.
+    /// - Parameters:
+    ///   - currentSpaceTypes: type du bureau affiché, par UUID d'écran ; « Main » quand
+    ///     les écrans partagent leurs bureaux (il vaut alors pour tous).
+    ///   - displayUUIDs: UUID de chaque écran.
+    static func fullScreenSpaceDisplays<ID: Hashable>(currentSpaceTypes: [String: Int], displayUUIDs: [ID: String]) -> Set<ID> {
+        let shared = currentSpaceTypes["Main"]
+        return Set(
+            displayUUIDs.compactMap { id, uuid in
+                let type = currentSpaceTypes.first { $0.key.caseInsensitiveCompare(uuid) == .orderedSame }?.value ?? shared
+                return type == fullScreenSpaceType ? id : nil
+            })
+    }
 }
