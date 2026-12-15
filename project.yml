@@ -59,6 +59,7 @@ targets:
         NSRemindersFullAccessUsageDescription: "Encoche affiche tes rappels du jour dans l'encoche et te permet de les cocher."
         NSBluetoothAlwaysUsageDescription: "Encoche affiche la connexion de tes appareils Bluetooth (AirPods, casque…) et leur batterie."
         NSMicrophoneUsageDescription: "Encoche affiche le niveau de ton micro pendant une visio, pour voir que tu es bien entendu. Rien n'est enregistré."
+        NSContactsUsageDescription: "Encoche affiche la photo de tes contacts sur leurs messages WhatsApp."
         NSAppleEventsUsageDescription: "Encoche pilote Musique et Spotify pour afficher et contrôler le morceau en cours."
     settings:
       base:

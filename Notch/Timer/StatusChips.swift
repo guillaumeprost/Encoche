@@ -9,7 +9,10 @@ struct StatusChips: View {
     @Environment(MeetingController.self) private var meeting
     @Environment(CalendarController.self) private var calendar
     @Environment(BluetoothMonitor.self) private var bluetooth
+    @Environment(VPNMonitor.self) private var vpn
+    @Environment(WhatsApp.self) private var whatsApp
     @Environment(AppSettings.self) private var settings
+    @Environment(ClickUpController.self) private var clickUp
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -22,6 +25,9 @@ struct StatusChips: View {
         .animation(.snappy, value: timer.isActive)
         .animation(.snappy, value: meeting.isInCall)
         .animation(.snappy, value: bluetooth.accessories)
+        .animation(.snappy, value: vpn.vpns)
+        .animation(.snappy, value: whatsApp.unread > 0)
+        .animation(.snappy, value: clickUp.tracking)
     }
 
     /// Du plus complet au plus serré.
@@ -57,6 +63,15 @@ struct StatusChips: View {
                 .background(Capsule().fill(Color.indigo.opacity(0.18)))
                 .help("Concentration : \(mode.name)")
                 .transition(.opacity.combined(with: .scale(scale: 0.9)))
+            }
+            if clickUp.tracking != nil, density != .callOnly {
+                ClickUpTrackingChip(compact: compact)
+            }
+            if settings.showVPNChip, !vpn.vpns.isEmpty, density != .callOnly {
+                VPNChip(compact: compact)
+            }
+            if settings.showWhatsAppChip, whatsApp.unread > 0, density != .callOnly {
+                WhatsAppChip(compact: compact)
             }
             if settings.showAirPodsChip, density != .callOnly {
                 ForEach(bluetooth.accessories) { accessory in
@@ -149,3 +164,99 @@ private struct AccessoryChip: View {
     }
 }
 
+/// VPN : un bouclier vert avec le nom du VPN connecté (ou leur nombre), discret quand
+/// aucun ne l'est ; un clic liste chacun avec un interrupteur, son interface et son adresse.
+private struct VPNChip: View {
+    @Environment(VPNMonitor.self) private var vpn
+    let compact: Bool
+    @State private var hovering = false
+
+    var body: some View {
+        let active = vpn.connections
+        Menu {
+            Section("VPN") {
+                ForEach(vpn.vpns) { item in
+                    if item.isControllable {
+                        Toggle(
+                            isOn: Binding(
+                                get: { item.status == .connected || item.status == .connecting },
+                                set: { vpn.setConnected($0, item) })
+                        ) {
+                            Text(item.name)
+                            Text(Self.details(item))
+                        }
+                        .disabled(item.status.isTransitioning)
+                    } else if item.appBundleID != nil {
+                        Button { vpn.openApp(of: item) } label: {
+                            Text(item.name)
+                            Text(Self.details(item) + " · ouvrir l'app pour le couper")
+                        }
+                    } else {
+                        Button {} label: {
+                            Text(item.name)
+                            Text(Self.details(item) + " · géré par son app")
+                        }
+                        .disabled(true)
+                    }
+                }
+            }
+            Divider()
+            Button("Réglages VPN…") { VPNMonitor.openSettings() }
+        } label: {
+            label(active: active)
+        }
+        .plainMenu()
+        .onHover { hovering = $0 }
+        .help(
+            active.isEmpty
+                ? "VPN : aucun connecté · cliquer pour en connecter un"
+                : "VPN connecté" + (active.count > 1 ? "s" : "") + " : " + active.map(\.name).joined(separator: ", "))
+        .transition(.opacity.combined(with: .scale(scale: 0.9)))
+    }
+
+    @ViewBuilder
+    private func label(active: [VPNMonitor.VPN]) -> some View {
+        if active.isEmpty {
+            Image(systemName: "shield")
+                .font(.system(size: 11, weight: .semibold))
+                .frame(width: 26, height: 22)
+                .background(Capsule().fill(.primary.opacity(hovering ? 0.12 : 0)))
+                .opacity(hovering ? 1 : 0.6)
+                .contentShape(Capsule())
+        } else {
+            let busy = active.contains(where: \.status.isTransitioning)
+            let tint: Color = busy ? .orange : .green
+            HStack(spacing: 4) {
+                if busy {
+                    ProgressView().controlSize(.mini)
+                } else {
+                    Image(systemName: "lock.shield.fill")
+                        .font(.system(size: 10, weight: .semibold))
+                }
+                if !compact {
+                    Text(active.count == 1 ? active[0].name : "\(active.count) VPN")
+                        .font(.system(size: 11, weight: .semibold))
+                        .lineLimit(1)
+                        .frame(maxWidth: 120, alignment: .leading)
+                }
+            }
+            .foregroundStyle(tint)
+            .padding(.horizontal, 8)
+            .frame(height: 22)
+            .background(Capsule().fill(tint.opacity(hovering ? 0.26 : 0.16)))
+            .contentShape(Capsule())
+        }
+    }
+
+    /// « utun4 · 10.8.0.2 », « Connexion… », « Déconnecté ».
+    static func details(_ vpn: VPNMonitor.VPN) -> String {
+        switch vpn.status {
+        case .disconnected: return "Déconnecté"
+        case .connecting: return "Connexion…"
+        case .disconnecting: return "Déconnexion…"
+        case .connected:
+            let parts = [vpn.interface, vpn.address].compactMap { $0 }
+            return parts.isEmpty ? "Connecté" : parts.joined(separator: " · ")
+        }
+    }
+}

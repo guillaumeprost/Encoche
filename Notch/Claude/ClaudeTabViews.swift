@@ -286,7 +286,7 @@ struct ClaudeTabField: View {
     }
 
     /// Dossier d'une nouvelle session, choisi dans le Finder.
-    private static func chooseFolder() -> String? {
+    static func chooseFolder() -> String? {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false

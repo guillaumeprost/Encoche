@@ -92,6 +92,8 @@ struct SettingsView: View {
                     Picker("Son de déverrouillage", selection: $settings.unlockSound) {
                         ForEach(LockSound.allCases) { Text($0.label).tag($0) }
                     }
+                    LockScreenPreview()
+                        .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
                 } header: {
                     Text("Écran de verrouillage")
                 } footer: {
@@ -101,6 +103,50 @@ struct SettingsView: View {
                 .onChange(of: settings.unlockSound) { settings.unlockSound.play() }
 
                 Section {
+                    Toggle("Claude en plein écran sur l'économiseur", isOn: $settings.claudeScreenSaver)
+                    Toggle("Garder l'écran allumé pendant que Claude travaille", isOn: $settings.keepAwakeForClaude)
+                    Toggle("Aussi sur batterie", isOn: $settings.keepAwakeOnBattery)
+                        .disabled(!settings.keepAwakeForClaude)
+                    Toggle("Plus sombre la nuit (22 h – 7 h)", isOn: $settings.screenSaverNightDim)
+                        .disabled(!settings.claudeScreenSaver)
+                    Toggle("Son quand Claude t'attend ou termine en ton absence", isOn: $settings.awaySound)
+                    Toggle("Résumé à ton retour", isOn: $settings.awaySummary)
+                    Toggle("Prévenir des sessions coupées par la veille", isOn: $settings.sleepWarning)
+                } header: {
+                    Text("Pendant que Claude travaille")
+                } footer: {
+                    Text(
+                        "Le Mac ne se met pas en veille (Claude serait mis en pause) et l'économiseur montre son travail : "
+                            + "tâche en cours, plan, temps écoulé. L'écran peut s'éteindre 3 minutes après la fin. "
+                            + "Fermer l'écran du MacBook le met quand même en veille."
+                    )
+                }
+
+                Section {
+                    Toggle("Prévenir mon téléphone pendant mon absence", isOn: $settings.phoneNotifications)
+                    TextField("Serveur", text: $settings.phoneServer)
+                        .disabled(!settings.phoneNotifications)
+                    HStack {
+                        TextField("Sujet", text: $settings.phoneTopic)
+                        Button("Générer") { settings.phoneTopic = ClaudePhonePush.randomTopic() }
+                        Button("Tester") {
+                            ClaudePhonePush.send(
+                                title: "Encoche", body: "Les notifications de Claude arriveront ici.", settings: settings)
+                        }
+                        .disabled(ClaudePhonePush.url(server: settings.phoneServer, topic: settings.phoneTopic) == nil)
+                    }
+                    .disabled(!settings.phoneNotifications)
+                } header: {
+                    Text("Téléphone")
+                } footer: {
+                    Text(
+                        "Installe l'app ntfy sur ton téléphone et abonne-toi au même sujet. Quand l'économiseur tourne "
+                            + "ou que le Mac est verrouillé, tu reçois le nom du projet et ce que Claude demande. "
+                            + "Sur ntfy.sh, quiconque connaît le sujet peut lire les messages : garde un sujet généré."
+                    )
+                }
+
+                Section {
                     Toggle("Claude Code au travail", isOn: $settings.showClaudeActivity)
                     Toggle("Téléchargements", isOn: $settings.showDownloadActivity)
                     Toggle("Réunion dans moins de 10 minutes", isOn: $settings.showMeetingActivity)
@@ -108,8 +154,9 @@ struct SettingsView: View {
                     Toggle("Appareils Bluetooth (AirPods…)", isOn: $settings.showBluetoothActivity)
                     Toggle("Batterie faible des AirPods", isOn: $settings.airPodsLowBattery)
                     Toggle("AirPods dans l'encoche ouverte", isOn: $settings.showAirPodsChip)
+                    Toggle("VPN dans l'encoche ouverte", isOn: $settings.showVPNChip)
                     Toggle("Fichiers AirDrop sur l'Étagère", isOn: $settings.airDropToShelf)
-                    Toggle("App qui s'emballe ou mémoire saturée", isOn: $settings.loadAlerts)
+                    Toggle("Mémoire saturée", isOn: $settings.loadAlerts)
                     Toggle("Titre du morceau suivant", isOn: $settings.showTrackChanges)
                 } header: {
                     Text("Activités en direct")
@@ -135,6 +182,17 @@ struct SettingsView: View {
                     Text(
                         "Un appui sur ⌃⌥M coupe ou réactive le micro ; maintenu micro coupé, il te laisse parler le temps de l'appui. "
                             + "Le mode visio met la musique en pause et range les notifications de macOS sans les afficher pendant l'appel."
+                    )
+                }
+
+                Section {
+                    Toggle("Passer les pubs YouTube automatiquement", isOn: $settings.autoSkipYouTubeAds)
+                } header: {
+                    Text("Vidéos")
+                } footer: {
+                    Text(
+                        "Clique « Passer » dès que YouTube le propose, dans Safari ou Chrome. Sinon, le bouton « Passer la pub » apparaît dans l'onglet Musique. "
+                            + "Demande d'activer « Autoriser le JavaScript des Apple Events » dans les réglages Développeur du navigateur."
                     )
                 }
 
@@ -196,6 +254,8 @@ struct SettingsView: View {
                 }
 
                 ClickUpSettingsSection()
+
+                WhatsAppSettingsSection()
 
                 FocusGuardSettingsSection()
 
@@ -268,6 +328,56 @@ private struct FocusGuardSettingsSection: View {
     }
 }
 
+/// WhatsApp : non lus dans l'encoche ouverte, et réponses toutes faites.
+private struct WhatsAppSettingsSection: View {
+    @Environment(AppSettings.self) private var settings
+    @State private var newReply = ""
+
+    var body: some View {
+        @Bindable var settings = settings
+        Section {
+            Toggle("Messages non lus dans l'encoche ouverte", isOn: $settings.showWhatsAppChip)
+            ForEach(settings.whatsAppQuickReplies, id: \.self) { reply in
+                LabeledContent {
+                    Button {
+                        settings.whatsAppQuickReplies.removeAll { $0 == reply }
+                    } label: {
+                        Image(systemName: "minus.circle.fill").foregroundStyle(.red)
+                    }
+                    .buttonStyle(.plain)
+                } label: {
+                    Label(reply, systemImage: "text.bubble")
+                }
+            }
+            HStack {
+                TextField("Ajouter une réponse rapide", text: $newReply)
+                    .onSubmit(add)
+                Button("Ajouter", action: add)
+                    .disabled(trimmed.isEmpty || settings.whatsAppQuickReplies.contains(trimmed))
+            }
+            if settings.whatsAppQuickReplies != AppSettings.defaultQuickReplies {
+                Button("Rétablir les réponses par défaut") {
+                    settings.whatsAppQuickReplies = AppSettings.defaultQuickReplies
+                }
+            }
+        } header: {
+            Text("WhatsApp")
+        } footer: {
+            Text(
+                "Au survol d'un message (conversation à deux), un champ de réponse et ces réponses rapides apparaissent : un clic envoie. Sur un message de groupe, la cloche barrée le fait taire une heure."
+            )
+        }
+    }
+
+    private var trimmed: String { newReply.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private func add() {
+        guard !trimmed.isEmpty, !settings.whatsAppQuickReplies.contains(trimmed) else { return }
+        settings.whatsAppQuickReplies.append(trimmed)
+        newReply = ""
+    }
+}
+
 /// ClickUp : le jeton personnel de l'API, gardé dans le Trousseau.
 private struct ClickUpSettingsSection: View {
     @Environment(ClickUpController.self) private var clickUp
@@ -276,6 +386,7 @@ private struct ClickUpSettingsSection: View {
 
     var body: some View {
         @Bindable var settings = settings
+        @Bindable var clickUp = clickUp
         Section {
             if clickUp.hasToken {
                 LabeledContent("Compte") {
@@ -286,6 +397,10 @@ private struct ClickUpSettingsSection: View {
                     }
                 }
                 Toggle("Prévenir 5 min avant l'heure d'une tâche", isOn: $settings.clickUpDueAlerts)
+                Toggle(isOn: $clickUp.worksWithoutApp) {
+                    Text("Même quand l'app ClickUp est fermée")
+                    Text("L'onglet et la colonne de l'Accueil restent là ; les tâches s'ouvrent sur le site.")
+                }
                 Button("Délier ClickUp", role: .destructive) { clickUp.removeToken() }
             } else {
                 LabeledContent {
@@ -305,7 +420,7 @@ private struct ClickUpSettingsSection: View {
             Text("ClickUp")
         } footer: {
             Text(
-                "Quand l'app ClickUp est ouverte : un onglet avec tes tâches du jour, en retard et en cours (et un champ pour en créer), et les mêmes sur l'Accueil."
+                "Quand l'app ClickUp est ouverte : un onglet avec tes tâches du jour, en retard et en cours (à créer, reporter, changer de statut ou chronométrer), l'activité et ses commentaires, le chat, et les mêmes tâches sur l'Accueil."
             )
         }
     }

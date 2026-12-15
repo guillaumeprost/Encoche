@@ -54,10 +54,12 @@ struct TopBar: View {
     @Environment(ShelfController.self) private var shelf
     @Environment(MusicController.self) private var music
     @Environment(ClickUpController.self) private var clickUp
+    @Environment(AppPresence.self) private var presence
 
-    /// Onglets affichés : celui de ClickUp seulement pendant que l'app est ouverte.
+    /// Onglets affichés : ceux d'une app (Calendrier, Rappels, Musique, Claude, ClickUp)
+    /// seulement pendant qu'elle est ouverte.
     private var visibleTabs: [NotchTab] {
-        NotchTab.allCases.filter { $0 != .clickUp || clickUp.isActive }
+        NotchTab.allCases.filter(presence.isVisible)
     }
 
     /// Onglets centrés ; avec une encoche physique, répartis de part et d'autre de la caméra.
@@ -82,7 +84,7 @@ struct TopBar: View {
         }
         .foregroundStyle(.primary)
         .animation(.snappy(duration: 0.2), value: settings.tab)
-        .animation(.snappy(duration: 0.2), value: clickUp.isActive)
+        .animation(.snappy(duration: 0.2), value: visibleTabs)
         // Largeurs réelles des puces et des actions : l'encoche ouverte s'adapte à son contenu.
         .background(alignment: .leading) {
             // Puces dans leur version complète, même quand elles s'affichent compactées.
@@ -242,32 +244,62 @@ private struct IconButton: View {
 struct HomeTab: View {
     @Environment(AppSettings.self) private var settings
     @Environment(ClaudeAsk.self) private var ask
-    @Environment(ClickUpController.self) private var clickUp
+    @Environment(NotchViewModel.self) private var vm
+
     var body: some View {
+        let columns = vm.homeColumns
         VStack(spacing: 10) {
-            HStack(spacing: 20) {
-                ExpandedMusicView()
-                    .frame(width: 310)
-                divider
-                CalendarView()
-                divider
-                RemindersColumn()
-                    .frame(width: 140)
-                // Les tâches ClickUp dans leur propre colonne, pendant que l'app est ouverte.
-                if clickUp.isActive, clickUp.hasToken {
-                    divider
-                    ClickUpColumn()
-                        .frame(width: NotchViewModel.clickUpColumnWidth)
-                        .transition(.opacity)
+            if columns.isEmpty {
+                // Aucune des apps de l'accueil n'est ouverte.
+                VStack(spacing: 6) {
+                    Image(systemName: "moon.zzz")
+                        .font(.system(size: 20))
+                        .foregroundStyle(.primary.opacity(0.4))
+                    Text("Ouvre Musique, Calendrier ou Rappels pour les retrouver ici")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.primary.opacity(0.6))
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .transition(.opacity)
+            } else {
+                HStack(spacing: 20) {
+                    // Un séparateur entre deux colonnes affichées.
+                    ForEach(Array(visible(columns).enumerated()), id: \.element) { index, column in
+                        if index > 0 { divider }
+                        view(for: column)
+                            .transition(.opacity)
+                    }
                 }
             }
-            // Même champ que l'onglet Claude. Par défaut, une nouvelle conversation dans Claude Chat ;
-            // la réponse à une question rapide s'affiche dans l'onglet Claude.
-            @Bindable var ask = ask
-            ClaudeTabField(target: $ask.homeTarget, defaultSession: nil) {
-                ask.target = .quickQuestion
-                settings.tab = .claude
+            if columns.claudeField {
+                // Même champ que l'onglet Claude. Par défaut, une nouvelle conversation dans Claude Chat ;
+                // la réponse à une question rapide s'affiche dans l'onglet Claude.
+                @Bindable var ask = ask
+                ClaudeTabField(target: $ask.homeTarget, defaultSession: nil) {
+                    ask.target = .quickQuestion
+                    settings.tab = .claude
+                }
+                .transition(.opacity)
             }
+        }
+    }
+
+    private enum Column: Hashable { case music, calendar, reminders, clickUp }
+
+    private func visible(_ columns: HomeColumns) -> [Column] {
+        [
+            columns.music ? .music : nil, columns.calendar ? .calendar : nil,
+            columns.reminders ? .reminders : nil, columns.clickUp ? .clickUp : nil,
+        ].compactMap { $0 }
+    }
+
+    @ViewBuilder
+    private func view(for column: Column) -> some View {
+        switch column {
+        case .music: ExpandedMusicView().frame(width: HomeColumns.musicWidth)
+        case .calendar: CalendarView()
+        case .reminders: RemindersColumn().frame(width: HomeColumns.remindersWidth)
+        case .clickUp: ClickUpColumn().frame(width: NotchViewModel.clickUpColumnWidth)
         }
     }
 

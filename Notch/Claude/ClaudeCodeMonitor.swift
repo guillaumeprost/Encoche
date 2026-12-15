@@ -551,6 +551,7 @@ final class ClaudeCodeMonitor {
                 session.workStartedAt = Date()
                 session.prompt = prompt?.isEmpty == false ? prompt : session.prompt
                 session.agents = []
+                session.activity = []
                 session.lastMessage = nil
                 session.choices = nil
                 session.resetChanges()
@@ -572,7 +573,9 @@ final class ClaudeCodeMonitor {
             upsert(id, cwd: cwd) { session in
                 session.state = isWaiting ? .waiting : .working
                 if session.workStartedAt == nil { session.workStartedAt = Date() }
-                if !isWaiting { session.detail = ClaudeActivity.describe(tool: tool, input: input) }
+                let description = ClaudeActivity.describe(tool: tool, input: input)
+                if !isWaiting { session.detail = description }
+                session.logActivity(description)
                 // Tests lancés : en échec jusqu'à preuve du contraire (un échec n'envoie pas toujours PostToolUse).
                 if tool == "Bash", ClaudeActivity.isTestCommand(input["command"] as? String ?? "") {
                     session.testsPassed = false

@@ -1,94 +1,30 @@
 import AppKit
 import Darwin
 
-/// Une app qui s'emballe : un de ses processus occupe tout un cœur du processeur depuis une
-/// minute, ou la mémoire du Mac est saturée. L'encoche prévient, avec un bouton pour la quitter.
-///
-/// Lecture toutes les 10 s du temps processeur de chaque processus de l'utilisateur (libproc,
-/// aucune permission) ; les processus système (root) ne sont pas lisibles et donc ignorés.
+/// La mémoire du Mac est saturée : l'encoche nomme l'app qui en prend le plus, avec un
+/// bouton pour la quitter.
 @MainActor
 final class LoadMonitor {
     var alerts: AlertCenter?
     var isEnabled: () -> Bool = { true }
 
-    /// Au-dessus de 90 % d'un cœur pendant 6 lectures de suite (une minute).
-    nonisolated static let cpuThreshold = 90.0
-    nonisolated static let sustainedSamples = 6
-    private static let interval: TimeInterval = 10
     /// Une même app n'est pas signalée deux fois dans la demi-heure.
     private static let quietPeriod: TimeInterval = 30 * 60
 
-    private var timer: Timer?
     private var memorySource: DispatchSourceMemoryPressure?
-    /// Temps processeur cumulé (ns) à la lecture précédente, par processus.
-    private var lastCPU: [pid_t: UInt64] = [:]
-    private var lastSample: UInt64 = 0
-    /// Lectures consécutives au-dessus du seuil, par processus.
-    private var hotStreak: [pid_t: Int] = [:]
     /// Dernière alerte par app (identifiant ou nom), et apps ignorées jusqu'à la fin de la session.
     private var alerted: [String: Date] = [:]
     private var ignored: Set<String> = []
-    /// Alertes « s'emballe » affichées, par processus : retirées quand il se termine.
-    private var openAlerts: [pid_t: UUID] = [:]
     private let ownPID = getpid()
-    private let timebase: mach_timebase_info_data_t = {
-        var info = mach_timebase_info_data_t()
-        mach_timebase_info(&info)
-        return info
-    }()
 
     func start() {
-        guard timer == nil else { return }
-        sample()
-        timer = Timer.scheduledTimer(withTimeInterval: Self.interval, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.sample() }
-        }
+        guard memorySource == nil else { return }
         let source = DispatchSource.makeMemoryPressureSource(eventMask: .critical, queue: .main)
         source.setEventHandler { [weak self] in
             MainActor.assumeIsolated { self?.memoryCritical() }
         }
         source.resume()
         memorySource = source
-    }
-
-    // MARK: - Processeur
-
-    private func sample() {
-        let now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
-        let elapsed = lastSample == 0 ? 0 : now - lastSample
-        lastSample = now
-        var current: [pid_t: UInt64] = [:]
-        var streaks: [pid_t: Int] = [:]
-        for pid in Self.allPIDs() where pid != ownPID {
-            guard let cpu = cpuTime(of: pid) else { continue }
-            current[pid] = cpu
-            guard elapsed > 0, let previous = lastCPU[pid], cpu >= previous else { continue }
-            let percent = Self.percent(cpuDelta: cpu - previous, elapsed: elapsed)
-            guard percent >= Self.cpuThreshold else { continue }
-            let streak = (hotStreak[pid] ?? 0) + 1
-            streaks[pid] = streak
-            if streak == Self.sustainedSamples { cpuRunaway(pid: pid, percent: percent) }
-        }
-        lastCPU = current
-        hotStreak = streaks
-        // Processus terminé (arrêté ailleurs, ou planté) : son alerte n'a plus lieu d'être.
-        for (pid, alertID) in openAlerts where current[pid] == nil {
-            alerts?.dismiss(alertID: alertID)
-            openAlerts[pid] = nil
-        }
-    }
-
-    /// Part d'un cœur utilisée entre deux lectures, en pourcents.
-    nonisolated static func percent(cpuDelta: UInt64, elapsed: UInt64) -> Double {
-        guard elapsed > 0 else { return 0 }
-        return Double(cpuDelta) / Double(elapsed) * 100
-    }
-
-    private func cpuRunaway(pid: pid_t, percent: Double) {
-        let owner = Owner(pid: pid)
-        guard shouldAlert(owner.key) else { return }
-        let cores = percent >= 150 ? "\(Int((percent / 100).rounded())) cœurs" : "\(min(Int(percent.rounded()), 100)) % d'un cœur"
-        openAlerts[pid] = post(owner, title: "\(owner.name) s'emballe", body: "\(cores) du processeur depuis 1 min")
     }
 
     // MARK: - Mémoire
@@ -144,9 +80,8 @@ final class LoadMonitor {
         return true
     }
 
-    @discardableResult
-    private func post(_ owner: Owner, title: String, body: String) -> UUID {
-        let icon: NotchAlert.Icon = owner.app?.bundleIdentifier.map { .app(bundleID: $0) } ?? .symbol("cpu", .orange)
+    private func post(_ owner: Owner, title: String, body: String) {
+        let icon: NotchAlert.Icon = owner.app?.bundleIdentifier.map { .app(bundleID: $0) } ?? .symbol("memorychip", .orange)
         var buttons: [NotchAlert.Button] = []
         if let app = owner.app {
             buttons.append(.init(label: "Quitter", role: .destructive) { app.terminate() })
@@ -159,7 +94,6 @@ final class LoadMonitor {
             icon: icon, source: "Charge du Mac", title: title, body: body,
             action: .run { Self.openActivityMonitor() }, buttons: buttons)
         alerts?.post(alert)
-        return alert.id
     }
 
     private static func openActivityMonitor() {
@@ -170,25 +104,10 @@ final class LoadMonitor {
 
     // MARK: - libproc
 
-    private static func allPIDs() -> [pid_t] {
-        let count = proc_listallpids(nil, 0)
-        guard count > 0 else { return [] }
-        var pids = [pid_t](repeating: 0, count: Int(count) + 32)
-        let filled = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size))
-        return Array(pids.prefix(Int(max(filled, 0)))).filter { $0 > 0 }
-    }
-
     private static func taskInfo(of pid: pid_t) -> proc_taskinfo? {
         var info = proc_taskinfo()
         let size = Int32(MemoryLayout<proc_taskinfo>.size)
         return proc_pidinfo(pid, PROC_PIDTASKINFO, 0, &info, size) == size ? info : nil
-    }
-
-    /// Temps processeur cumulé en nanosecondes (libproc le donne en unités de `mach_absolute_time`).
-    private func cpuTime(of pid: pid_t) -> UInt64? {
-        guard let info = Self.taskInfo(of: pid) else { return nil }
-        let ticks = info.pti_total_user + info.pti_total_system
-        return ticks * UInt64(timebase.numer) / UInt64(max(timebase.denom, 1))
     }
 
     fileprivate static func executablePath(_ pid: pid_t) -> String? {

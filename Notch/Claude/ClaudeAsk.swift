@@ -11,7 +11,7 @@ import Observation
 final class ClaudeAsk {
     /// Dossier de travail des questions. Les hooks venant de ce dossier sont ignorés
     /// par `ClaudeCodeMonitor`, pour ne pas lister ces questions comme des sessions.
-    static let workingDirectory: URL = {
+    nonisolated static let workingDirectory: URL = {
         let url = URL.appSupport.appendingPathComponent("ask", isDirectory: true)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url
@@ -227,6 +227,52 @@ final class ClaudeAsk {
         } catch {
             if !Task.isCancelled { errorMessage = "Lecture de la réponse interrompue." }
         }
+    }
+
+    struct CompletionError: Error {
+        let message: String
+    }
+
+    /// Réponse d'un seul tenant, sans l'afficher dans l'onglet Claude (pour découper une tâche
+    /// ClickUp…). Sans outils ni conversation gardée.
+    nonisolated static func complete(_ prompt: String) async throws -> String {
+        guard let cli = defaultCLI else {
+            throw CompletionError(message: "Claude Code est introuvable : installe-le pour utiliser Claude.")
+        }
+        let process = Process()
+        process.executableURL = cli
+        process.currentDirectoryURL = workingDirectory
+        process.arguments = ["-p", prompt, "--output-format", "json", "--tools", ""]
+        var environment = ProcessInfo.processInfo.environment
+        environment["PATH"] = [
+            cli.deletingLastPathComponent().path, "/opt/homebrew/bin", "/usr/local/bin",
+            "/usr/bin", "/bin", environment["PATH"] ?? "",
+        ].joined(separator: ":")
+        process.environment = environment
+        let stdout = Pipe()
+        process.standardOutput = stdout
+        process.standardError = FileHandle.nullDevice
+        process.standardInput = FileHandle.nullDevice
+        do {
+            try process.run()
+        } catch {
+            throw CompletionError(message: "Impossible de lancer Claude Code : \(error.localizedDescription)")
+        }
+        var data = Data()
+        for try await byte in stdout.fileHandleForReading.bytes { data.append(byte) }
+        process.waitUntilExit()
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw CompletionError(message: "Claude Code n'a pas répondu.")
+        }
+        let result = json["result"] as? String ?? ""
+        if json["is_error"] as? Bool == true {
+            let status = json["api_error_status"] as? Int
+            if status == 401 || result.localizedCaseInsensitiveContains("authenticat") {
+                throw CompletionError(message: "La connexion de Claude Code a expiré : lance `claude` puis /login.")
+            }
+            throw CompletionError(message: result.isEmpty ? "Claude Code a renvoyé une erreur." : result)
+        }
+        return result
     }
 
     /// Sans fichier, aucun outil. Avec des fichiers, la lecture seule, limitée à leurs dossiers.

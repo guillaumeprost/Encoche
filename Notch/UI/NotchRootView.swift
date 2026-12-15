@@ -20,6 +20,7 @@ struct NotchRootView: View {
     @Environment(AlertCenter.self) private var alerts
     @Environment(ClickUpController.self) private var clickUp
     @Environment(FocusGuard.self) private var focusGuard
+    @Environment(AppPresence.self) private var presence
     /// Apparence du Mac (clair / sombre).
     @Environment(\.colorScheme) private var systemColorScheme
 
@@ -191,18 +192,25 @@ struct NotchRootView: View {
         .animation(spring, value: settings.tab)
         .animation(spring, value: vm.showsAlert)
         .animation(spring, value: vm.alertExpanded)
+        .animation(spring, value: vm.alertReplyHeight)
         .animation(spring, value: vm.showsHUD)
         .onChange(of: hud.current, initial: true) { vm.showsHUD = hud.current != nil }
         .onChange(of: liveLine, initial: true) { vm.showsLiveLine = liveLine != nil }
         .animation(spring, value: vm.showsLiveLine)
         .onChange(of: vm.isOpen) { _, open in if open { clickUp.notchOpened() } }
-        .onChange(of: clickUp.isActive && clickUp.hasToken, initial: true) { _, shows in vm.homeShowsClickUp = shows }
-        .animation(spring, value: vm.homeShowsClickUp)
+        .onChange(of: presence.homeColumns, initial: true) { _, columns in vm.homeColumns = columns }
+        .animation(spring, value: vm.homeColumns)
+        // App de l'onglet affiché fermée (ou onglet demandé par une activité alors qu'elle l'est) :
+        // retour à l'Accueil.
+        .onChange(of: presence.isVisible(settings.tab), initial: true) { _, visible in
+            if !visible { settings.tab = .home }
+        }
         // Mode karaoké : les paroles se chargent aussi onglet Musique fermé.
         .onChange(of: music.track, initial: true) { if settings.karaoke { extras.refreshLyrics() } }
         .onChange(of: settings.karaoke) { if settings.karaoke { extras.refreshLyrics() } }
         .onChange(of: alerts.current?.id, initial: true) { updateAlert() }
         .onChange(of: alerts.isHovered) { updateAlert() }
+        .onChange(of: alerts.isEditing) { updateAlert() }
         .onChange(of: vm.isPrimaryScreen) { updateAlert() }
         .onChange(of: settings.notificationsOnPrimaryScreenOnly) { updateAlert() }
         .animation(spring, value: showsActivity)
@@ -230,6 +238,12 @@ struct NotchRootView: View {
         vm.alertHasButtons = alerts.current?.isPersistent ?? false
         // Texte coupé à deux lignes : le survol le déplie.
         vm.alertExpanded = alerts.isHovered && (alerts.current?.body?.count ?? 0) > 80
+        if let reply = alerts.current?.reply, alerts.isHovered || alerts.isEditing {
+            vm.alertReplyHeight =
+                NotchViewModel.alertReplyFieldHeight + (reply.suggestions.isEmpty ? 0 : NotchViewModel.alertSuggestionsHeight)
+        } else {
+            vm.alertReplyHeight = 0
+        }
     }
 
     /// Une « live activity » occupe les côtés de l'encoche repliée, par priorité : Claude Code qui

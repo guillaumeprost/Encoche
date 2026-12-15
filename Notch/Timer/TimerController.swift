@@ -36,7 +36,14 @@ final class TimerController {
     /// Temps restant, quand il est en pause.
     private(set) var pausedRemaining: TimeInterval?
 
+    /// Tâche sur laquelle tourne le Pomodoro (lancé depuis ClickUp).
+    private(set) var subject: String?
+
     var isActive: Bool { endDate != nil || pausedRemaining != nil }
+
+    /// Ce qui arrive au minuteur, pour le chrono ClickUp lancé avec lui.
+    enum Event { case paused, resumed, ended }
+    @ObservationIgnored var onEvent: (Event) -> Void = { _ in }
     var isPaused: Bool { pausedRemaining != nil }
 
     @ObservationIgnored var alerts: AlertCenter?
@@ -52,6 +59,7 @@ final class TimerController {
         else { return }
         self.kind = kind
         self.duration = duration
+        subject = saved["subject"] as? String
         if let paused = saved["pausedRemaining"] as? Double {
             pausedRemaining = paused
         } else if let end = saved["endDate"] as? Date, end > Date() {
@@ -69,6 +77,7 @@ final class TimerController {
         var state: [String: Any] = ["kind": kind.rawValue, "duration": duration]
         if let endDate { state["endDate"] = endDate }
         if let pausedRemaining { state["pausedRemaining"] = pausedRemaining }
+        if let subject { state["subject"] = subject }
         UserDefaults.standard.set(state, forKey: Self.storeKey)
     }
 
@@ -89,7 +98,10 @@ final class TimerController {
         return remaining <= 60 && !isPaused ? .red : .orange
     }
 
-    func start(minutes: Double, kind: Kind = .timer) {
+    func start(minutes: Double, kind: Kind = .timer, subject: String? = nil) {
+        // Un minuteur remplacé se termine (son chrono ClickUp aussi).
+        if isActive { onEvent(.ended) }
+        self.subject = subject
         self.kind = kind
         duration = minutes * 60
         pausedRemaining = nil
@@ -102,19 +114,24 @@ final class TimerController {
         self.endDate = nil
         finishTask?.cancel()
         save()
+        onEvent(.paused)
     }
 
     func resume() {
         guard let pausedRemaining else { return }
         self.pausedRemaining = nil
         schedule(endDate: Date().addingTimeInterval(pausedRemaining))
+        onEvent(.resumed)
     }
 
     func stop() {
+        let wasActive = isActive
         finishTask?.cancel()
         endDate = nil
         pausedRemaining = nil
+        subject = nil
         save()
+        if wasActive { onEvent(.ended) }
     }
 
     private func schedule(endDate: Date) {
@@ -130,13 +147,15 @@ final class TimerController {
 
     private func finish() {
         let finished = kind
+        let finishedSubject = subject
         stop()
         NSSound(named: "Glass")?.play()
         var alert = NotchAlert(
             icon: .symbol(finished.symbol, .orange),
             source: finished.label,
             title: finished == .pomodoro ? "Pomodoro terminé" : finished == .pause ? "Fin de la pause" : "Minuteur terminé",
-            body: finished == .pomodoro ? "Bravo ! Une petite pause ?" : nil
+            body: finished == .pomodoro
+                ? [finishedSubject, "Bravo ! Une petite pause ?"].compactMap { $0 }.joined(separator: " · ") : nil
         )
         // Le Pomodoro propose d'enchaîner : pause après le travail, travail après la pause.
         switch finished {

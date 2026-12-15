@@ -118,7 +118,8 @@ final class BluetoothMonitor: NSObject {
     /// et relève la batterie régulièrement tant qu'il y en a.
     private func syncAccessories() {
         let known = Dictionary(accessories.map { ($0.id, $0.battery) }, uniquingKeysWith: { first, _ in first })
-        accessories = audioAccessories
+        accessories =
+            audioAccessories
             .compactMap { name, address -> Accessory? in
                 let address = address.map(Self.normalized)
                 // CoreAudio garde parfois l'appareil un instant après la déconnexion.

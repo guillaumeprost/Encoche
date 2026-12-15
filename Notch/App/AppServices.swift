@@ -12,22 +12,27 @@ struct AppServices {
     let privacy: PrivacyMonitor
     let downloads: DownloadMonitor
     let bluetooth: BluetoothMonitor
+    let vpn: VPNMonitor
     let focus: FocusMonitor
     let sidecar: SidecarController
     let meeting: MeetingController
     let calls: CallMonitor
+    let whatsApp: WhatsApp
     let timer: TimerController
     let music: MusicController
     let musicExtras: MusicExtras
+    let youTubeAds: YouTubeAds
     let volume: VolumeController
     let calendar: CalendarController
     let reminders: RemindersController
     let clickUp: ClickUpController
+    let clickUpChat: ClickUpChat
     let clipboard: ClipboardController
     let shelf: ShelfController
     let airDrop: AirDropWatcher
     let load: LoadMonitor
     let micLevel: MicLevelMonitor
+    let presence: AppPresence
     let screenshots: ScreenshotWatcher
     let home: HomeShortcuts
     let claudeCode: ClaudeCodeMonitor
@@ -56,6 +61,8 @@ struct AppServices {
         bluetooth.isEnabled = { appSettings.showBluetoothActivity }
         bluetooth.lowBatteryAlertsEnabled = { appSettings.airPodsLowBattery }
         bluetooth.start()
+        vpn = VPNMonitor()
+        vpn.start()
         focus = FocusMonitor()
         sidecar = SidecarController()
         meeting = MeetingController()
@@ -67,11 +74,15 @@ struct AppServices {
         calls = CallMonitor()
         calls.alerts = alerts
         calls.privacy = privacy
+        whatsApp = WhatsApp()
         timer = TimerController()
         music = MusicController()
         music.hud = hud
         music.announcesTrackChanges = { appSettings.showTrackChanges }
         musicExtras = MusicExtras(music: music)
+        youTubeAds = YouTubeAds(music: music)
+        youTubeAds.autoSkip = { appSettings.autoSkipYouTubeAds }
+        youTubeAds.start()
         volume = VolumeController()
         // Une seule base EventKit pour le calendrier et les rappels.
         let eventStore = EKEventStore()
@@ -83,6 +94,9 @@ struct AppServices {
         // ClickUp fermée : son onglet disparaît, l'encoche rouvrira sur l'Accueil.
         clickUp.onAppQuit = { if appSettings.tab == .clickUp { appSettings.tab = .home } }
         if settings.tab == .clickUp, !clickUp.isActive { settings.tab = .home }
+        clickUpChat = ClickUpChat(clickUp: clickUp)
+        clickUp.timer = timer
+        timer.onEvent = { [weak clickUp] event in clickUp?.timerChanged(event) }
         clipboard = ClipboardController()
         shelf = ShelfController()
         airDrop = AirDropWatcher()
@@ -99,6 +113,7 @@ struct AppServices {
         screenshots = ScreenshotWatcher()
         home = HomeShortcuts()
         claudeCode = ClaudeCodeMonitor()
+        presence = AppPresence(music: music, claudeCode: claudeCode, clickUp: clickUp)
         claudeCode.alerts = alerts
         timer.alerts = alerts
         volume.alerts = alerts
@@ -109,6 +124,8 @@ struct AppServices {
         calendar.startMeetingReminders()
         volume.setReplacesSystemHUD(settings.replaceSystemVolumeHUD)
         ask = ClaudeAsk()
+        clickUp.ask = ask
+        clickUp.claudeCode = claudeCode
         ask.alerts = alerts
         // Un clic sur une notification de session : l'encoche s'ouvrira sur elle, dans l'onglet Claude.
         claudeCode.openInNotch = { [weak ask] id in
@@ -150,7 +167,7 @@ struct AppServices {
         let callMode = CallMode(music: music, calendar: calendar, isEnabled: { appSettings.callMode })
         meeting.onCallStart = { callMode.callStarted() }
         meeting.onCallEnd = { callMode.callEnded() }
-        systemNotifications = SystemNotificationWatcher(alerts: alerts, settings: settings) {
+        systemNotifications = SystemNotificationWatcher(alerts: alerts, settings: settings, whatsApp: whatsApp) {
             focusMonitor.activeMode != nil || callMode.isActive
         }
 
@@ -198,20 +215,25 @@ extension View {
             .environment(services.privacy)
             .environment(services.downloads)
             .environment(services.bluetooth)
+            .environment(services.vpn)
             .environment(services.focus)
             .environment(services.sidecar)
             .environment(services.meeting)
             .environment(services.calls)
+            .environment(services.whatsApp)
             .environment(services.timer)
             .environment(services.music)
             .environment(services.musicExtras)
+            .environment(services.youTubeAds)
             .environment(services.volume)
             .environment(services.calendar)
             .environment(services.reminders)
             .environment(services.clickUp)
+            .environment(services.clickUpChat)
             .environment(services.clipboard)
             .environment(services.shelf)
             .environment(services.micLevel)
+            .environment(services.presence)
             .environment(services.screenshots)
             .environment(services.home)
             .environment(services.claudeCode)

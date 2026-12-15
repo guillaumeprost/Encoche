@@ -4,6 +4,7 @@ import SwiftUI
 
 struct CollapsedMusicView: View {
     @Environment(MusicController.self) private var music
+    @Environment(YouTubeAds.self) private var ads
     let slotWidth: CGFloat
 
     var body: some View {
@@ -18,7 +19,39 @@ struct CollapsedMusicView: View {
                     SpringKeyframe(1.0, duration: 0.4, spring: .bouncy)
                 }
         } trailing: {
-            AudioBars(isPlaying: music.isPlaying, color: music.accent)
+            // Pub YouTube : le bouton « Passer » (cliqué depuis NotchWindowController), ou le temps qui reste.
+            if let state = ads.state {
+                CollapsedAdSkip(state: state)
+                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+            } else {
+                AudioBars(isPlaying: music.isPlaying, color: music.accent)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.snappy, value: ads.state)
+        .help(ads.state == .skippable ? "Passer la pub YouTube" : "")
+    }
+}
+
+/// Encoche repliée, pendant une pub YouTube : « Passer » en jaune, sinon les secondes qui restent.
+private struct CollapsedAdSkip: View {
+    let state: YouTubeAds.State
+
+    var body: some View {
+        switch state {
+        case .skippable:
+            Image(systemName: "forward.end.fill")
+                .font(.system(size: 9, weight: .heavy))
+                .foregroundStyle(.black)
+                .frame(width: 26, height: 18)
+                .background(Capsule().fill(.yellow))
+                .symbolEffect(.pulse, options: .repeating)
+        case .playing(let seconds):
+            Text(seconds.map { "\($0)s" } ?? "Pub")
+                .font(.system(size: 10, weight: .bold).monospacedDigit())
+                .foregroundStyle(.yellow)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
         }
     }
 }
@@ -619,6 +652,7 @@ private struct MiniButton: View {
 /// Lecteur d'une vidéo ou d'un autre lecteur : vignette au format vidéo, commandes et image dans l'image.
 private struct VideoPlayerView: View {
     @Environment(MusicController.self) private var music
+    @Environment(YouTubeAds.self) private var ads
     @State private var pipOutcome: PictureInPicture.Outcome?
     @State private var pipRunning = false
 
@@ -673,10 +707,22 @@ private struct VideoPlayerView: View {
                         if music.isPlayingVideo {
                             pipButton
                         }
+                        if let state = ads.state {
+                            AdSkipButton(state: state) { ads.skip() }
+                                .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                        }
                     }
+                    .animation(.snappy, value: ads.state)
                     if case .needsJavaScriptPermission(let browser) = pipOutcome {
                         Text(
                             "Pour l'image dans l'image, active « Autoriser le JavaScript des Apple Events » dans \(browser) › Réglages › Développeur."
+                        )
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                    } else if let browser = ads.needsJavaScriptPermission {
+                        Text(
+                            "Pour passer les pubs YouTube, active « Autoriser le JavaScript des Apple Events » dans \(browser) › Réglages › Développeur."
                         )
                         .font(.system(size: 10.5))
                         .foregroundStyle(.orange)
@@ -713,5 +759,42 @@ private struct VideoPlayerView: View {
         .buttonStyle(.plain)
         .help("Image dans l'image")
         .opacity(pipRunning ? 0.5 : 1)
+    }
+}
+
+/// Pub YouTube en cours : « Passer la pub » quand YouTube le propose, sinon le temps qui reste.
+private struct AdSkipButton: View {
+    let state: YouTubeAds.State
+    let skip: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: skip) {
+            HStack(spacing: 4) {
+                Image(systemName: state == .skippable ? "forward.end.fill" : "megaphone.fill")
+                    .font(.system(size: 9.5, weight: .bold))
+                Text(title)
+                    .font(.system(size: 11, weight: .semibold))
+                    .monospacedDigit()
+                    .lineLimit(1)
+            }
+            .foregroundStyle(state == .skippable ? Color.black : Color.yellow)
+            .padding(.horizontal, 9)
+            .frame(height: 24)
+            .background(Capsule().fill(state == .skippable ? Color.yellow.opacity(hovering ? 1 : 0.9) : Color.yellow.opacity(0.16)))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(state != .skippable)
+        .onHover { hovering = $0 }
+        .help(state == .skippable ? "Passer la pub YouTube" : "Pub YouTube en cours")
+    }
+
+    private var title: String {
+        switch state {
+        case .skippable: "Passer la pub"
+        case .playing(let seconds?): "Pub · \(seconds) s"
+        case .playing(nil): "Pub"
+        }
     }
 }

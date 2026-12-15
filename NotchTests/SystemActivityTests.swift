@@ -25,18 +25,143 @@ struct AirDropWatcherTests {
     }
 }
 
-struct LoadMonitorTests {
-    @Test func measuresTheShareOfOneCore() {
-        #expect(LoadMonitor.percent(cpuDelta: 10_000_000_000, elapsed: 10_000_000_000) == 100)
-        #expect(LoadMonitor.percent(cpuDelta: 25_000_000_000, elapsed: 10_000_000_000) == 250)
-        #expect(LoadMonitor.percent(cpuDelta: 1, elapsed: 0) == 0)
-    }
-}
-
 struct MicLevelTests {
     @Test func mapsDecibelsToTheMeter() {
         #expect(MicLevelMonitor.normalized(decibels: -80) == 0)
         #expect(MicLevelMonitor.normalized(decibels: -30) == 0.5)
         #expect(MicLevelMonitor.normalized(decibels: 0) == 1)
+    }
+}
+
+struct HomeColumnsTests {
+    @Test func keepsTheUsualHomeWidth() {
+        // Musique, calendrier et rappels : la largeur d'avant (640 + 150 de corps, moins 48 de marges).
+        #expect(HomeColumns().contentWidth == 742)
+        #expect(HomeColumns(clickUp: true).contentWidth == 742 + HomeColumns.separatorWidth + HomeColumns.clickUpWidth)
+    }
+
+    @Test func shrinksWithTheClosedApps() {
+        #expect(HomeColumns(music: true, calendar: false, reminders: false).contentWidth == HomeColumns.musicWidth)
+        let none = HomeColumns(music: false, calendar: false, reminders: false)
+        #expect(none.isEmpty)
+        #expect(none.contentWidth == 0)
+    }
+}
+
+struct VPNMonitorTests {
+    @Test func recognizesVPNServices() {
+        #expect(VPNMonitor.isVPN(type: "IPSec", subtype: nil))
+        #expect(VPNMonitor.isVPN(type: "VPN", subtype: nil))
+        #expect(VPNMonitor.isVPN(type: "PPP", subtype: "L2TP"))
+        #expect(!VPNMonitor.isVPN(type: "PPP", subtype: "Ethernet"))
+        #expect(!VPNMonitor.isVPN(type: "Ethernet", subtype: nil))
+        #expect(!VPNMonitor.isVPN(type: "IEEE80211", subtype: nil))
+    }
+
+    @Test func recognizesTunnelInterfaces() {
+        #expect(VPNMonitor.isTunnelInterface("utun4"))
+        #expect(VPNMonitor.isTunnelInterface("tun0"))
+        #expect(VPNMonitor.isTunnelInterface("ppp0"))
+        #expect(!VPNMonitor.isTunnelInterface("en0"))
+        #expect(!VPNMonitor.isTunnelInterface("utun"))
+        #expect(!VPNMonitor.isTunnelInterface("bridge0"))
+    }
+}
+
+struct ClaudeScreenSaverTests {
+    private let now = Date()
+
+    private func session(_ id: String, _ state: ClaudeCodeSession.State, ago: TimeInterval = 0) -> ClaudeCodeSession {
+        ClaudeCodeSession(id: id, cwd: "/tmp/\(id)", state: state, updatedAt: now.addingTimeInterval(-ago))
+    }
+
+    @Test func showsActiveAndRecentlyFinishedSessions() {
+        let sessions = [
+            session("wait", .waiting), session("work", .working), session("done", .done, ago: 60),
+            session("old", .done, ago: 3600), session("idle", .idle), session("closed", .inactive),
+        ]
+        #expect(ClaudeScreenSaverContent.sessions(sessions, now: now).map(\.id) == ["wait", "work", "done"])
+    }
+
+    @Test func headlineFollowsTheMostUrgentSession() {
+        #expect(ClaudeScreenSaverContent.headline([session("a", .working)]) == "Claude travaille")
+        #expect(ClaudeScreenSaverContent.headline([session("a", .working), session("b", .waiting)]) == "Claude t'attend")
+        #expect(ClaudeScreenSaverContent.headline([session("a", .working), session("b", .working)]) == "Claude travaille sur 2 sessions")
+        #expect(ClaudeScreenSaverContent.headline([session("a", .done)]) == "Claude a terminé")
+    }
+
+    @MainActor @Test func keepsTheMacAwakeOnlyWhileClaudeNeedsIt() {
+        #expect(ClaudeKeepAwake.isActive([session("a", .working, ago: 7200)], now: now))
+        #expect(ClaudeKeepAwake.isActive([session("a", .waiting, ago: 60)], now: now))
+        #expect(!ClaudeKeepAwake.isActive([session("a", .waiting, ago: 3600)], now: now))
+        #expect(!ClaudeKeepAwake.isActive([session("a", .done), session("b", .idle)], now: now))
+    }
+}
+
+struct VPNTunnelKeyTests {
+    @Test func readsTheInterfaceOfAStateKey() {
+        #expect(VPNMonitor.interface(inKey: "State:/Network/Interface/utun8/IPv4") == "utun8")
+        #expect(VPNMonitor.interface(inKey: "State:/Network/Interface/utun8") == nil)
+    }
+}
+
+@MainActor struct ClaudeAwayTests {
+    private let now = Date()
+
+    private func session(_ id: String, _ state: ClaudeCodeSession.State, ago: TimeInterval = 0) -> ClaudeCodeSession {
+        ClaudeCodeSession(id: id, cwd: "/tmp/\(id)", state: state, updatedAt: now.addingTimeInterval(-ago))
+    }
+
+    @Test func summarizesWhatHappenedWhileAway() {
+        let events: [ClaudeAway.Event] = [
+            .init(sessionID: "a", kind: .done, date: now.addingTimeInterval(-600)),
+            .init(sessionID: "b", kind: .waiting, date: now.addingTimeInterval(-720)),
+        ]
+        let summary = ClaudeAway.summary(
+            events: events, sessions: [session("a", .done), session("b", .waiting)], now: now)
+        #expect(summary?.title == "Pendant ton absence : 1 terminée, 1 t'attend")
+        #expect(summary?.lines == ["b t'attend depuis 12 min", "a a terminé"])
+    }
+
+    @Test func noSummaryWithoutEvents() {
+        #expect(ClaudeAway.summary(events: [], sessions: [session("a", .working)], now: now) == nil)
+    }
+
+    @Test func phoneMessageSaysWhatClaudeNeeds() {
+        var waiting = session("Notch", .waiting)
+        waiting.detail = "Autoriser npm test ?"
+        #expect(ClaudeAway.phoneMessage(.waiting, waiting) == ("Notch t'attend", "Autoriser npm test ?"))
+    }
+
+    @Test func phoneURLNeedsASafeTopic() {
+        #expect(ClaudePhonePush.url(server: "https://ntfy.sh/", topic: "encoche-abc")?.absoluteString == "https://ntfy.sh/encoche-abc")
+        #expect(ClaudePhonePush.url(server: "", topic: "x")?.absoluteString == "https://ntfy.sh/x")
+        #expect(ClaudePhonePush.url(server: "https://ntfy.sh", topic: "") == nil)
+        #expect(ClaudePhonePush.url(server: "https://ntfy.sh", topic: "a/b?c") == nil)
+        #expect(ClaudePhonePush.randomTopic().count == 24)
+    }
+
+    @Test func sessionActivityKeepsTheLastDistinctActions() {
+        var s = session("a", .working)
+        for line in ["Lit a", "Lit a", "Lit b", "c", "d", "e", "f"] { s.logActivity(line) }
+        #expect(s.activity == ["Lit b", "c", "d", "e", "f"])
+    }
+
+    @Test func mascotFallsAsleepOnceEverythingIsDone() {
+        let done = [session("a", .done, ago: 300)]
+        #expect(ClaudeScreenSaverContent.mood(done, workingMood: nil, celebrating: false, now: now) == .sleeping)
+        #expect(ClaudeScreenSaverContent.mood(done, workingMood: nil, celebrating: true, now: now) == .celebrating)
+        var failed = session("a", .done, ago: 10)
+        failed.testsPassed = false
+        #expect(ClaudeScreenSaverContent.mood([failed], workingMood: nil, celebrating: false, now: now) == .worried)
+        #expect(ClaudeScreenSaverContent.mood([session("w", .waiting)], workingMood: .working, celebrating: false, now: now) == .waiting)
+    }
+
+    @Test func nightIsBetweenTenAndSeven() {
+        let calendar = Calendar(identifier: .gregorian)
+        func at(_ hour: Int) -> Date { calendar.date(from: DateComponents(year: 2026, month: 12, day: 12, hour: hour))! }
+        #expect(ClaudeScreenSaverContent.isNight(at(23), calendar: calendar))
+        #expect(ClaudeScreenSaverContent.isNight(at(3), calendar: calendar))
+        #expect(!ClaudeScreenSaverContent.isNight(at(12), calendar: calendar))
     }
 }

@@ -535,7 +535,8 @@ struct CollapsedTimerView: View {
             }
             .animation(.linear(duration: 1), value: seconds)
         }
-        .help(timer.kind.label + (timer.isPaused ? " (en pause)" : ""))
+        .help(
+            timer.kind.label + (timer.subject.map { " · \($0)" } ?? "") + (timer.isPaused ? " (en pause)" : ""))
     }
 }
 

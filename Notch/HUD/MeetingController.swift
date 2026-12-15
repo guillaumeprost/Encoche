@@ -5,7 +5,7 @@ import Observation
 import SwiftUI
 
 /// Commandes de visio depuis l'encoche : micro (pour toutes les apps), caméra et quitter
-/// l'appel (Meet dans le navigateur, Zoom, Teams).
+/// l'appel (Meet dans le navigateur, Zoom, Teams, WhatsApp).
 @Observable
 @MainActor
 final class MeetingController {
@@ -14,12 +14,14 @@ final class MeetingController {
         case meet(browser: String)
         case zoom
         case teams
+        case whatsApp
 
         var name: String {
             switch self {
             case .meet: "Meet"
             case .zoom: "Zoom"
             case .teams: "Teams"
+            case .whatsApp: "WhatsApp"
             }
         }
 
@@ -30,6 +32,7 @@ final class MeetingController {
             case .meet(let browser): ids = [browser]
             case .zoom: ids = [MeetingController.zoomID]
             case .teams: ids = MeetingController.teamsIDs
+            case .whatsApp: ids = [WhatsApp.bundleID]
             }
             guard let url = ids.lazy.compactMap({ NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }).first
             else { return nil }
@@ -192,6 +195,8 @@ final class MeetingController {
             press(key: 9, flags: [.maskCommand, .maskShift], bundleIDs: [Self.zoomID]) // ⇧⌘V
         case .teams:
             press(key: 31, flags: [.maskCommand, .maskShift], bundleIDs: Self.teamsIDs) // ⇧⌘O
+        case .whatsApp:
+            Task.detached { WhatsApp.pressCallButton(labels: WhatsApp.cameraLabels) }
         }
         privacy?.refreshSoon()
     }
@@ -205,6 +210,8 @@ final class MeetingController {
             press(key: 13, flags: .maskCommand, bundleIDs: [Self.zoomID]) // ⌘W (Zoom demande confirmation)
         case .teams:
             press(key: 4, flags: [.maskCommand, .maskShift], bundleIDs: Self.teamsIDs) // ⇧⌘H
+        case .whatsApp:
+            Task.detached { WhatsApp.pressCallButton(labels: WhatsApp.leaveLabels) }
         }
         self.app = nil
     }
@@ -228,6 +235,8 @@ final class MeetingController {
             Self.focus(bundleIDs: [Self.zoomID], windowTitles: Self.zoomWindowTitles)
         case .teams:
             Self.focus(bundleIDs: Self.teamsIDs, windowTitles: Self.teamsWindowTitles)
+        case .whatsApp:
+            Self.focus(bundleIDs: [WhatsApp.bundleID], windowTitles: [])
         }
     }
 
@@ -319,6 +328,8 @@ final class MeetingController {
 
     private static func detectApp() async -> App? {
         let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
+        // WhatsApp ouvert en permanence ne dit rien : seul compte qu'il utilise le micro.
+        if running.contains(WhatsApp.bundleID), WhatsApp.isUsingMicrophone() { return .whatsApp }
         // Zoom ou Teams simplement ouverts en arrière-plan ne doivent pas masquer une visio Meet :
         // d'abord une vraie fenêtre de réunion, puis un onglet Meet, puis l'app ouverte.
         if running.contains(zoomID), hasCallWindow(bundleIDs: [zoomID], titles: zoomWindowTitles) { return .zoom }

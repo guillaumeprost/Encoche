@@ -32,6 +32,8 @@ final class BannerSuppressor {
     /// Appel entrant affiché par macOS, avec ses boutons (actions d'accessibilité).
     struct CallAlert {
         let element: AXUIElement
+        /// App qui annonce l'appel (« FaceTime », « WhatsApp »…).
+        let app: String
         let caller: String
         let detail: String?
         let answerAction: String?
@@ -39,10 +41,14 @@ final class BannerSuppressor {
     }
 
     /// Libellés des boutons d'appel selon la langue du système.
-    private static let answerNames = ["Accepter", "Répondre", "Accept", "Answer"]
-    private static let declineNames = ["Refuser", "Decline"]
-    /// Apps qui affichent les appels de l'iPhone sur le Mac.
-    private static let callApps = ["FaceTime", "Téléphone", "Phone", "iPhone"]
+    /// « Terminer et accepter » : WhatsApp, quand un autre appel est déjà en cours ;
+    /// « Ouvrir » / « Ignorer » : appel de groupe WhatsApp qu'on peut rejoindre.
+    nonisolated static let answerNames = [
+        "Accepter", "Répondre", "Terminer et accepter", "Ouvrir", "Accept", "Answer", "End & Accept", "Join",
+    ]
+    nonisolated static let declineNames = ["Refuser", "Ignorer", "Decline", "Ignore"]
+    /// Apps qui affichent des appels : ceux de l'iPhone sur le Mac, et WhatsApp.
+    nonisolated static let callApps = ["FaceTime", "Téléphone", "Phone", "iPhone", "WhatsApp"]
 
     private var observer: AXObserver?
     private var observedPID: pid_t = 0
@@ -162,6 +168,7 @@ final class BannerSuppressor {
                 app = app[app.index(after: colon)...].trimmingCharacters(in: .whitespaces)
             }
         }
+        let texts = texts.map { (id: $0.id, value: WhatsApp.clean($0.value)) }
         let title = texts.first { $0.id == "title" }?.value
         var body = texts.first { $0.id == "body" }?.value
         if body == nil {
@@ -180,17 +187,17 @@ final class BannerSuppressor {
         var names: CFArray?
         AXUIElementCopyActionNames(banner, &names)
         let actions = names as? [String] ?? []
-        func action(_ labels: [String]) -> String? {
-            actions.first { action in labels.contains { action.hasPrefix("Name:\($0)") } }
-        }
-        let answer = action(Self.answerNames)
-        let decline = action(Self.declineNames)
+        let answer = Self.action(in: actions, named: Self.answerNames)
+        let decline = Self.action(in: actions, named: Self.declineNames)
         guard answer != nil || decline != nil else { return nil }
         let content = content(of: banner)
         // Les invitations de Calendrier ont aussi Accepter / Refuser : seuls les appels comptent.
-        guard Self.callApps.contains(where: { content.app.localizedCaseInsensitiveContains($0) }) else { return nil }
+        guard Self.isCallApp(content.app) else { return nil }
+        // Les messages WhatsApp ont un bouton Répondre : un appel a toujours aussi Refuser (ou Ignorer).
+        if content.app.localizedCaseInsensitiveContains("WhatsApp"), decline == nil { return nil }
         return CallAlert(
             element: banner,
+            app: content.app,
             caller: content.title ?? content.body ?? "Appel",
             detail: content.title == nil ? nil : content.body,
             answerAction: answer,
@@ -198,12 +205,25 @@ final class BannerSuppressor {
         )
     }
 
+    nonisolated static func isCallApp(_ app: String) -> Bool {
+        callApps.contains { app.localizedCaseInsensitiveContains($0) }
+    }
+
+    /// Action d'accessibilité dont le nom est l'un des libellés. Les noms ressemblent à
+    /// « Name:Accepter\nTarget:… » ; WhatsApp met une marque de sens d'écriture (U+200E)
+    /// devant ses libellés, ignorée ici.
+    nonisolated static func action(in actions: [String], named labels: [String]) -> String? {
+        actions.first { action in
+            guard action.hasPrefix("Name:") else { return false }
+            let name = WhatsApp.clean(String(action.dropFirst(5).prefix { $0 != "\n" }))
+            return labels.contains { name == $0 || name.hasPrefix($0 + " ") }
+        }
+    }
+
     private func closeAction(of banner: AXUIElement) -> String? {
         var names: CFArray?
         AXUIElementCopyActionNames(banner, &names)
-        return (names as? [String])?.first { action in
-            Self.closeActionNames.contains { action.hasPrefix("Name:\($0)") }
-        }
+        return Self.action(in: names as? [String] ?? [], named: Self.closeActionNames)
     }
 
     private func attribute(_ element: AXUIElement, _ name: String) -> AnyObject? {

@@ -21,6 +21,7 @@ final class NotchWindowController {
     private let focusGuard: FocusGuard
     private let calls: CallMonitor
     private let meeting: MeetingController
+    private let youTubeAds: YouTubeAds
     private let bluetooth: BluetoothMonitor
     private let settings: AppSettings
     private let alerts: AlertCenter
@@ -48,6 +49,7 @@ final class NotchWindowController {
         focusGuard = services.focusGuard
         calls = services.calls
         meeting = services.meeting
+        youTubeAds = services.youTubeAds
         bluetooth = services.bluetooth
         settings = services.settings
         alerts = services.alerts
@@ -218,6 +220,13 @@ final class NotchWindowController {
                         return
                     }
                     meeting.focusCall()
+                    return
+                }
+                // Pub YouTube passable : un clic à droite de l'encoche (le bouton) la passe.
+                if activity == .music, currentActivities().first == .music, youTubeAds.state == .skippable,
+                    callSlotUnderMouse() == .trailing
+                {
+                    youTubeAds.skip()
                     return
                 }
                 pendingToggle?.cancel()

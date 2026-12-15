@@ -28,6 +28,17 @@ struct ClaudeCodeSession: Identifiable, Equatable {
     var plan: [PlanItem] = []
     /// Agents lancés pendant la demande en cours.
     var agents: [SubAgent] = []
+    /// Dernières actions de la demande en cours (« Lit AppSettings.swift »…), la plus récente en dernier.
+    var activity: [String] = []
+
+    static let activityLimit = 5
+
+    /// Ajoute une action au fil, sans répéter la précédente.
+    mutating func logActivity(_ text: String?) {
+        guard let text, !text.isEmpty, activity.last != text else { return }
+        activity.append(text)
+        if activity.count > Self.activityLimit { activity.removeFirst(activity.count - Self.activityLimit) }
+    }
     /// Dernière réponse de Claude.
     var lastMessage: String?
     /// Réponses proposées par Claude à la fin de sa réponse (boutons de l'app Claude).
