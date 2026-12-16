@@ -8,6 +8,8 @@ struct YouTubeAdsTests {
         #expect(YouTubeAds.parse("none") == .noAd)
         #expect(YouTubeAds.parse("skip") == .skippable)
         #expect(YouTubeAds.parse("ad") == .ad(secondsLeft: nil))
+        // Passable mais dans un onglet caché : pas de bouton.
+        #expect(YouTubeAds.parse("hidden") == .ad(secondsLeft: nil))
         #expect(YouTubeAds.parse("ad:5") == .ad(secondsLeft: 5))
         #expect(YouTubeAds.parse("ad:0") == .ad(secondsLeft: nil))
         #expect(YouTubeAds.parse("ad:NaN") == .ad(secondsLeft: nil))
@@ -38,7 +40,10 @@ struct YouTubeAdsTests {
         #expect(YouTubeAds.javascript.contains("v.paused"))
         #expect(YouTubeAds.script(for: "com.apple.Safari").contains("do JavaScript"))
         #expect(YouTubeAds.script(for: "com.google.Chrome").contains("execute t javascript"))
-        #expect(!YouTubeAds.script(for: "com.google.Chrome").contains("activate"))
-        #expect(YouTubeAds.script(for: "com.google.Chrome", reveal: true).contains("activate"))
+        // Ni changement d'app, ni d'onglet, ni de bureau.
+        for browser in ["com.apple.Safari", "com.google.Chrome"] {
+            let script = YouTubeAds.script(for: browser)
+            #expect(!script.contains("activate") && !script.contains("set current tab") && !script.contains("set index"))
+        }
     }
 }

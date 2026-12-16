@@ -51,18 +51,13 @@ final class YouTubeAds {
         }
     }
 
-    /// Clic sur « Passer » (bouton de l'encoche). Onglet caché ou sur un autre bureau :
-    /// l'Accessibilité ne le voit pas, on l'amène au premier plan et on réessaie.
+    /// Clic sur « Passer » (bouton de l'encoche), sans changer de bureau, d'app ni d'onglet.
     func skip() {
         guard let browser = watchedBrowser, !isSkipping else { return }
         isSkipping = true
         Task {
             defer { isSkipping = false }
-            if await !press(in: browser), !needsAccessibility {
-                await AppleScriptRunner.run(Self.script(for: browser, reveal: true))
-                try? await Task.sleep(for: .seconds(0.8))
-                _ = await press(in: browser)
-            }
+            _ = await press(in: browser)
             apply(await Self.probe(in: browser), browser: browser)
         }
     }
@@ -134,13 +129,13 @@ final class YouTubeAds {
         case failed
     }
 
-    /// Réponse du script de la page : « none », « ad », « ad:5 » ou « skip ».
+    /// Réponse du script de la page : « none », « ad », « ad:5 », « skip » ou « hidden ».
     nonisolated static func parse(_ text: String?) -> Probe {
         guard let text else { return .failed }
         switch text {
         case "none": return .noAd
         case "skip": return .skippable
-        case "ad": return .ad(secondsLeft: nil)
+        case "ad", "hidden": return .ad(secondsLeft: nil)
         default:
             guard text.hasPrefix("ad:") else { return .failed }
             return .ad(secondsLeft: Int(text.dropFirst(3)).flatMap { $0 > 0 ? $0 : nil })
@@ -177,32 +172,26 @@ final class YouTubeAds {
         """
 
     /// Texte constant par navigateur : le script compilé est gardé en cache.
-    /// `reveal` : amène aussi l'onglet de la pub au premier plan.
-    nonisolated static func script(for browser: String, reveal: Bool = false) -> String {
+    /// « hidden » : pub passable, mais dans un onglet caché derrière un autre. On ne peut pas y
+    /// cliquer sans l'afficher, ce qui dérangerait : on ne propose pas le bouton.
+    nonisolated static func script(for browser: String) -> String {
         let code = AppleScriptRunner.escape(javascript)
         let isSafari = browser == PictureInPicture.safari
         let run = isSafari ? "do JavaScript \"\(code)\" in t" : "execute t javascript \"\(code)\""
-        let select =
-            isSafari
-            ? "set current tab of w to t"
-            : browser == "company.thebrowser.Browser" ? "tell t to select" : "set active tab index of w to i"
-        let show = reveal ? "\(select)\nset index of w to 1\nactivate" : ""
+        let isHidden =
+            isSafari ? "index of t is not index of current tab of w" : "id of t is not id of active tab of w"
         return """
             tell application id "\(browser)"
                 repeat with w in windows
-                    set i to 0
                     repeat with t in tabs of w
-                        set i to i + 1
                         set u to ""
                         try
                             set u to URL of t
                         end try
                         if u contains "youtube.com/" then
                             set r to \(run)
-                            if r is not "none" then
-                                \(show)
-                                return r
-                            end if
+                            if r is "skip" and \(isHidden) then return "hidden"
+                            if r is not "none" then return r
                         end if
                     end repeat
                 end repeat
@@ -219,13 +208,18 @@ final class YouTubeAds {
     }
 
     /// Cherche le bouton dans les onglets affichés, `within` secondes au plus.
-    private nonisolated static func skipButton(in browser: String, within seconds: Double) -> AXUIElement? {
+    /// `allSpaces` : aussi dans les fenêtres des autres bureaux.
+    private nonisolated static func skipButton(
+        in browser: String, within seconds: Double, allSpaces: Bool = false
+    ) -> AXUIElement? {
         let deadline = Date().addingTimeInterval(seconds)
         func matches(_ element: AXUIElement) -> Bool {
             AX.role(element) == "AXButton" && isSkipButton(classes: AX.strings(element, "AXDOMClassList"))
         }
         for app in NSRunningApplication.runningApplications(withBundleIdentifier: browser) {
-            for window in AX.elements(AX.app(app.processIdentifier), kAXWindowsAttribute) {
+            let pid = app.processIdentifier
+            let windows = allSpaces ? AX.windowsOnAllSpaces(pid) : AX.elements(AX.app(pid), kAXWindowsAttribute)
+            for window in windows {
                 if let found = AX.first(in: window, where: { Date() > deadline || matches($0) }), matches(found) {
                     return found
                 }
@@ -242,7 +236,11 @@ final class YouTubeAds {
         defer { for app in changed { AXUIElementSetAttributeValue(app, enhanced, kCFBooleanFalse) } }
         // Chrome met environ 2 s à exposer une page YouTube : on attend jusqu'à 5 s environ.
         for attempt in 0..<(browser == PictureInPicture.safari ? 3 : 16) {
-            if let button = skipButton(in: browser, within: 1.5) { return AX.press(button) }
+            if let button = skipButton(in: browser, within: 1.5)
+                ?? skipButton(in: browser, within: 1.5, allSpaces: true)
+            {
+                return AX.press(button)
+            }
             if attempt == 0, browser != PictureInPicture.safari {
                 for running in NSRunningApplication.runningApplications(withBundleIdentifier: browser) {
                     let app = AX.app(running.processIdentifier)

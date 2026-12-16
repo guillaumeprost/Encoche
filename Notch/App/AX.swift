@@ -54,6 +54,32 @@ enum AX {
         elements(app, kAXWindowsAttribute).first ?? element(app, kAXFocusedWindowAttribute)
     }
 
+    private typealias CreateWithRemoteToken = @convention(c) (CFData) -> Unmanaged<AXUIElement>?
+
+    /// Fonction privée d'HIServices (RTLD_DEFAULT). Si macOS la retire, on ne voit plus que le bureau affiché.
+    private nonisolated static let createWithRemoteToken: CreateWithRemoteToken? =
+        dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_AXUIElementCreateWithRemoteToken")
+        .map { unsafeBitCast($0, to: CreateWithRemoteToken.self) }
+
+    /// Fenêtres d'une app sur tous les bureaux : `kAXWindowsAttribute` ne donne que celles du bureau
+    /// affiché. On essaie les identifiants d'éléments un à un (environ 50 ms pour 1 500).
+    nonisolated static func windowsOnAllSpaces(_ pid: pid_t) -> [AXUIElement] {
+        guard let createWithRemoteToken else { return [] }
+        let deadline = Date().addingTimeInterval(0.3)
+        var windows: [AXUIElement] = []
+        for id in UInt64(0)..<5000 where Date() < deadline {
+            var token = Data()
+            withUnsafeBytes(of: pid) { token.append(contentsOf: $0) }
+            withUnsafeBytes(of: Int32(0)) { token.append(contentsOf: $0) }
+            withUnsafeBytes(of: Int32(0x636f_636f)) { token.append(contentsOf: $0) } // « coco »
+            withUnsafeBytes(of: id) { token.append(contentsOf: $0) }
+            guard let element = createWithRemoteToken(token as CFData)?.takeRetainedValue(), role(element) == "AXWindow"
+            else { continue }
+            windows.append(element)
+        }
+        return windows
+    }
+
     /// Premier élément (parcours en profondeur) qui correspond. `skipping` : rôles dans lesquels
     /// on ne descend pas (listes de centaines de lignes…).
     nonisolated static func first(
