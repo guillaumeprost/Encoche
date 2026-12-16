@@ -117,7 +117,7 @@ final class AppSettings {
         didSet { UserDefaults.standard.set(showVPNChip, forKey: "showVPNChip") }
     }
 
-    /// Réponses WhatsApp toutes faites, envoyées d'un clic sous un message.
+    /// Réponses toutes faites (WhatsApp et Messages), envoyées d'un clic sous un message.
     static let defaultQuickReplies = ["👍", "J'arrive", "Je te rappelle", "Merci !"]
     var whatsAppQuickReplies: [String] = UserDefaults.standard.stringArray(forKey: "whatsAppQuickReplies") ?? AppSettings.defaultQuickReplies {
         didSet { UserDefaults.standard.set(whatsAppQuickReplies, forKey: "whatsAppQuickReplies") }
@@ -126,6 +126,11 @@ final class AppSettings {
     /// Messages WhatsApp non lus dans l'encoche ouverte.
     var showWhatsAppChip: Bool = UserDefaults.standard.object(forKey: "showWhatsAppChip") as? Bool ?? true {
         didSet { UserDefaults.standard.set(showWhatsAppChip, forKey: "showWhatsAppChip") }
+    }
+
+    /// Messages non lus de Messages (iMessage, SMS) dans l'encoche ouverte.
+    var showMessagesChip: Bool = UserDefaults.standard.object(forKey: "showMessagesChip") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showMessagesChip, forKey: "showMessagesChip") }
     }
 
     /// Mode karaoké de l'onglet Musique : paroles synchronisées sous l'encoche repliée.

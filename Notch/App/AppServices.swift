@@ -18,6 +18,7 @@ struct AppServices {
     let meeting: MeetingController
     let calls: CallMonitor
     let whatsApp: WhatsApp
+    let iMessage: IMessage
     let timer: TimerController
     let music: MusicController
     let musicExtras: MusicExtras
@@ -75,6 +76,7 @@ struct AppServices {
         calls.alerts = alerts
         calls.privacy = privacy
         whatsApp = WhatsApp()
+        iMessage = IMessage()
         timer = TimerController()
         music = MusicController()
         music.hud = hud
@@ -167,7 +169,9 @@ struct AppServices {
         let callMode = CallMode(music: music, calendar: calendar, isEnabled: { appSettings.callMode })
         meeting.onCallStart = { callMode.callStarted() }
         meeting.onCallEnd = { callMode.callEnded() }
-        systemNotifications = SystemNotificationWatcher(alerts: alerts, settings: settings, whatsApp: whatsApp) {
+        systemNotifications = SystemNotificationWatcher(
+            alerts: alerts, settings: settings, whatsApp: whatsApp, iMessage: iMessage
+        ) {
             focusMonitor.activeMode != nil || callMode.isActive
         }
 
@@ -221,6 +225,7 @@ extension View {
             .environment(services.meeting)
             .environment(services.calls)
             .environment(services.whatsApp)
+            .environment(services.iMessage)
             .environment(services.timer)
             .environment(services.music)
             .environment(services.musicExtras)

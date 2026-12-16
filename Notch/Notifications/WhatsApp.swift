@@ -249,29 +249,46 @@ struct WhatsAppChip: View {
     let compact: Bool
 
     var body: some View {
-        Button {
-            whatsApp.open()
-        } label: {
+        UnreadAppChip(
+            bundleID: WhatsApp.bundleID, count: whatsApp.unread, tint: .green, symbol: "message.fill",
+            help: whatsApp.unread == 1 ? "1 message WhatsApp non lu" : "\(whatsApp.unread) messages WhatsApp non lus",
+            compact: compact
+        ) { whatsApp.open() }
+    }
+}
+
+/// Pastille d'une messagerie : icône de l'app et nombre de non lus. Elle fait un petit saut
+/// à chaque nouveau message.
+struct UnreadAppChip: View {
+    let bundleID: String
+    let count: Int
+    let tint: Color
+    let symbol: String
+    let help: String
+    let compact: Bool
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
             HStack(spacing: 4) {
-                if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: WhatsApp.bundleID) {
+                if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
                     Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
                         .resizable()
                         .frame(width: 14, height: 14)
                 } else {
-                    Image(systemName: "message.fill")
+                    Image(systemName: symbol)
                         .font(.system(size: 10, weight: .semibold))
                 }
-                Text(whatsApp.unread > 99 ? "99+" : "\(whatsApp.unread)")
+                Text(count > 99 ? "99+" : "\(count)")
                     .font(.system(size: 11, weight: .semibold).monospacedDigit())
                     .contentTransition(.numericText())
             }
-            .foregroundStyle(.green)
+            .foregroundStyle(tint)
             .padding(.horizontal, compact ? 6 : 8)
             .frame(height: 22)
-            .background(Capsule().fill(Color.green.opacity(0.16)))
+            .background(Capsule().fill(tint.opacity(0.16)))
             .contentShape(Capsule())
-            // Un nouveau message : la pastille fait un petit saut.
-            .keyframeAnimator(initialValue: CGFloat(0), trigger: whatsApp.unread) { view, lift in
+            .keyframeAnimator(initialValue: CGFloat(0), trigger: count) { view, lift in
                 view.offset(y: -lift).scaleEffect(1 + lift / 30)
             } keyframes: { _ in
                 SpringKeyframe(4, duration: 0.14)
@@ -279,8 +296,8 @@ struct WhatsAppChip: View {
             }
         }
         .buttonStyle(.plain)
-        .help(whatsApp.unread == 1 ? "1 message WhatsApp non lu" : "\(whatsApp.unread) messages WhatsApp non lus")
-        .animation(.snappy, value: whatsApp.unread)
+        .help(help)
+        .animation(.snappy, value: count)
         .transition(.opacity.combined(with: .scale(scale: 0.9)))
     }
 }

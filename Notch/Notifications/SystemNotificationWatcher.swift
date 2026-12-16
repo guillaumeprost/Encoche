@@ -45,14 +45,17 @@ final class SystemNotificationWatcher {
     private let isSilenced: () -> Bool
     /// Messages, groupes, réponse et non lus de WhatsApp.
     private let whatsApp: WhatsApp?
+    /// Conversations, réponse et non lus de Messages.
+    private let iMessage: IMessage?
 
     init(
-        alerts: AlertCenter, settings: AppSettings, whatsApp: WhatsApp? = nil,
+        alerts: AlertCenter, settings: AppSettings, whatsApp: WhatsApp? = nil, iMessage: IMessage? = nil,
         isSilenced: @escaping () -> Bool = { false }
     ) {
         self.alerts = alerts
         self.settings = settings
         self.whatsApp = whatsApp
+        self.iMessage = iMessage
         self.isSilenced = isSilenced
 
         connect()
@@ -163,17 +166,26 @@ final class SystemNotificationWatcher {
         return sqlite3_column_double(statement, 0)
     }
 
-    /// Pastille de WhatsApp (messages non lus), enregistrée par macOS dans la base.
+    /// Pastilles de WhatsApp et de Messages (messages non lus), enregistrées par macOS dans la base.
     private func readBadges() {
-        guard let whatsApp else { return }
+        if let whatsApp {
+            let badge = badge(of: WhatsApp.bundleID)
+            if whatsApp.unread != badge { whatsApp.unread = badge }
+        }
+        if let iMessage {
+            let badge = badge(of: IMessage.bundleID)
+            if iMessage.unread != badge { iMessage.unread = badge }
+        }
+    }
+
+    private func badge(of bundleID: String) -> Int {
         var statement: OpaquePointer?
         let sql = "SELECT IFNULL(badge, 0) FROM app WHERE identifier = ? COLLATE NOCASE"
-        guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else { return }
+        guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else { return 0 }
         defer { sqlite3_finalize(statement) }
         let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
-        sqlite3_bind_text(statement, 1, WhatsApp.bundleID, -1, transient)
-        let badge = sqlite3_step(statement) == SQLITE_ROW ? Int(sqlite3_column_int(statement, 0)) : 0
-        if whatsApp.unread != badge { whatsApp.unread = badge }
+        sqlite3_bind_text(statement, 1, bundleID, -1, transient)
+        return sqlite3_step(statement) == SQLITE_ROW ? Int(sqlite3_column_int(statement, 0)) : 0
     }
 
     // MARK: - Décodage
@@ -193,6 +205,12 @@ final class SystemNotificationWatcher {
 
         if bundleID.caseInsensitiveCompare(WhatsApp.bundleID) == .orderedSame, let whatsApp {
             return makeWhatsAppAlert(WhatsApp.message(from: request), whatsApp: whatsApp)
+        }
+        if bundleID.caseInsensitiveCompare(IMessage.bundleID) == .orderedSame, let iMessage {
+            let chat = IMessage.findChat(thread: request["thre"] as? String, text: request["body"] as? String)
+            if let message = IMessage.message(from: request, chat: chat) {
+                return makeIMessageAlert(message, iMessage: iMessage, bannerBody: (request["body"] as? String)?.trimmed)
+            }
         }
 
         let title = (request["titl"] as? String)?.trimmed
@@ -242,6 +260,36 @@ final class SystemNotificationWatcher {
             }
         }
         return Decoded(alert: alert, bannerBody: message.text)
+    }
+
+    /// Message de Messages : le groupe en titre (« Léa : … » en texte), un clic ouvre la
+    /// conversation, et un champ y répond sans ouvrir Messages (groupes compris).
+    private func makeIMessageAlert(_ message: IMessage.Message, iMessage: IMessage, bannerBody: String?) -> Decoded {
+        let url = message.contact.flatMap(IMessage.chatURL(contact:))
+        var alert = NotchAlert(
+            icon: .app(bundleID: IMessage.bundleID),
+            source: "Messages",
+            title: message.title,
+            body: message.body,
+            action: url.map { .openURL($0) } ?? .openApp(bundleID: IMessage.bundleID)
+        )
+        if let banner = message.bannerTitle, banner != message.title { alert.aliasTitle = banner }
+        if let chat = message.chat {
+            alert.threadKey = "imessage:\(chat.guid)"
+        } else {
+            alert.threadKey = "imessage:\(message.title)"
+        }
+        alert.canMuteThread = message.isGroup
+        alert.contactPhone = message.contact
+        if let chat = message.chat {
+            let name = message.isGroup ? message.title : (message.bannerTitle ?? message.title)
+            alert.reply = NotchAlert.Reply(
+                placeholder: "Répondre à \(name)…", suggestions: settings.whatsAppQuickReplies
+            ) { [weak iMessage] text in
+                await iMessage?.reply(text, to: chat) == true ? .sent : .failed
+            }
+        }
+        return Decoded(alert: alert, bannerBody: bannerBody)
     }
 
     private func name(of bundleID: String) -> String {

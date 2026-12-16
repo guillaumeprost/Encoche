@@ -328,7 +328,7 @@ private struct FocusGuardSettingsSection: View {
     }
 }
 
-/// WhatsApp : non lus dans l'encoche ouverte, et réponses toutes faites.
+/// WhatsApp et Messages : non lus dans l'encoche ouverte, et réponses toutes faites.
 private struct WhatsAppSettingsSection: View {
     @Environment(AppSettings.self) private var settings
     @State private var newReply = ""
@@ -336,7 +336,8 @@ private struct WhatsAppSettingsSection: View {
     var body: some View {
         @Bindable var settings = settings
         Section {
-            Toggle("Messages non lus dans l'encoche ouverte", isOn: $settings.showWhatsAppChip)
+            Toggle("Non lus WhatsApp dans l'encoche ouverte", isOn: $settings.showWhatsAppChip)
+            Toggle("Non lus Messages dans l'encoche ouverte", isOn: $settings.showMessagesChip)
             ForEach(settings.whatsAppQuickReplies, id: \.self) { reply in
                 LabeledContent {
                     Button {
@@ -361,10 +362,10 @@ private struct WhatsAppSettingsSection: View {
                 }
             }
         } header: {
-            Text("WhatsApp")
+            Text("WhatsApp et Messages")
         } footer: {
             Text(
-                "Au survol d'un message (conversation à deux), un champ de réponse et ces réponses rapides apparaissent : un clic envoie. Sur un message de groupe, la cloche barrée le fait taire une heure."
+                "Au survol d'un message, un champ de réponse et ces réponses rapides apparaissent : un clic envoie. Messages répond aussi dans les groupes, sans s'ouvrir (macOS demande une fois d'autoriser Encoche à piloter Messages) ; WhatsApp, seulement dans les conversations à deux. Sur un message de groupe, la cloche barrée le fait taire une heure."
             )
         }
     }

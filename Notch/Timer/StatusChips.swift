@@ -11,6 +11,7 @@ struct StatusChips: View {
     @Environment(BluetoothMonitor.self) private var bluetooth
     @Environment(VPNMonitor.self) private var vpn
     @Environment(WhatsApp.self) private var whatsApp
+    @Environment(IMessage.self) private var iMessage
     @Environment(AppSettings.self) private var settings
     @Environment(ClickUpController.self) private var clickUp
 
@@ -27,6 +28,7 @@ struct StatusChips: View {
         .animation(.snappy, value: bluetooth.accessories)
         .animation(.snappy, value: vpn.vpns)
         .animation(.snappy, value: whatsApp.unread > 0)
+        .animation(.snappy, value: iMessage.unread > 0)
         .animation(.snappy, value: clickUp.tracking)
     }
 
@@ -72,6 +74,9 @@ struct StatusChips: View {
             }
             if settings.showWhatsAppChip, whatsApp.unread > 0, density != .callOnly {
                 WhatsAppChip(compact: compact)
+            }
+            if settings.showMessagesChip, iMessage.unread > 0, density != .callOnly {
+                IMessageChip(compact: compact)
             }
             if settings.showAirPodsChip, density != .callOnly {
                 ForEach(bluetooth.accessories) { accessory in
