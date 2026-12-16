@@ -62,7 +62,11 @@ struct NotchAlert: Identifiable {
     /// Ondes autour de l'icône (appel qui sonne).
     var pulses = false
 
-    var isPersistent: Bool { !buttons.isEmpty }
+    /// Malgré ses boutons, la notification s'en va seule et reste dans l'historique, où l'on
+    /// peut encore répondre (invitation de Calendrier).
+    var expires = false
+
+    var isPersistent: Bool { !buttons.isEmpty && !expires }
 }
 
 /// File d'attente des notifications : une seule affichée à la fois, environ 5 secondes,
@@ -71,6 +75,8 @@ struct NotchAlert: Identifiable {
 @MainActor
 final class AlertCenter {
     private static let displayDuration: Duration = .seconds(5)
+    /// Notification à boutons qui s'en va seule : le temps de lire et de choisir.
+    private static let answerableDuration: Duration = .seconds(15)
     private static let afterHoverDuration: Duration = .seconds(2)
     /// Au-delà, une notification restée en file n'a plus d'intérêt.
     private static let maxAge: TimeInterval = 60
@@ -290,6 +296,10 @@ final class AlertCenter {
 
     func press(_ button: NotchAlert.Button) {
         button.action()
+        // Répondu : plus de boutons dans l'historique.
+        if let index = history.firstIndex(where: { $0.buttons.contains { $0.id == button.id } }) {
+            history[index].buttons = []
+        }
         if current?.buttons.contains(where: { $0.id == button.id }) == true { dismiss() }
     }
 
@@ -318,7 +328,9 @@ final class AlertCenter {
         // Les demandes qui attendent une réponse passent devant.
         let index = queue.firstIndex(where: \.isPersistent) ?? 0
         current = queue.remove(at: index)
-        if current?.isPersistent == false { scheduleDismiss(after: Self.displayDuration) }
+        if let current, !current.isPersistent {
+            scheduleDismiss(after: current.buttons.isEmpty ? Self.displayDuration : Self.answerableDuration)
+        }
     }
 
     private func scheduleDismiss(after duration: Duration) {

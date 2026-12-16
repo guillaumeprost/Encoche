@@ -180,6 +180,7 @@ struct AppServices {
         bannerSuppressor = BannerSuppressor()
         let settings = settings
         let watcher = systemNotifications
+        watcher.invitation = { calendarController.invitationAlert(title: $0) }
         bannerSuppressor.isEnabled = { settings.hideSystemBanners && settings.mirrorSystemNotifications }
         bannerSuppressor.beforeClosing = { watcher.pollNow() }
         let callMonitor = calls
@@ -194,6 +195,12 @@ struct AppServices {
             if focusMonitor.activeMode != nil, alertCenter.presentSilenced(title: title) { return true }
             guard !alertCenter.hasRecent(title: title) else { return true }
             let bundleID = AppDirectory.bundleID(forName: appName)
+            if bundleID == CalendarController.calendarBundleID,
+                let invitation = calendarController.invitationAlert(title: title)
+            {
+                alertCenter.post(invitation)
+                return true
+            }
             alertCenter.post(
                 NotchAlert(
                     icon: bundleID.map { .app(bundleID: $0) } ?? .symbol("bell.fill", .gray),

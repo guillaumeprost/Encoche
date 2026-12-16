@@ -68,6 +68,32 @@ struct HistoryRow: View {
     @State private var hovering = false
 
     var body: some View {
+        VStack(alignment: .trailing, spacing: 0) {
+            summary
+            // Invitation encore sans réponse.
+            if !alert.buttons.isEmpty {
+                HStack(spacing: 6) {
+                    ForEach(alert.buttons) { button in
+                        AlertButtonView(button: button) { withAnimation(.snappy) { alerts.press(button) } }
+                    }
+                }
+                .padding(.bottom, 7)
+            }
+        }
+        .padding(.horizontal, 8)
+        .background(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(.primary.opacity(hovering ? 0.1 : 0.05))
+        )
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+        .onTapGesture { alerts.perform(alert) }
+        .contextMenu {
+            Button("Retirer") { withAnimation(.snappy) { alerts.removeFromHistory(alert) } }
+        }
+    }
+
+    private var summary: some View {
         HStack(spacing: 10) {
             AlertIcon(icon: alert.icon, avatar: alert.avatar, badgeSize: 12)
                 .frame(width: 26, height: 26)
@@ -87,17 +113,6 @@ struct HistoryRow: View {
                     .lineLimit(1)
             }
         }
-        .padding(.horizontal, 8)
         .frame(height: 40)
-        .background(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(.primary.opacity(hovering ? 0.1 : 0.05))
-        )
-        .contentShape(Rectangle())
-        .onHover { hovering = $0 }
-        .onTapGesture { alerts.perform(alert) }
-        .contextMenu {
-            Button("Retirer") { withAnimation(.snappy) { alerts.removeFromHistory(alert) } }
-        }
     }
 }

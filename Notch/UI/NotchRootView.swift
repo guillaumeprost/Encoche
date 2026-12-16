@@ -235,7 +235,7 @@ struct NotchRootView: View {
     private func updateAlert() {
         let allowed = vm.isPrimaryScreen || !settings.notificationsOnPrimaryScreenOnly
         vm.showsAlert = allowed && alerts.current != nil
-        vm.alertHasButtons = alerts.current?.isPersistent ?? false
+        vm.alertHasButtons = alerts.current?.buttons.isEmpty == false
         // Texte coupé à deux lignes : le survol le déplie.
         vm.alertExpanded = alerts.isHovered && (alerts.current?.body?.count ?? 0) > 80
         if let reply = alerts.current?.reply, alerts.isHovered || alerts.isEditing {

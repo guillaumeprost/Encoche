@@ -21,7 +21,7 @@ struct AlertBannerView: View {
             if !alert.buttons.isEmpty {
                 HStack(spacing: 6) {
                     // D'autres demandes attendent : leur nombre, et de quoi passer à la suivante.
-                    if alerts.current?.id == alert.id, alerts.requestsWaiting > 0 {
+                    if alert.isPersistent, alerts.current?.id == alert.id, alerts.requestsWaiting > 0 {
                         Button {
                             alerts.showNextRequest()
                         } label: {
@@ -93,7 +93,7 @@ struct AlertBannerView: View {
                 .opacity(shown ? 1 : 0)
                 .animation(.spring(response: 0.45, dampingFraction: 0.55).delay(0.08), value: shown)
                 .overlay(alignment: .topLeading) {
-                    if hovered && alert.buttons.isEmpty {
+                    if hovered && !alert.isPersistent {
                         // Au survol : fermer sans ouvrir, comme dans le Centre de notifications.
                         Button {
                             alerts.dismiss()
@@ -368,7 +368,8 @@ private struct RingingWaves: View {
     }
 }
 
-private struct AlertButtonView: View {
+/// Bouton d'une notification (aussi dans l'historique).
+struct AlertButtonView: View {
     let button: NotchAlert.Button
     let action: () -> Void
 

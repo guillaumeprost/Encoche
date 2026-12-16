@@ -68,7 +68,7 @@ final class CalendarController {
     private(set) var displayedMonth: Date
 
     /// Base EventKit partagée avec les rappels.
-    private let store: EKEventStore
+    let store: EKEventStore
     /// Pour les rappels de réunion dans l'encoche.
     @ObservationIgnored var alerts: AlertCenter?
     /// Préparer une réunion avec Claude (bouton du rappel d'une minute avant).

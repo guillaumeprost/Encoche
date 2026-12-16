@@ -47,6 +47,8 @@ final class SystemNotificationWatcher {
     private let whatsApp: WhatsApp?
     /// Conversations, réponse et non lus de Messages.
     private let iMessage: IMessage?
+    /// Invitation de Calendrier sans réponse qui porte ce titre, avec ses boutons.
+    @ObservationIgnored var invitation: ((String) -> NotchAlert?)?
 
     init(
         alerts: AlertCenter, settings: AppSettings, whatsApp: WhatsApp? = nil, iMessage: IMessage? = nil,
@@ -217,6 +219,10 @@ final class SystemNotificationWatcher {
         let subtitle = (request["subt"] as? String)?.trimmed
         let body = (request["body"] as? String)?.trimmed
         guard title?.isEmpty == false || body?.isEmpty == false else { return nil }
+
+        if bundleID == CalendarController.calendarBundleID, let title, let alert = invitation?(title) {
+            return Decoded(alert: alert, bannerBody: body)
+        }
 
         let appName = name(of: bundleID)
         let text = [subtitle, body].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
