@@ -18,6 +18,15 @@ enum AX {
         value(element, name) as? [AXUIElement] ?? []
     }
 
+    /// Liste de textes d'un attribut (classes d'un élément de page web…).
+    nonisolated static func strings(_ element: AXUIElement, _ name: String) -> [String] {
+        value(element, name) as? [String] ?? []
+    }
+
+    nonisolated static func flag(_ element: AXUIElement, _ name: String) -> Bool {
+        value(element, name) as? Bool ?? false
+    }
+
     nonisolated static func children(_ element: AXUIElement) -> [AXUIElement] {
         elements(element, kAXChildrenAttribute)
     }

@@ -22,6 +22,7 @@ struct CollapsedMusicView: View {
             // Pub YouTube : le bouton « Passer » (cliqué depuis NotchWindowController), ou le temps qui reste.
             if let state = ads.state {
                 CollapsedAdSkip(state: state)
+                    .opacity(ads.isSkipping ? 0.5 : 1)
                     .transition(.scale(scale: 0.6).combined(with: .opacity))
             } else {
                 AudioBars(isPlaying: music.isPlaying, color: music.accent)
@@ -709,6 +710,7 @@ private struct VideoPlayerView: View {
                         }
                         if let state = ads.state {
                             AdSkipButton(state: state) { ads.skip() }
+                                .opacity(ads.isSkipping ? 0.5 : 1)
                                 .transition(.opacity.combined(with: .scale(scale: 0.9)))
                         }
                     }
@@ -720,6 +722,11 @@ private struct VideoPlayerView: View {
                         .font(.system(size: 10.5))
                         .foregroundStyle(.orange)
                         .fixedSize(horizontal: false, vertical: true)
+                    } else if ads.needsAccessibility, ads.state == .skippable {
+                        Text("Pour passer les pubs YouTube, autorise Encoche dans Réglages Système › Confidentialité › Accessibilité.")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
                     } else if let browser = ads.needsJavaScriptPermission {
                         Text(
                             "Pour passer les pubs YouTube, active « Autoriser le JavaScript des Apple Events » dans \(browser) › Réglages › Développeur."

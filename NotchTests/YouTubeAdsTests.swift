@@ -7,7 +7,6 @@ struct YouTubeAdsTests {
     @Test func pageAnswers() {
         #expect(YouTubeAds.parse("none") == .noAd)
         #expect(YouTubeAds.parse("skip") == .skippable)
-        #expect(YouTubeAds.parse("skipped") == .skipped)
         #expect(YouTubeAds.parse("ad") == .ad(secondsLeft: nil))
         #expect(YouTubeAds.parse("ad:5") == .ad(secondsLeft: 5))
         #expect(YouTubeAds.parse("ad:0") == .ad(secondsLeft: nil))
@@ -24,20 +23,22 @@ struct YouTubeAdsTests {
         #expect(!YouTubeAds.isYouTube("www.netflix.com"))
     }
 
-    @Test func skipButtonLabels() {
-        #expect(YouTubeAds.isSkipLabel("Skip"))
-        #expect(YouTubeAds.isSkipLabel("Passer"))
-        #expect(YouTubeAds.isSkipLabel(" Ignorer "))
-        #expect(YouTubeAds.isSkipLabel("Skip Ad"))
-        // Pas le titre d'une vidéo qui commence par « Passer ».
-        #expect(!YouTubeAds.isSkipLabel("Passer son permis en 2 semaines : mon expérience complète"))
-        #expect(!YouTubeAds.isSkipLabel("Lecture"))
+    @Test func skipButtonClasses() {
+        #expect(YouTubeAds.isSkipButton(classes: ["ytp-skip-ad-button"]))
+        #expect(YouTubeAds.isSkipButton(classes: ["ytp-ad-skip-button-modern", "ytp-button"]))
+        // « Ignorer la navigation », bouton de lecture.
+        #expect(!YouTubeAds.isSkipButton(classes: ["skip-navigation"]))
+        #expect(!YouTubeAds.isSkipButton(classes: ["ytp-play-button", "ytp-button"]))
+        #expect(!YouTubeAds.isSkipButton(classes: []))
     }
 
-    @Test func scriptsOnlyClickWhenAsked() {
-        #expect(YouTubeAds.javascript(click: true).contains("b.click()"))
-        #expect(!YouTubeAds.javascript(click: false).contains("b.click()"))
-        #expect(YouTubeAds.script(for: "com.apple.Safari", click: false).contains("do JavaScript"))
-        #expect(YouTubeAds.script(for: "com.google.Chrome", click: false).contains("execute t javascript"))
+    @Test func scriptsNeverClickInThePage() {
+        // YouTube ignore les clics JavaScript : le script ne fait que regarder.
+        #expect(!YouTubeAds.javascript.contains("click"))
+        #expect(YouTubeAds.javascript.contains("v.paused"))
+        #expect(YouTubeAds.script(for: "com.apple.Safari").contains("do JavaScript"))
+        #expect(YouTubeAds.script(for: "com.google.Chrome").contains("execute t javascript"))
+        #expect(!YouTubeAds.script(for: "com.google.Chrome").contains("activate"))
+        #expect(YouTubeAds.script(for: "com.google.Chrome", reveal: true).contains("activate"))
     }
 }

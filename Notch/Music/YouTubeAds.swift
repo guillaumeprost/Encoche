@@ -7,9 +7,10 @@ import Observation
 /// On ne bloque rien : on ne fait que le clic que YouTube propose lui-même. Les pubs qui ne
 /// se passent pas (bumpers de 6 s…) restent ; on affiche alors le temps qui reste.
 ///
-/// Comme l'image dans l'image : un petit script dans les onglets YouTube (Safari et
-/// Chromium, il demande d'autoriser le JavaScript des Apple Events), et pour Safari, à défaut,
-/// le bouton de la page trouvé par l'Accessibilité.
+/// Un petit script dans les onglets YouTube repère la pub (il demande d'autoriser le JavaScript
+/// des Apple Events ; Safari s'en passe, par l'Accessibilité). Le clic, lui, passe toujours par
+/// l'Accessibilité : YouTube ignore `click()` en JavaScript, qui n'est pas un vrai clic
+/// (`isTrusted` faux), alors qu'un appui par l'Accessibilité en est un.
 @Observable
 @MainActor
 final class YouTubeAds {
@@ -24,13 +25,16 @@ final class YouTubeAds {
     private(set) var state: State?
     /// Le navigateur refuse les scripts (nom du navigateur) : l'option est à activer dans ses réglages.
     private(set) var needsJavaScriptPermission: String?
-    /// Nombre de pubs passées toutes seules depuis le lancement.
-    private(set) var autoSkipped = 0
+    /// Sans l'Accessibilité, on voit la pub mais on ne peut pas cliquer « Passer ».
+    private(set) var needsAccessibility = false
 
     @ObservationIgnored var autoSkip: () -> Bool = { false }
     @ObservationIgnored private let music: MusicController
     @ObservationIgnored private var loop: Task<Void, Never>?
-    @ObservationIgnored private var skipping = false
+    /// Clic en cours : Chrome met un instant à exposer sa page.
+    private(set) var isSkipping = false
+    /// Essais automatiques ratés sur la pub en cours : au-delà de 3, on laisse le bouton.
+    @ObservationIgnored private var failedAutoSkips = 0
 
     init(music: MusicController) {
         self.music = music
@@ -47,25 +51,39 @@ final class YouTubeAds {
         }
     }
 
-    /// Clic sur « Passer » (bouton de l'encoche).
+    /// Clic sur « Passer » (bouton de l'encoche). Onglet caché ou sur un autre bureau :
+    /// l'Accessibilité ne le voit pas, on l'amène au premier plan et on réessaie.
     func skip() {
-        guard let browser = watchedBrowser, !skipping else { return }
-        skipping = true
+        guard let browser = watchedBrowser, !isSkipping else { return }
+        isSkipping = true
         Task {
-            let result = await Self.probe(in: browser, click: true)
-            apply(result, browser: browser)
-            skipping = false
+            defer { isSkipping = false }
+            if await !press(in: browser), !needsAccessibility {
+                await AppleScriptRunner.run(Self.script(for: browser, reveal: true))
+                try? await Task.sleep(for: .seconds(0.8))
+                _ = await press(in: browser)
+            }
+            apply(await Self.probe(in: browser), browser: browser)
         }
+    }
+
+    /// Appuie sur « Passer », puis laisse à YouTube le temps de réagir.
+    private func press(in browser: String) async -> Bool {
+        needsAccessibility = !AXIsProcessTrusted()
+        guard !needsAccessibility else { return false }
+        let pressed = await Task.detached { Self.pressSkipButton(in: browser) }.value
+        if pressed { try? await Task.sleep(for: .seconds(0.5)) }
+        return pressed
     }
 
     // MARK: - Suivi
 
-    /// Navigateur qui joue une vidéo YouTube. Autre site (Netflix, Twitch…) ou site pas encore
-    /// connu : rien, ni bouton ni interrogation de la page.
+    /// Navigateur à surveiller. Pendant une pub, YouTube annonce à macOS le titre de la pub, pas
+    /// celui de l'onglet : le site est alors incertain, et c'est la page qui dit s'il y a une pub.
+    /// Vidéo retrouvée sur un autre site (Netflix, Twitch…) : on n'interroge rien.
     private var watchedBrowser: String? {
-        guard music.isPlayingVideo, let browser = music.externalPlayer,
-            let host = music.siteHost, Self.isYouTube(host)
-        else { return nil }
+        guard music.isPlayingVideo, let browser = music.externalPlayer else { return nil }
+        if music.siteMatchesTitle, let host = music.siteHost, !Self.isYouTube(host) { return nil }
         return browser
     }
 
@@ -79,31 +97,30 @@ final class YouTubeAds {
             state = nil
             return
         }
-        guard music.isPlaying, !skipping else { return }
-        let result = await Self.probe(in: browser, click: autoSkip())
-        apply(result, browser: browser)
+        guard music.isPlaying, !isSkipping else { return }
+        apply(await Self.probe(in: browser), browser: browser)
+        guard state == .skippable, !isSkipping, autoSkip(), failedAutoSkips < 3 else { return }
+        isSkipping = true
+        defer { isSkipping = false }
+        _ = await press(in: browser)
+        apply(await Self.probe(in: browser), browser: browser)
+        if state == .skippable { failedAutoSkips += 1 }
     }
 
     private func apply(_ result: Probe, browser: String) {
         switch result {
-        case .noAd:
-            state = nil
-            needsJavaScriptPermission = nil
-        case .ad(let seconds):
-            state = .playing(secondsLeft: seconds)
-            needsJavaScriptPermission = nil
-        case .skippable:
-            state = .skippable
-        case .skipped:
-            state = nil
-            autoSkipped += 1
-        case .needsJavaScriptPermission:
-            state = nil
+        case .noAd, .failed: state = nil
+        case .ad(let seconds): state = .playing(secondsLeft: seconds)
+        case .skippable: state = .skippable
+        case .needsJavaScriptPermission: state = nil
+        }
+        if state != .skippable { failedAutoSkips = 0 }
+        if result == .needsJavaScriptPermission {
             needsJavaScriptPermission =
                 NSRunningApplication.runningApplications(withBundleIdentifier: browser).first?
                 .localizedName ?? "le navigateur"
-        case .failed:
-            state = nil
+        } else if result != .failed {
+            needsJavaScriptPermission = nil
         }
     }
 
@@ -113,18 +130,16 @@ final class YouTubeAds {
         case noAd
         case ad(secondsLeft: Int?)
         case skippable
-        case skipped
         case needsJavaScriptPermission
         case failed
     }
 
-    /// Réponse du script de la page : « none », « ad », « ad:5 », « skip » ou « skipped ».
+    /// Réponse du script de la page : « none », « ad », « ad:5 » ou « skip ».
     nonisolated static func parse(_ text: String?) -> Probe {
         guard let text else { return .failed }
         switch text {
         case "none": return .noAd
         case "skip": return .skippable
-        case "skipped": return .skipped
         case "ad": return .ad(secondsLeft: nil)
         default:
             guard text.hasPrefix("ad:") else { return .failed }
@@ -132,57 +147,62 @@ final class YouTubeAds {
         }
     }
 
-    /// Regarde si une pub passe dans un onglet YouTube du navigateur, et clique « Passer » si
-    /// `click` et que YouTube le propose.
-    static func probe(in browser: String, click: Bool) async -> Probe {
-        let isSafari = browser == PictureInPicture.safari
-        guard isSafari || PictureInPicture.chromiumBrowsers.contains(browser) else { return .noAd }
-        let (result, error) = await AppleScriptRunner.runReportingError(script(for: browser, click: click), cached: true)
-        if let error {
-            // « You must enable 'Allow JavaScript from Apple Events'… » : Safari peut encore
-            // passer par l'Accessibilité.
-            guard error.localizedCaseInsensitiveContains("JavaScript") else { return .failed }
-            if isSafari, AXIsProcessTrusted() {
-                return await Task.detached { safariSkipButton(click: click) }.value
-            }
-            return .needsJavaScriptPermission
+    /// Regarde si une pub passe dans un onglet YouTube du navigateur, sans rien cliquer.
+    static func probe(in browser: String) async -> Probe {
+        guard PictureInPicture.isSupported(browser) else { return .noAd }
+        let (result, error) = await AppleScriptRunner.runReportingError(script(for: browser), cached: true)
+        guard let error else { return parse(result?.stringValue) }
+        // « You must enable 'Allow JavaScript from Apple Events'… »
+        guard error.localizedCaseInsensitiveContains("JavaScript") else { return .failed }
+        if browser == PictureInPicture.safari, AXIsProcessTrusted() {
+            // Court : appelé en boucle, sur une page de milliers d'éléments.
+            let found = await Task.detached { skipButton(in: browser, within: 0.15) != nil }.value
+            return found ? .skippable : .noAd
         }
-        return parse(result?.stringValue)
+        return .needsJavaScriptPermission
     }
 
     /// Lancé dans chaque onglet YouTube : le premier qui a une pub **en lecture** répond (une pub
     /// en pause dans un autre onglet n'est pas celle qu'on regarde).
-    nonisolated static func javascript(click: Bool) -> String {
-        """
-        (() => { const p = document.querySelector('#movie_player.ad-showing, .html5-video-player.ad-showing');
+    nonisolated static let javascript = """
+        (() => { const p = document.querySelector('.html5-video-player.ad-showing');
           const v = p && p.querySelector('video');
           if (!v || v.paused) return 'none';
-          const b = [...p.querySelectorAll('.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad button')]
+          const b = [...p.querySelectorAll('button[class*="skip-ad"], button[class*="ad-skip"]')]
             .find(b => b.offsetParent !== null && !b.disabled && getComputedStyle(b).visibility !== 'hidden');
-          if (b) { \(click ? "b.click(); return 'skipped';" : "return 'skip';") }
+          if (b) return 'skip';
           const c = p.querySelector('.ytp-preview-ad__text, .ytp-ad-preview-text, .ytp-ad-preview-text-modern, .ytp-preview-ad');
           const n = c && c.offsetParent !== null ? parseInt((c.textContent.match(/\\d+/) || [])[0]) : NaN;
           return n > 0 ? 'ad:' + n : 'ad'; })()
         """
-    }
 
-    /// Texte constant par navigateur et par `click` : le script compilé est gardé en cache.
-    nonisolated static func script(for browser: String, click: Bool) -> String {
-        let code = AppleScriptRunner.escape(javascript(click: click))
-        let run =
-            browser == PictureInPicture.safari
-            ? "do JavaScript \"\(code)\" in t" : "execute t javascript \"\(code)\""
+    /// Texte constant par navigateur : le script compilé est gardé en cache.
+    /// `reveal` : amène aussi l'onglet de la pub au premier plan.
+    nonisolated static func script(for browser: String, reveal: Bool = false) -> String {
+        let code = AppleScriptRunner.escape(javascript)
+        let isSafari = browser == PictureInPicture.safari
+        let run = isSafari ? "do JavaScript \"\(code)\" in t" : "execute t javascript \"\(code)\""
+        let select =
+            isSafari
+            ? "set current tab of w to t"
+            : browser == "company.thebrowser.Browser" ? "tell t to select" : "set active tab index of w to i"
+        let show = reveal ? "\(select)\nset index of w to 1\nactivate" : ""
         return """
             tell application id "\(browser)"
                 repeat with w in windows
+                    set i to 0
                     repeat with t in tabs of w
+                        set i to i + 1
                         set u to ""
                         try
                             set u to URL of t
                         end try
                         if u contains "youtube.com/" then
                             set r to \(run)
-                            if r is not "none" then return r
+                            if r is not "none" then
+                                \(show)
+                                return r
+                            end if
                         end if
                     end repeat
                 end repeat
@@ -191,48 +211,48 @@ final class YouTubeAds {
             """
     }
 
-    // MARK: - Accessibilité (Safari sans JavaScript)
+    // MARK: - Bouton de la page, par l'Accessibilité
 
-    /// Mots du bouton « Passer » de YouTube, selon sa langue.
-    nonisolated static let skipLabels = ["skip", "passer", "ignorer"]
-
-    nonisolated static func isSkipLabel(_ label: String) -> Bool {
-        let text = label.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        // Court : pas une vidéo dont le titre contient « passer ».
-        return text.count <= 30 && skipLabels.contains { text.hasPrefix($0) }
+    /// Bouton « Passer » de YouTube, reconnu à sa classe : ne dépend pas de la langue.
+    nonisolated static func isSkipButton(classes: [String]) -> Bool {
+        classes.contains { $0.contains("skip-ad") || $0.contains("ad-skip") }
     }
 
-    /// Cherche le bouton « Passer » dans les pages YouTube de Safari. Sans le script, on ne voit
-    /// que ce bouton : pas de compte à rebours.
-    private nonisolated static func safariSkipButton(click: Bool) -> Probe {
-        guard let safari = NSRunningApplication.runningApplications(withBundleIdentifier: PictureInPicture.safari).first
-        else { return .noAd }
-        let app = AX.app(safari.processIdentifier)
-        for window in AX.elements(app, kAXWindowsAttribute) {
-            guard
-                let page = AX.first(in: window, maxDepth: 12, where: { AX.role($0) == "AXWebArea" }),
-                urlString(of: page)?.contains("youtube.com/") == true
-            else { continue }
-            // Une page YouTube compte des milliers d'éléments : on s'arrête au bout de 150 ms
-            // (le lecteur est en haut de la page, parcouru en premier).
-            let deadline = Date().addingTimeInterval(0.15)
-            if let found = AX.first(
-                in: page, maxDepth: 30,
-                where: { element in
-                    Date() > deadline || (AX.role(element) == "AXButton" && isSkipLabel(AX.label(of: element)))
-                }), AX.role(found) == "AXButton", isSkipLabel(AX.label(of: found))
-            {
-                guard click else { return .skippable }
-                return AX.press(found) ? .skipped : .skippable
+    /// Cherche le bouton dans les onglets affichés, `within` secondes au plus.
+    private nonisolated static func skipButton(in browser: String, within seconds: Double) -> AXUIElement? {
+        let deadline = Date().addingTimeInterval(seconds)
+        func matches(_ element: AXUIElement) -> Bool {
+            AX.role(element) == "AXButton" && isSkipButton(classes: AX.strings(element, "AXDOMClassList"))
+        }
+        for app in NSRunningApplication.runningApplications(withBundleIdentifier: browser) {
+            for window in AX.elements(AX.app(app.processIdentifier), kAXWindowsAttribute) {
+                if let found = AX.first(in: window, where: { Date() > deadline || matches($0) }), matches(found) {
+                    return found
+                }
             }
         }
-        return .noAd
+        return nil
     }
 
-    /// Adresse d'une page web (attribut AXURL : une URL, parfois un texte).
-    private nonisolated static func urlString(of page: AXUIElement) -> String? {
-        var value: AnyObject?
-        AXUIElementCopyAttributeValue(page, kAXURLAttribute as CFString, &value)
-        return (value as? URL)?.absoluteString ?? value as? String
+    /// Chrome et ses dérivés n'exposent leurs pages qu'à la demande, après un instant : on la fait
+    /// le temps du clic, puis on remet le réglage comme il était.
+    private nonisolated static func pressSkipButton(in browser: String) -> Bool {
+        let enhanced = "AXEnhancedUserInterface" as CFString
+        var changed: [AXUIElement] = []
+        defer { for app in changed { AXUIElementSetAttributeValue(app, enhanced, kCFBooleanFalse) } }
+        // Chrome met environ 2 s à exposer une page YouTube : on attend jusqu'à 5 s environ.
+        for attempt in 0..<(browser == PictureInPicture.safari ? 3 : 16) {
+            if let button = skipButton(in: browser, within: 1.5) { return AX.press(button) }
+            if attempt == 0, browser != PictureInPicture.safari {
+                for running in NSRunningApplication.runningApplications(withBundleIdentifier: browser) {
+                    let app = AX.app(running.processIdentifier)
+                    guard !AX.flag(app, enhanced as String) else { continue }
+                    AXUIElementSetAttributeValue(app, enhanced, kCFBooleanTrue)
+                    changed.append(app)
+                }
+            }
+            Thread.sleep(forTimeInterval: 0.3)
+        }
+        return false
     }
 }

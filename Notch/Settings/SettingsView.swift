@@ -192,7 +192,7 @@ struct SettingsView: View {
                 } footer: {
                     Text(
                         "Clique « Passer » dès que YouTube le propose, dans Safari ou Chrome. Sinon, le bouton « Passer la pub » apparaît dans l'onglet Musique. "
-                            + "Demande d'activer « Autoriser le JavaScript des Apple Events » dans les réglages Développeur du navigateur."
+                            + "Demande l'accès à l'Accessibilité, et « Autoriser le JavaScript des Apple Events » dans les réglages Développeur du navigateur."
                     )
                 }
 

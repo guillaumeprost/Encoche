@@ -37,6 +37,8 @@ final class MusicController {
     var isPlayingVideo: Bool { PictureInPicture.isSupported(externalPlayer) }
     /// Adresse de l'onglet qui joue la vidéo, pour le retrouver d'un clic.
     private(set) var siteURL: String?
+    /// L'onglet a été retrouvé par le titre de la vidéo. Faux : `siteURL` n'est que l'onglet au premier plan.
+    @ObservationIgnored private(set) var siteMatchesTitle = false
     /// Site de l'onglet qui joue la vidéo (« www.youtube.com »), pour son favicon.
     var siteHost: String? { siteURL.flatMap { URL(string: $0)?.host() } }
     private(set) var track: Track?
@@ -320,6 +322,7 @@ final class MusicController {
 
     /// Cherche l'onglet dont le titre contient celui de la vidéo, sinon l'onglet au premier plan.
     private func findSite(for track: Track, in browser: String) {
+        siteMatchesTitle = false
         guard PictureInPicture.isSupported(browser) else {
             siteURL = nil
             return
@@ -331,7 +334,7 @@ final class MusicController {
             tell application id "\(browser)"
                 repeat with w in windows
                     repeat with t in tabs of w
-                        if \(nameKey) of t contains "\(title)" then return URL of t
+                        if \(nameKey) of t contains "\(title)" then return "=" & (URL of t)
                     end repeat
                 end repeat
                 return URL of \(front)
@@ -340,7 +343,8 @@ final class MusicController {
         Task {
             let url = await AppleScriptRunner.run(script, cached: false)?.stringValue
             guard self.track == track, self.externalPlayer == browser else { return }
-            self.siteURL = url
+            self.siteMatchesTitle = !track.title.isEmpty && url?.hasPrefix("=") == true
+            self.siteURL = url.map { $0.hasPrefix("=") ? String($0.dropFirst()) : $0 }
         }
     }
 
