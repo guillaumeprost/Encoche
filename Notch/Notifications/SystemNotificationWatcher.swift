@@ -246,7 +246,8 @@ final class SystemNotificationWatcher {
         if message.isGroup, message.group != nil { alert.aliasTitle = message.sender }
         if let thread = message.chatID ?? message.title { alert.threadKey = "whatsapp:\(thread)" }
         alert.canMuteThread = message.isGroup
-        alert.contactPhone = message.isGroup ? nil : message.phone
+        alert.avatar = AlertAvatar(
+            name: message.sender, isGroup: message.isGroup, handle: message.phone, whatsAppID: message.chatID)
         if let phone {
             let name = message.sender ?? "WhatsApp"
             alert.reply = NotchAlert.Reply(
@@ -280,7 +281,9 @@ final class SystemNotificationWatcher {
             alert.threadKey = "imessage:\(message.title)"
         }
         alert.canMuteThread = message.isGroup
-        alert.contactPhone = message.contact
+        alert.avatar = AlertAvatar(
+            name: message.sender, isGroup: message.isGroup, handle: message.chat?.sender ?? message.contact,
+            messagesChatID: message.chat?.guid)
         if let chat = message.chat {
             let name = message.isGroup ? message.title : (message.bannerTitle ?? message.title)
             alert.reply = NotchAlert.Reply(

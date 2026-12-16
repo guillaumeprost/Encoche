@@ -57,8 +57,8 @@ struct NotchAlert: Identifiable {
     var stackCount = 1
     /// La conversation peut être mise en silence une heure (groupes WhatsApp).
     var canMuteThread = false
-    /// Numéro du contact : sa photo (Contacts) remplace l'icône de l'app.
-    var contactPhone: String?
+    /// Qui écrit : sa photo ou ses initiales remplacent l'icône de l'app (gardée en pastille).
+    var avatar: AlertAvatar?
     /// Ondes autour de l'icône (appel qui sonne).
     var pulses = false
 
@@ -347,6 +347,7 @@ enum HistoryStore {
         var body: String?
         var date: Date
         var openURL: URL?
+        var avatar: AlertAvatar?
     }
 
     private static let colors: [String: Color] = [
@@ -358,6 +359,7 @@ enum HistoryStore {
     static func save(_ alerts: [NotchAlert], to url: URL) {
         let stored = alerts.map { alert -> Stored in
             var item = Stored(id: alert.id, source: alert.source, title: alert.title, body: alert.body, date: alert.date)
+            item.avatar = alert.avatar
             switch alert.icon {
             case .app(let bundleID): item.appBundleID = bundleID
             case .symbol(let name, let color):
@@ -388,7 +390,7 @@ enum HistoryStore {
                 ?? item.appBundleID.map { .openApp(bundleID: $0) }
             return NotchAlert(
                 id: item.id, icon: icon, source: item.source, title: item.title,
-                body: item.body, date: item.date, action: action)
+                body: item.body, date: item.date, action: action, avatar: item.avatar)
         }
     }
 }

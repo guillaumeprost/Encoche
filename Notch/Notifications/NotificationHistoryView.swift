@@ -69,7 +69,7 @@ struct HistoryRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            AlertIcon(icon: alert.icon)
+            AlertIcon(icon: alert.icon, avatar: alert.avatar, badgeSize: 12)
                 .frame(width: 26, height: 26)
             VStack(alignment: .leading, spacing: 1) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {

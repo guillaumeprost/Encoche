@@ -55,12 +55,30 @@ struct AlertBannerView: View {
         .animation(.snappy(duration: 0.22), value: hovered || alerts.isEditing)
     }
 
+    /// Compteur de messages : bleu pour Messages, vert pour WhatsApp.
+    private var badgeColor: Color {
+        if case .app(IMessage.bundleID) = alert.icon { return .blue }
+        return .green
+    }
+
+    /// Dans un groupe, le nom de l'expéditeur ressort devant son message.
+    private func styled(_ body: String) -> AttributedString {
+        var text = AttributedString(body)
+        if let avatar = alert.avatar, avatar.isGroup, let name = avatar.name, body.hasPrefix("\(name) : "),
+            let range = text.range(of: name)
+        {
+            text[range].font = .system(size: 11.5, weight: .semibold)
+            text[range].foregroundColor = .primary
+        }
+        return text
+    }
+
     private var content: some View {
         HStack(alignment: .center, spacing: 11) {
-            AlertIcon(icon: alert.icon, contactPhone: alert.contactPhone)
-                .frame(width: 34, height: 34)
+            AlertIcon(icon: alert.icon, avatar: alert.avatar)
+                .frame(width: alert.avatar == nil ? 34 : 42, height: alert.avatar == nil ? 34 : 42)
                 // Messages empilés : des cartes derrière l'icône, et un petit rebond à chaque nouveau.
-                .background { StackedCards(count: alert.stackCount) }
+                .background { StackedCards(count: alert.stackCount, isRound: alert.avatar != nil) }
                 .background { if alert.pulses { RingingWaves() } }
                 .keyframeAnimator(initialValue: CGFloat(1), trigger: alert.stackCount) { view, scale in
                     view.scaleEffect(scale)
@@ -123,7 +141,7 @@ struct AlertBannerView: View {
                             .contentTransition(.numericText(value: Double(alert.stackCount)))
                             .padding(.horizontal, 5)
                             .frame(minWidth: 16, minHeight: 15)
-                            .background(Capsule().fill(Color.green))
+                            .background(Capsule().fill(badgeColor))
                             .help("\(alert.stackCount) messages")
                             .transition(.scale(scale: 0.4).combined(with: .opacity))
                     }
@@ -134,7 +152,7 @@ struct AlertBannerView: View {
                 }
                 .entrance(shown, delay: 0.14)
                 if let body = alert.body, !body.isEmpty {
-                    Text(body)
+                    Text(styled(body))
                         .font(.system(size: 11.5))
                         .foregroundStyle(.primary.opacity(0.75))
                         .lineLimit(hovered ? 5 : 2)
@@ -310,14 +328,15 @@ private struct SuggestionButtonStyle: ButtonStyle {
     }
 }
 
-/// Messages empilés : une ou deux cartes décalées derrière l'icône.
+/// Messages empilés : une ou deux cartes (ou disques, derrière un avatar) décalées derrière l'icône.
 private struct StackedCards: View {
     let count: Int
+    var isRound = false
 
     var body: some View {
         ZStack {
             ForEach(1..<min(max(count, 1), 3), id: \.self) { depth in
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                RoundedRectangle(cornerRadius: isRound ? 21 : 9, style: isRound ? .circular : .continuous)
                     .fill(.primary.opacity(0.22 / Double(depth)))
                     .scaleEffect(1 - 0.12 * Double(depth))
                     .offset(y: 4 * Double(depth))
@@ -370,21 +389,19 @@ private struct AlertButtonView: View {
 /// Icône d'une notification : celle de l'app, ou un symbole sur une pastille colorée.
 struct AlertIcon: View {
     let icon: NotchAlert.Icon
-    /// Numéro du contact : sa photo, avec l'icône de l'app en pastille.
-    var contactPhone: String? = nil
+    /// Expéditeur d'un message : son avatar, avec l'icône de l'app en pastille.
+    var avatar: AlertAvatar? = nil
+    var badgeSize: CGFloat = 18
 
     var body: some View {
-        if let contactPhone, let photo = ContactPhotos.shared.photo(for: contactPhone) {
-            Image(nsImage: photo)
-                .resizable()
-                .scaledToFill()
-                .clipShape(Circle())
+        if let avatar {
+            AvatarView(avatar: avatar)
                 .overlay(alignment: .bottomTrailing) {
                     appIcon
-                        .frame(width: 15, height: 15)
-                        .offset(x: 3, y: 3)
+                        .frame(width: badgeSize, height: badgeSize)
+                        .shadow(color: .black.opacity(0.5), radius: 1.5)
+                        .offset(x: badgeSize * 0.2, y: badgeSize * 0.15)
                 }
-                .transition(.scale(scale: 0.6).combined(with: .opacity))
         } else {
             appIcon
         }

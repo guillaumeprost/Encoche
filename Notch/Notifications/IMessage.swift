@@ -117,6 +117,8 @@ final class IMessage {
         var body: String?
         /// Titre que montrerait la bannière (l'expéditeur dans un groupe) : pour les doublons.
         var bannerTitle: String?
+        /// Qui écrit (aussi dans un groupe).
+        var sender: String?
         var chat: Chat?
 
         var isGroup: Bool { chat?.isGroup ?? false }
@@ -135,7 +137,7 @@ final class IMessage {
         let body = text("body")
         guard let chat, chat.isGroup else {
             guard let title = titl ?? body else { return nil }
-            return Message(title: title, body: titl == nil ? nil : body, bannerTitle: titl, chat: chat)
+            return Message(title: title, body: titl == nil ? nil : body, bannerTitle: titl, sender: titl, chat: chat)
         }
         // Groupe : son nom en titre, « Léa : message » en texte.
         let group = chat.name ?? subt ?? titl ?? "Groupe"
@@ -143,7 +145,7 @@ final class IMessage {
         var shown = body
         if let sender, let text = body, !text.hasPrefix(sender) { shown = "\(sender) : \(text)" }
         if body == nil { shown = sender }
-        return Message(title: group, body: shown, bannerTitle: titl, chat: chat)
+        return Message(title: group, body: shown, bannerTitle: titl, sender: sender, chat: chat)
     }
 
     // MARK: - Actions
