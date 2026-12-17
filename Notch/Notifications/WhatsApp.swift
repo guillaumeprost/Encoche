@@ -108,6 +108,94 @@ final class WhatsApp {
         return String(scalars).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    // MARK: - Base de WhatsApp
+
+    nonisolated static let chatDatabaseURL = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Group Containers/group.net.whatsapp.WhatsApp.shared/ChatStorage.sqlite")
+
+    /// Conversation enregistrée par WhatsApp, et son dernier message reçu à l'instant.
+    struct Session: Equatable {
+        var name: String
+        var chatID: String
+        var phone: String?
+        /// Dernier message reçu dans la minute et demie (`nil` : aucun, ou sans texte).
+        var recentText: String?
+        var recentSender: String?
+        var hasRecent = false
+    }
+
+    /// Message affiché par une bannière. macOS n'en donne que le titre et le texte (parfois
+    /// seulement un résumé) : la base de WhatsApp fournit la conversation, donc la photo et
+    /// le numéro, et le vrai texte à la place du résumé.
+    nonisolated static func message(
+        title: String, subtitle: String?, body: String?, isSummary: Bool, at date: Date = Date()
+    ) -> Message {
+        let names = [subtitle, title].compactMap { $0 }.map(clean).filter { !$0.isEmpty }
+        return message(
+            title: title, subtitle: subtitle, body: body, isSummary: isSummary,
+            session: pick(sessions(named: names.first ?? "", at: date)))
+    }
+
+    nonisolated static func message(
+        title: String, subtitle: String?, body: String?, isSummary: Bool, session: Session?
+    ) -> Message {
+        let title = clean(title)
+        let subtitle = subtitle.map(clean).flatMap { $0.isEmpty ? nil : $0 }
+        let body = body.map(clean).flatMap { $0.isEmpty ? nil : $0 }
+        let isGroup = session?.chatID.hasSuffix("@g.us") ?? (subtitle != nil)
+        let group = isGroup ? (session?.name ?? subtitle) : nil
+        // Titre de la bannière : l'expéditeur, ou le groupe quand macOS en résume les messages.
+        let sender = isGroup && title == group ? (isSummary ? session?.recentSender : nil) : title
+        return Message(
+            sender: sender, group: group, text: isSummary ? (session?.recentText ?? body) : body,
+            chatID: session?.chatID, phone: isGroup ? nil : session?.phone)
+    }
+
+    /// La conversation, si elle est sûre : seule à ce nom, ou seule à avoir reçu un message à l'instant.
+    nonisolated static func pick(_ sessions: [Session]) -> Session? {
+        if sessions.count == 1 { return sessions[0] }
+        let recent = sessions.filter(\.hasRecent)
+        return recent.count == 1 ? recent[0] : nil
+    }
+
+    private nonisolated static func sessions(named name: String, at date: Date) -> [Session] {
+        guard !name.isEmpty else { return [] }
+        let rows = SQLiteReader.rows(
+            in: chatDatabaseURL,
+            """
+            SELECT Z_PK, ZPARTNERNAME, ZCONTACTJID, ZCONTACTIDENTIFIER FROM ZWACHATSESSION
+            WHERE ZPARTNERNAME IS NOT NULL AND ZCONTACTJID IS NOT NULL ORDER BY ZLASTMESSAGEDATE DESC
+            """)
+        let now = date.timeIntervalSinceReferenceDate
+        return rows.compactMap { row in
+            guard let key = row[0].flatMap(Double.init), let partner = row[1], let chatID = row[2], clean(partner) == name,
+                ["@lid", "@g.us", "@s.whatsapp.net"].contains(where: chatID.hasSuffix)
+            else { return nil }
+            var session = Session(name: name, chatID: chatID, phone: phone(inJID: row[3]) ?? phone(inJID: chatID))
+            let recent = SQLiteReader.rows(
+                in: chatDatabaseURL,
+                """
+                SELECT m.ZTEXT, COALESCE(g.ZCONTACTNAME, g.ZFIRSTNAME) FROM ZWAMESSAGE m
+                LEFT JOIN ZWAGROUPMEMBER g ON g.Z_PK = m.ZGROUPMEMBER
+                WHERE m.ZCHATSESSION = ? AND m.ZISFROMME = 0 AND m.ZMESSAGEDATE BETWEEN ? AND ?
+                ORDER BY m.ZMESSAGEDATE DESC LIMIT 1
+                """, [key, now - 90, now + 5])
+            if let last = recent.first {
+                session.hasRecent = true
+                session.recentText = last[0].map(clean).flatMap { $0.isEmpty ? nil : $0 }
+                session.recentSender = last[1].map(clean).flatMap { $0.isEmpty ? nil : $0 }
+            }
+            return session
+        }
+    }
+
+    /// « 33612345678@s.whatsapp.net » → « +33612345678 » (les `…@lid` ne contiennent pas de numéro).
+    nonisolated static func phone(inJID jid: String?) -> String? {
+        guard let jid, jid.hasSuffix("@s.whatsapp.net") else { return nil }
+        let phone = "+" + jid.prefix { $0 != "@" }
+        return isPhoneNumber(phone) ? phone : nil
+    }
+
     // MARK: - Conversation
 
     /// Adresse qui ouvre la conversation avec ce numéro, texte prérempli si donné.

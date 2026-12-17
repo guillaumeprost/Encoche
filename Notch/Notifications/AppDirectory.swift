@@ -9,10 +9,12 @@ enum AppDirectory {
     private static var cache: [String: String]?
 
     static func bundleID(forName name: String) -> String? {
-        if let running = NSWorkspace.shared.runningApplications.first(where: { $0.localizedName == name }) {
-            return running.bundleIdentifier
-        }
-        return installedApps()[name]
+        let running = NSWorkspace.shared.runningApplications.filter { $0.localizedName == name }
+        // Les extensions en arrière-plan portent parfois le nom de leur app (« Messages » :
+        // com.apple.messages.AssistantExtension, sans icône) : la vraie app d'abord.
+        return running.first { $0.activationPolicy == .regular }?.bundleIdentifier
+            ?? installedApps()[name]
+            ?? running.first?.bundleIdentifier
     }
 
     /// Nom affiché → identifiant, pour les apps installées (lu une seule fois).

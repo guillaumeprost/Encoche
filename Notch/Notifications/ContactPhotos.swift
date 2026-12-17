@@ -74,7 +74,11 @@ final class ContactPhotos {
             return nil
         }.value
         if let local { return local }
-        guard let handle = avatar.handle else { return nil }
+        guard let handle = avatar.handle else {
+            // Expéditeur connu par son seul nom : sa fiche, si elle est la seule à ce nom.
+            guard let name = avatar.name, avatar.initials != nil, avatar.whatsAppID == nil else { return nil }
+            return await contactPhoto(for: CNContact.predicateForContacts(matchingName: name), unique: true).flatMap(thumbnail)
+        }
         if let data = await contactPhoto(for: handle), let image = thumbnail(data) { return image }
         // Pas de photo dans Contacts : celle de son profil WhatsApp, si on y a son numéro.
         guard !handle.contains("@") else { return nil }
@@ -140,6 +144,24 @@ final class ContactPhotos {
     // MARK: - Contacts
 
     private nonisolated static func contactPhoto(for handle: String) async -> Data? {
+        await contactPhoto(for: predicate(for: handle))
+    }
+
+    private nonisolated static func predicate(for handle: String) -> sending NSPredicate {
+        handle.contains("@")
+            ? CNContact.predicateForContacts(matchingEmailAddress: handle)
+            : CNContact.predicateForContacts(matching: CNPhoneNumber(stringValue: handle))
+    }
+
+    /// Noms complets des fiches de ce numéro ou de cet e-mail (vide sans accès à Contacts).
+    nonisolated static func names(for handle: String) -> [String] {
+        guard CNContactStore.authorizationStatus(for: .contacts) == .authorized else { return [] }
+        let keys = [CNContactFormatter.descriptorForRequiredKeys(for: .fullName)]
+        let contacts = (try? CNContactStore().unifiedContacts(matching: predicate(for: handle), keysToFetch: keys)) ?? []
+        return contacts.compactMap { CNContactFormatter.string(from: $0, style: .fullName) }
+    }
+
+    private nonisolated static func contactPhoto(for predicate: sending NSPredicate, unique: Bool = false) async -> Data? {
         switch CNContactStore.authorizationStatus(for: .contacts) {
         case .authorized, .limited: break
         case .notDetermined:
@@ -148,12 +170,9 @@ final class ContactPhotos {
         }
         return await Task.detached(priority: .userInitiated) {
             let store = CNContactStore()
-            let predicate =
-                handle.contains("@")
-                ? CNContact.predicateForContacts(matchingEmailAddress: handle)
-                : CNContact.predicateForContacts(matching: CNPhoneNumber(stringValue: handle))
             let keys = [CNContactThumbnailImageDataKey as CNKeyDescriptor]
             let contacts = (try? store.unifiedContacts(matching: predicate, keysToFetch: keys)) ?? []
+            if unique, contacts.count != 1 { return nil }
             return contacts.lazy.compactMap(\.thumbnailImageData).first
         }.value
     }

@@ -86,4 +86,63 @@ struct WhatsAppTests {
         #expect(BannerSuppressor.isCallApp("WhatsApp"))
         #expect(!BannerSuppressor.isCallApp("Calendrier"))
     }
+
+    // MARK: Bannières
+
+    private let caroline = WhatsApp.Session(
+        name: "Caroline", chatID: "45960512345678@lid", phone: "+33639980012",
+        recentText: "Salut ! Tu peux passer prendre le colis ?", hasRecent: true)
+
+    @Test func summaryLabelIsRemoved() {
+        let content = BannerSuppressor.parse(
+            description: "\u{200E}WhatsApp, Caroline, texte",
+            texts: [("title", "Caroline"), ("body", "Résumé De Texte Sur Deux Lignes Colis à récupérer")])
+        #expect(content == .init(app: "WhatsApp", title: "Caroline", body: "Colis à récupérer", isSummary: true))
+        #expect(BannerSuppressor.withoutSummaryLabel("Résumé de la réunion") == nil)
+    }
+
+    @Test func summaryIsReplacedByTheRealMessage() {
+        let message = WhatsApp.message(
+            title: "Caroline", subtitle: nil, body: "Colis à récupérer", isSummary: true, session: caroline)
+        #expect(message.text == "Salut ! Tu peux passer prendre le colis ?")
+        #expect(message.chatID == caroline.chatID)
+        #expect(message.canReply)
+        // Message sans texte (photo…) ou conversation inconnue : le résumé reste.
+        var silent = caroline
+        silent.recentText = nil
+        for session in [silent, nil] {
+            let kept = WhatsApp.message(title: "Caroline", subtitle: nil, body: "Résumé", isSummary: true, session: session)
+            #expect(kept.text == "Résumé")
+        }
+        // Texte complet : jamais remplacé.
+        let full = WhatsApp.message(title: "Caroline", subtitle: nil, body: "Ok", isSummary: false, session: caroline)
+        #expect(full.text == "Ok")
+    }
+
+    @Test func groupBanners() {
+        let family = WhatsApp.Session(
+            name: "Famille", chatID: "120363000000000001@g.us", recentText: "On arrive", recentSender: "Léa", hasRecent: true)
+        let message = WhatsApp.message(title: "Léa", subtitle: "Famille", body: "On arrive", isSummary: false, session: family)
+        #expect(message.title == "Famille")
+        #expect(message.body == "Léa : On arrive")
+        #expect(!message.canReply)
+        let summary = WhatsApp.message(title: "Famille", subtitle: nil, body: "Ils arrivent", isSummary: true, session: family)
+        #expect(summary.title == "Famille")
+        #expect(summary.body == "Léa : On arrive")
+    }
+
+    @Test func homonymsAreNotGuessed() {
+        var other = caroline
+        other.chatID = "999999999999@lid"
+        #expect(WhatsApp.pick([caroline, other]) == nil)
+        other.hasRecent = false
+        #expect(WhatsApp.pick([caroline, other]) == caroline)
+        #expect(WhatsApp.pick([]) == nil)
+    }
+
+    @Test func phoneFromJID() {
+        #expect(WhatsApp.phone(inJID: "33612345678@s.whatsapp.net") == "+33612345678")
+        #expect(WhatsApp.phone(inJID: "45960512345678@lid") == nil)
+        #expect(WhatsApp.phone(inJID: nil) == nil)
+    }
 }

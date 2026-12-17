@@ -6,7 +6,7 @@ import SwiftUI
 /// Messages (iMessage, SMS) dans l'encoche : messages de groupe lisibles, réponse rapide
 /// envoyée sans quitter l'app en cours, conversation ouverte d'un clic, messages non lus.
 ///
-/// La notification (base de macOS) dit qu'un message est arrivé ; la base de Messages
+/// La notification (bannière, ou base de macOS) dit qu'un message est arrivé ; la base de Messages
 /// (`~/Library/Messages/chat.db`, même accès complet au disque) dit de quelle conversation
 /// il vient. La réponse part par AppleScript, groupes compris.
 @Observable
@@ -32,6 +32,8 @@ final class IMessage {
         var sender: String?
         /// Texte du message.
         var text: String?
+        /// Réaction à un message (« Loved “…” »), pas un message.
+        var isReaction = false
     }
 
     nonisolated static let chatDatabaseURL = FileManager.default.homeDirectoryForCurrentUser
@@ -40,8 +42,16 @@ final class IMessage {
     /// Conversation du message notifié : par l'identifiant de fil de la notification, sinon
     /// par le texte, parmi les messages reçus ces 5 dernières minutes. `nil` si rien ne
     /// correspond sûrement (on ne répond jamais à une conversation devinée).
-    nonisolated static func findChat(thread: String?, text: String?) -> Chat? {
-        pick(recentIncoming(), thread: thread, text: text)
+    nonisolated static func findChat(thread: String?, text: String?, at date: Date = Date()) -> Chat? {
+        pick(recentIncoming(at: date), thread: thread, text: text)
+    }
+
+    /// Conversation d'un message que macOS n'a montré que résumé : le dernier reçu dans la minute,
+    /// si Contacts confirme que son expéditeur porte bien ce nom.
+    static func findSummarizedChat(sender: String?, at date: Date = Date()) -> Chat? {
+        guard let sender = sender.map(WhatsApp.clean), !sender.isEmpty else { return nil }
+        let recent = recentIncoming(at: date, within: 60).filter { !$0.isReaction }
+        return recent.first { chat in chat.sender.map { ContactPhotos.names(for: $0).contains(sender) } ?? false }
     }
 
     /// Choisit la conversation parmi les messages reçus récents (du plus récent au plus ancien).
@@ -54,18 +64,46 @@ final class IMessage {
         guard let text = text.map(WhatsApp.clean), !text.isEmpty else { return nil }
         let normalized = normalize(text)
         if let chat = candidates.first(where: { $0.text.map(normalize) == normalized }) { return chat }
+        // Réaction : la notification est traduite, la base non ; le message cité les relie.
+        if let quote = quoted(normalized),
+            let chat = candidates.first(where: {
+                $0.isReaction && $0.text.map(normalize).flatMap(quoted).map { sameQuote($0, quote) } == true
+            })
+        {
+            return chat
+        }
         // Notification tronquée (« … ») : le début du message suffit s'il est assez long.
         let start = normalized.hasSuffix("…") ? String(normalized.dropLast()) : normalized
         guard start.count >= 12 else { return nil }
         return candidates.first(where: { $0.text.map(normalize)?.hasPrefix(start) == true })
     }
 
+    /// Dernier texte entre guillemets (« … » ou “…”).
+    nonisolated static func quoted(_ text: String) -> String? {
+        guard let open = text.lastIndex(where: { "«“".contains($0) }),
+            let close = text.lastIndex(where: { "»”".contains($0) }), open < close
+        else { return nil }
+        let quote = text[text.index(after: open)..<close].trimmingCharacters(in: .whitespacesAndNewlines)
+        return quote.isEmpty ? nil : quote
+    }
+
+    /// Même citation, l'une des deux pouvant être coupée (« … »).
+    private nonisolated static func sameQuote(_ a: String, _ b: String) -> Bool {
+        if a == b { return true }
+        func matches(_ cut: String, _ full: String) -> Bool {
+            guard cut.hasSuffix("…") else { return false }
+            let start = cut.dropLast().trimmingCharacters(in: .whitespaces)
+            return start.count >= 12 && full.hasPrefix(start)
+        }
+        return matches(a, b) || matches(b, a)
+    }
+
     private nonisolated static func normalize(_ text: String) -> String {
         WhatsApp.clean(text).replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\u{00A0}", with: " ")
     }
 
-    /// Messages reçus ces 5 dernières minutes, du plus récent au plus ancien.
-    private nonisolated static func recentIncoming() -> [Chat] {
+    /// Messages reçus récemment, du plus récent au plus ancien.
+    private nonisolated static func recentIncoming(at date: Date, within seconds: TimeInterval = 300) -> [Chat] {
         var db: OpaquePointer?
         guard sqlite3_open_v2(chatDatabaseURL.path, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX, nil) == SQLITE_OK
         else {
@@ -74,20 +112,21 @@ final class IMessage {
         }
         defer { sqlite3_close(db) }
         let sql = """
-            SELECT c.guid, c.chat_identifier, c.display_name, c.style, h.id, m.text
+            SELECT c.guid, c.chat_identifier, c.display_name, c.style, h.id, m.text, m.associated_message_type
             FROM message m
             JOIN chat_message_join j ON j.message_id = m.ROWID
             JOIN chat c ON c.ROWID = j.chat_id
             LEFT JOIN handle h ON h.ROWID = m.handle_id
-            WHERE m.is_from_me = 0 AND m.date > ?
+            WHERE m.is_from_me = 0 AND m.date BETWEEN ? AND ?
             ORDER BY m.date DESC LIMIT 30
             """
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else { return [] }
         defer { sqlite3_finalize(statement) }
         // Dates de Messages : nanosecondes depuis 2001.
-        let since = (Date().timeIntervalSinceReferenceDate - 300) * 1_000_000_000
-        sqlite3_bind_int64(statement, 1, Int64(since))
+        let now = date.timeIntervalSinceReferenceDate
+        sqlite3_bind_int64(statement, 1, Int64((now - seconds) * 1_000_000_000))
+        sqlite3_bind_int64(statement, 2, Int64((now + 60) * 1_000_000_000))
 
         func string(_ column: Int32) -> String? {
             guard let text = sqlite3_column_text(statement, column) else { return nil }
@@ -103,7 +142,8 @@ final class IMessage {
                     guid: guid, identifier: identifier, name: string(2),
                     // 43 : groupe, 45 : conversation à deux.
                     isGroup: sqlite3_column_int(statement, 3) == 43 || guid.contains(";+;"),
-                    sender: string(4), text: string(5)
+                    sender: string(4), text: string(5),
+                    isReaction: (2000..<4000).contains(sqlite3_column_int(statement, 6))
                 ))
         }
         return chats
@@ -127,25 +167,38 @@ final class IMessage {
         var contact: String? { isGroup ? nil : chat?.sender ?? chat?.identifier }
     }
 
-    /// Lit la requête d'une notification de Messages (dictionnaire `req` de la base).
-    nonisolated static func message(from request: [String: Any], chat: Chat?) -> Message? {
-        func text(_ key: String) -> String? {
-            (request[key] as? String).map(WhatsApp.clean).flatMap { $0.isEmpty ? nil : $0 }
-        }
-        let titl = text("titl")
-        let subt = text("subt")
-        let body = text("body")
+    /// Compose le message à partir de sa notification. Dans un groupe, macOS donne l'expéditeur
+    /// en titre et « À Famille » (ou « À vous et Léa Martin ») en sous-titre.
+    nonisolated static func message(title: String?, subtitle: String?, body: String?, chat: Chat?) -> Message? {
+        func text(_ value: String?) -> String? { value.map(WhatsApp.clean).flatMap { $0.isEmpty ? nil : $0 } }
+        let (titl, subt, body) = (text(title), text(subtitle), text(body))
         guard let chat, chat.isGroup else {
             guard let title = titl ?? body else { return nil }
-            return Message(title: title, body: titl == nil ? nil : body, bannerTitle: titl, sender: titl, chat: chat)
+            var shown = titl == nil ? nil : body
+            // Réaction : « Léa Martin a adoré « … » » sous le titre « Léa Martin » répète son nom.
+            if let titl, let text = body, text.hasPrefix(titl + " ") {
+                let rest = text.dropFirst(titl.count + 1)
+                shown = rest.prefix(1).uppercased() + rest.dropFirst()
+            }
+            return Message(title: title, body: shown, bannerTitle: titl, sender: titl, chat: chat)
         }
         // Groupe : son nom en titre, « Léa : message » en texte.
-        let group = chat.name ?? subt ?? titl ?? "Groupe"
-        let sender = [titl, subt].compactMap { $0 }.first { $0 != group }
+        let group = chat.name ?? subt.map(groupTitle)
+        let sender = titl == chat.name ? nil : titl
         var shown = body
-        if let sender, let text = body, !text.hasPrefix(sender) { shown = "\(sender) : \(text)" }
-        if body == nil { shown = sender }
-        return Message(title: group, body: shown, bannerTitle: titl, sender: sender, chat: chat)
+        if group != nil, let sender {
+            if let text = body { shown = text.hasPrefix(sender) ? text : "\(sender) : \(text)" } else { shown = sender }
+        }
+        return Message(title: group ?? titl ?? "Groupe", body: shown, bannerTitle: titl, sender: sender, chat: chat)
+    }
+
+    /// « À vous et Léa Martin » → « Vous et Léa Martin ».
+    private nonisolated static func groupTitle(_ subtitle: String) -> String {
+        for prefix in ["À ", "A ", "To "] where subtitle.hasPrefix(prefix) {
+            let rest = subtitle.dropFirst(prefix.count)
+            return rest.prefix(1).uppercased() + rest.dropFirst()
+        }
+        return subtitle
     }
 
     // MARK: - Actions

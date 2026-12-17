@@ -22,7 +22,7 @@ final class BannerSuppressor {
     var beforeClosing: (() -> Void)?
     /// Relaie ce qu'affiche une bannière (app, titre, texte ; titre `nil` s'il est illisible)
     /// et dit si elle peut être fermée : `false` tant que son contenu n'est relayé nulle part.
-    var relay: (_ app: String, _ title: String?, _ body: String?) -> Bool = { _, _, _ in false }
+    var relay: (Content) -> Bool = { _ in false }
     /// Faut-il fermer les bannières maintenant ? (relais actif)
     var isEnabled: () -> Bool = { false }
     /// Alertes d'appel affichées (appel de l'iPhone sur le Mac), à chaque passage, même vide :
@@ -116,7 +116,7 @@ final class BannerSuppressor {
         for banner in banners {
             guard let action = closeAction(of: banner) else { continue }
             let content = content(of: banner)
-            guard relay(content.app, content.title, content.body) else { continue }
+            guard relay(content) else { continue }
             AXUIElementPerformAction(banner, action as CFString)
         }
     }
@@ -152,19 +152,35 @@ final class BannerSuppressor {
         let app: String
         let title: String?
         let body: String?
+        /// Sous-titre (« À Famille » pour un groupe de Messages).
+        var subtitle: String?
+        /// Le texte est un résumé d'Apple Intelligence, pas le message.
+        var isSummary = false
     }
 
     /// Préfixe des notifications résumées par Apple Intelligence (« Résumé : Mail »).
     private nonisolated static let summaryPrefixes = ["Résumé", "Summary", "Zusammenfassung", "Resumen", "Riepilogo"]
+
+    /// Retire la description de l'icône de résumé, collée au texte par l'Accessibilité
+    /// (« Résumé De Texte Sur Deux Lignes Colis à récupérer… »). `nil` si elle n'y est pas.
+    nonisolated static func withoutSummaryLabel(_ body: String) -> String? {
+        guard
+            let label = body.range(
+                of: #"^Résumé de texte sur \p{L}+ lignes?\s*"#, options: [.regularExpression, .caseInsensitive])
+        else { return nil }
+        return String(body[label.upperBound...])
+    }
 
     /// Lit une bannière : sa description (« Mail, titre, texte ») et ses textes (`title`, `body`).
     /// Une notification résumée n'a pas toujours de texte `body` : le résumé est alors pris
     /// dans les autres textes, ou à la fin de la description.
     nonisolated static func parse(description: String, texts: [(id: String?, value: String)]) -> Content {
         let parts = description.replacingOccurrences(of: "\u{00A0}", with: " ").components(separatedBy: ", ")
-        var app = parts.first ?? ""
+        var app = WhatsApp.clean(parts.first ?? "")
+        var isSummary = false
         for prefix in summaryPrefixes where app.hasPrefix(prefix) {
             if let colon = app.firstIndex(of: ":") {
+                isSummary = true
                 app = app[app.index(after: colon)...].trimmingCharacters(in: .whitespaces)
             }
         }
@@ -179,7 +195,12 @@ final class BannerSuppressor {
                 body = parts[(index + 1)...].joined(separator: ", ")
             }
         }
-        return Content(app: app, title: title, body: body)
+        if let text = body.flatMap(withoutSummaryLabel) {
+            body = text
+            isSummary = true
+        }
+        return Content(
+            app: app, title: title, body: body, subtitle: texts.first { $0.id == "subtitle" }?.value, isSummary: isSummary)
     }
 
     /// Alerte d'appel : elle porte un bouton Accepter ou Refuser.

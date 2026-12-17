@@ -208,11 +208,12 @@ final class SystemNotificationWatcher {
         if bundleID.caseInsensitiveCompare(WhatsApp.bundleID) == .orderedSame, let whatsApp {
             return makeWhatsAppAlert(WhatsApp.message(from: request), whatsApp: whatsApp)
         }
-        if bundleID.caseInsensitiveCompare(IMessage.bundleID) == .orderedSame, let iMessage {
-            let chat = IMessage.findChat(thread: request["thre"] as? String, text: request["body"] as? String)
-            if let message = IMessage.message(from: request, chat: chat) {
-                return makeIMessageAlert(message, iMessage: iMessage, bannerBody: (request["body"] as? String)?.trimmed)
-            }
+        if bundleID.caseInsensitiveCompare(IMessage.bundleID) == .orderedSame,
+            let alert = iMessageAlert(
+                title: request["titl"] as? String, subtitle: request["subt"] as? String,
+                body: request["body"] as? String, thread: request["thre"] as? String)
+        {
+            return Decoded(alert: alert, bannerBody: alert.aliasBody)
         }
 
         let title = (request["titl"] as? String)?.trimmed
@@ -249,7 +250,10 @@ final class SystemNotificationWatcher {
             body: message.title == nil ? nil : message.body,
             action: phone.flatMap { WhatsApp.chatURL(phone: $0) }.map { .openURL($0) } ?? .openApp(bundleID: WhatsApp.bundleID)
         )
-        if message.isGroup, message.group != nil { alert.aliasTitle = message.sender }
+        if message.isGroup, message.group != nil {
+            alert.aliasTitle = message.sender
+            alert.aliasBody = message.text
+        }
         if let thread = message.chatID ?? message.title { alert.threadKey = "whatsapp:\(thread)" }
         alert.canMuteThread = message.isGroup
         alert.avatar = AlertAvatar(
@@ -269,9 +273,37 @@ final class SystemNotificationWatcher {
         return Decoded(alert: alert, bannerBody: message.text)
     }
 
+    /// Alerte d'un message lu dans sa bannière (WhatsApp ou Messages) ; `nil` pour une autre app.
+    func messageAlert(from content: BannerSuppressor.Content) -> NotchAlert? {
+        guard let title = content.title else { return nil }
+        guard content.app.localizedCaseInsensitiveContains("WhatsApp") else {
+            return iMessageAlert(
+                title: title, subtitle: content.subtitle, body: content.body, isSummary: content.isSummary)
+        }
+        guard let whatsApp else { return nil }
+        let message = WhatsApp.message(
+            title: title, subtitle: content.subtitle, body: content.body, isSummary: content.isSummary)
+        var alert = makeWhatsAppAlert(message, whatsApp: whatsApp)?.alert
+        // La même bannière relue ne compte pas deux fois.
+        alert?.aliasTitle = title
+        alert?.aliasBody = content.body
+        return alert
+    }
+
     /// Message de Messages : le groupe en titre (« Léa : … » en texte), un clic ouvre la
     /// conversation, et un champ y répond sans ouvrir Messages (groupes compris).
-    private func makeIMessageAlert(_ message: IMessage.Message, iMessage: IMessage, bannerBody: String?) -> Decoded {
+    ///
+    /// Sert aux deux chemins : la base des notifications et, le plus souvent, la bannière.
+    func iMessageAlert(
+        title: String?, subtitle: String?, body: String?, thread: String? = nil, isSummary: Bool = false
+    ) -> NotchAlert? {
+        let chat =
+            isSummary
+            ? IMessage.findSummarizedChat(sender: title) : IMessage.findChat(thread: thread, text: body)
+        guard let iMessage,
+            let message = IMessage.message(
+                title: title, subtitle: subtitle, body: isSummary ? chat?.text ?? body : body, chat: chat)
+        else { return nil }
         let url = message.contact.flatMap(IMessage.chatURL(contact:))
         var alert = NotchAlert(
             icon: .app(bundleID: IMessage.bundleID),
@@ -280,7 +312,8 @@ final class SystemNotificationWatcher {
             body: message.body,
             action: url.map { .openURL($0) } ?? .openApp(bundleID: IMessage.bundleID)
         )
-        if let banner = message.bannerTitle, banner != message.title { alert.aliasTitle = banner }
+        alert.aliasTitle = message.bannerTitle
+        alert.aliasBody = body?.trimmed
         if let chat = message.chat {
             alert.threadKey = "imessage:\(chat.guid)"
         } else {
@@ -298,7 +331,7 @@ final class SystemNotificationWatcher {
                 await iMessage?.reply(text, to: chat) == true ? .sent : .failed
             }
         }
-        return Decoded(alert: alert, bannerBody: bannerBody)
+        return alert
     }
 
     private func name(of bundleID: String) -> String {

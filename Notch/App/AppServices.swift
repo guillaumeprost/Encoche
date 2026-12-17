@@ -196,13 +196,24 @@ struct AppServices {
         let alertCenter = alerts
         // Ce que la base n'a pas déjà relayé est lu dans la bannière. Bannière illisible :
         // fermée seulement si la base l'a relayée, pour ne rien perdre.
-        bannerSuppressor.relay = { appName, title, body in
-            guard let title else { return watcher.access == .granted }
+        bannerSuppressor.relay = { content in
+            let (appName, body) = (content.app, content.body)
+            guard let title = content.title else { return watcher.access == .granted }
             // macOS l'affiche malgré la Concentration : elle s'affiche aussi dans l'encoche
             // (pas pendant une visio, où macOS ne la fait pas taire et l'encoche, si).
             if focusMonitor.activeMode != nil, alertCenter.presentSilenced(title: title) { return true }
-            guard !alertCenter.hasRecent(title: title) else { return true }
             let bundleID = AppDirectory.bundleID(forName: appName)
+            // Messages et WhatsApp n'arrivent souvent que par leur bannière. Deux messages de suite
+            // de la même personne sont distincts : le doublon se reconnaît aussi au texte.
+            if bundleID == IMessage.bundleID || bundleID == WhatsApp.bundleID {
+                guard !alertCenter.hasRecent(title: title, body: body) else { return true }
+                if let alert = watcher.messageAlert(from: content) {
+                    // Résumé d'un message que la base des notifications a déjà donné en entier.
+                    if !alertCenter.hasRecent(title: alert.title, body: alert.body) { alertCenter.post(alert) }
+                    return true
+                }
+            }
+            guard !alertCenter.hasRecent(title: title) else { return true }
             if bundleID == CalendarController.calendarBundleID,
                 let invitation = calendarController.invitationAlert(title: title)
             {

@@ -50,6 +50,8 @@ struct NotchAlert: Identifiable {
     /// Autre titre sous lequel la même notification peut arriver (ex. l'expéditeur d'un message
     /// de groupe, affiché sous le nom du groupe) : évite de la relayer deux fois.
     var aliasTitle: String?
+    /// Texte sous lequel elle arrive avec ce titre.
+    var aliasBody: String?
     /// Conversation d'origine (ex. `whatsapp:<identifiant>`) : les messages suivants de la même
     /// conversation s'empilent dans cette notification au lieu de défiler un par un.
     var threadKey: String?
@@ -197,7 +199,8 @@ final class AlertCenter {
     func presentSilenced(title: String, within seconds: TimeInterval = 10) -> Bool {
         guard
             let alert = history.first(where: {
-                silencedIDs.contains($0.id) && $0.title == title && Date().timeIntervalSince($0.date) < seconds
+                silencedIDs.contains($0.id) && ($0.title == title || $0.aliasTitle == title)
+                    && Date().timeIntervalSince($0.date) < seconds
             })
         else { return false }
         silencedIDs.remove(alert.id)
@@ -239,7 +242,8 @@ final class AlertCenter {
     /// Même question, avec le même texte.
     func hasRecent(title: String, body: String?, within seconds: TimeInterval = 10) -> Bool {
         history.contains {
-            (($0.title == title && $0.body == body) || $0.aliasTitle == title) && Date().timeIntervalSince($0.date) < seconds
+            (($0.title == title && $0.body == body) || ($0.aliasTitle == title && $0.aliasBody == body))
+                && Date().timeIntervalSince($0.date) < seconds
         }
     }
 
@@ -394,6 +398,9 @@ enum HistoryStore {
             let stored = try? JSONDecoder().decode([Stored].self, from: data)
         else { return [] }
         return stored.map { item in
+            var item = item
+            // Anciennes notifications de Messages, attribuées à une extension sans icône.
+            if item.appBundleID == "com.apple.messages.AssistantExtension" { item.appBundleID = IMessage.bundleID }
             let icon: NotchAlert.Icon =
                 item.appBundleID.map { .app(bundleID: $0) }
                 ?? .symbol(item.symbol ?? "bell.fill", item.colorName.flatMap { colors[$0] } ?? .gray)

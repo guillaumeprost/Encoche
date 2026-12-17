@@ -59,4 +59,15 @@ struct AlertStackingTests {
         center.muteThread("whatsapp:g", for: -1)
         #expect(!center.isThreadMuted("whatsapp:g"))
     }
+
+    /// Deux messages de suite de la même personne dans un groupe : pas un doublon.
+    @Test @MainActor func aliasDuplicatesAlsoCompareTheText() {
+        let center = AlertCenter(historyURL: nil)
+        var alert = NotchAlert(icon: .symbol("bell", .gray), source: "Messages", title: "Famille", body: "Léa : Un")
+        alert.aliasTitle = "Léa"
+        alert.aliasBody = "Un"
+        center.post(alert)
+        #expect(center.hasRecent(title: "Léa", body: "Un"))
+        #expect(!center.hasRecent(title: "Léa", body: "Deux"))
+    }
 }

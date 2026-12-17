@@ -33,7 +33,7 @@ struct IMessageTests {
 
     @Test func directMessage() throws {
         let message = try #require(
-            IMessage.message(from: ["titl": "Caroline", "body": "On se voit demain ?"], chat: direct))
+            IMessage.message(title: "Caroline", subtitle: nil, body: "On se voit demain ?", chat: direct))
         #expect(message.title == "Caroline")
         #expect(message.body == "On se voit demain ?")
         #expect(message.canReply)
@@ -42,7 +42,7 @@ struct IMessageTests {
 
     @Test func groupMessageShowsTheGroupAndTheSender() throws {
         let message = try #require(
-            IMessage.message(from: ["titl": "Léa", "subt": "Famille", "body": "Je ramène le dessert"], chat: group))
+            IMessage.message(title: "Léa", subtitle: "À Famille", body: "Je ramène le dessert", chat: group))
         #expect(message.title == "Famille")
         #expect(message.body == "Léa : Je ramène le dessert")
         #expect(message.bannerTitle == "Léa")
@@ -51,9 +51,9 @@ struct IMessageTests {
     }
 
     @Test func unknownChatCannotBeAnswered() throws {
-        let message = try #require(IMessage.message(from: ["titl": "Paul", "body": "Salut"], chat: nil))
+        let message = try #require(IMessage.message(title: "Paul", subtitle: nil, body: "Salut", chat: nil))
         #expect(!message.canReply)
-        #expect(IMessage.message(from: [:], chat: nil) == nil)
+        #expect(IMessage.message(title: nil, subtitle: nil, body: nil, chat: nil) == nil)
     }
 
     @Test func sendScriptsEscapeText() {
@@ -66,5 +66,42 @@ struct IMessageTests {
         #expect(IMessage.chatURL(contact: "+33612345678")?.absoluteString == "imessage://+33612345678")
         #expect(IMessage.chatURL(contact: "lea@exemple.fr")?.absoluteString == "imessage://lea@exemple.fr")
         #expect(IMessage.chatURL(contact: "") == nil)
+    }
+
+    @Test func groupWithoutNameUsesItsMembers() throws {
+        var unnamed = group
+        unnamed.name = nil
+        let message = try #require(
+            IMessage.message(title: "Léa", subtitle: "À vous et Paul Durand", body: "Salut", chat: unnamed))
+        #expect(message.title == "Vous et Paul Durand")
+        #expect(message.body == "Léa : Salut")
+        let bare = try #require(IMessage.message(title: "Léa", subtitle: nil, body: "Salut", chat: unnamed))
+        #expect(bare.title == "Léa")
+        #expect(bare.body == "Salut")
+        #expect(bare.sender == "Léa")
+    }
+
+    @Test func reactionsFindTheirChat() throws {
+        var loved = direct
+        loved.text = "Loved “On mange où ce midi, au restaurant …”"
+        loved.isReaction = true
+        var other = group
+        other.text = "Loved “Autre chose”"
+        other.isReaction = true
+        let body = "Léa Martin a adoré « On mange où ce midi, au restaurant japonais ? »."
+        #expect(IMessage.pick([other, loved], thread: nil, text: body) == loved)
+        #expect(IMessage.pick([other], thread: nil, text: body) == nil)
+        // Un message ordinaire qui cite le même texte n'est pas la réaction.
+        loved.isReaction = false
+        #expect(IMessage.pick([loved], thread: nil, text: body) == nil)
+        let message = try #require(IMessage.message(title: "Léa Martin", subtitle: nil, body: body, chat: direct))
+        #expect(message.body == "A adoré « On mange où ce midi, au restaurant japonais ? ».")
+    }
+
+    @Test func bannerKeepsTheSubtitle() {
+        let content = BannerSuppressor.parse(
+            description: "Messages, Léa, À Famille, Salut",
+            texts: [("title", "Léa"), ("subtitle", "À Famille"), ("body", "Salut")])
+        #expect(content == .init(app: "Messages", title: "Léa", body: "Salut", subtitle: "À Famille"))
     }
 }
