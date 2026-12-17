@@ -106,7 +106,7 @@ struct ClickUpTrackingChip: View {
     }
 
     /// « 4:05 », « 1:02:09 ».
-    static func elapsed(since start: Date, now: Date) -> String {
+    nonisolated static func elapsed(since start: Date, now: Date) -> String {
         let seconds = max(Int(now.timeIntervalSince(start)), 0)
         let (hours, minutes, rest) = (seconds / 3600, seconds / 60 % 60, seconds % 60)
         return hours > 0
