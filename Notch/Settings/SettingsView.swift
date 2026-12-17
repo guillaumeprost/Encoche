@@ -38,6 +38,7 @@ struct SettingsView: View {
     @Environment(CalendarController.self) private var calendar
     @Environment(ClaudeCodeMonitor.self) private var claudeCode
     @Environment(ClaudeAsk.self) private var ask
+    @Environment(ClaudeJournal.self) private var journal
 
     var body: some View {
         @Bindable var settings = settings
@@ -112,6 +113,13 @@ struct SettingsView: View {
                     Toggle("Son quand Claude t'attend ou termine en ton absence", isOn: $settings.awaySound)
                     Toggle("Résumé à ton retour", isOn: $settings.awaySummary)
                     Toggle("Prévenir des sessions coupées par la veille", isOn: $settings.sleepWarning)
+                    Toggle("Reprendre après la limite d'utilisation", isOn: $settings.resumeAfterQuota)
+                    Toggle("Alerte si deux sessions modifient le même fichier", isOn: $settings.conflictAlerts)
+                    Toggle("Alerte si Claude ne fait plus rien depuis 10 min", isOn: $settings.silenceAlerts)
+                    Toggle("Journal en fin de journée", isOn: $settings.claudeJournal)
+                    Stepper("À partir de \(settings.claudeJournalHour) h", value: $settings.claudeJournalHour, in: 12...23)
+                        .disabled(!settings.claudeJournal)
+                    Button("Voir le journal du jour") { journal.show() }
                 } header: {
                     Text("Pendant que Claude travaille")
                 } footer: {
@@ -122,29 +130,7 @@ struct SettingsView: View {
                     )
                 }
 
-                Section {
-                    Toggle("Prévenir mon téléphone pendant mon absence", isOn: $settings.phoneNotifications)
-                    TextField("Serveur", text: $settings.phoneServer)
-                        .disabled(!settings.phoneNotifications)
-                    HStack {
-                        TextField("Sujet", text: $settings.phoneTopic)
-                        Button("Générer") { settings.phoneTopic = ClaudePhonePush.randomTopic() }
-                        Button("Tester") {
-                            ClaudePhonePush.send(
-                                title: "Encoche", body: "Les notifications de Claude arriveront ici.", settings: settings)
-                        }
-                        .disabled(ClaudePhonePush.url(server: settings.phoneServer, topic: settings.phoneTopic) == nil)
-                    }
-                    .disabled(!settings.phoneNotifications)
-                } header: {
-                    Text("Téléphone")
-                } footer: {
-                    Text(
-                        "Installe l'app ntfy sur ton téléphone et abonne-toi au même sujet. Quand l'économiseur tourne "
-                            + "ou que le Mac est verrouillé, tu reçois le nom du projet et ce que Claude demande. "
-                            + "Sur ntfy.sh, quiconque connaît le sujet peut lire les messages : garde un sujet généré."
-                    )
-                }
+                PhoneSettingsSection()
 
                 Section {
                     Toggle("Claude Code au travail", isOn: $settings.showClaudeActivity)
@@ -460,5 +446,70 @@ private struct StatusLabel: View {
     var body: some View {
         Label(text, systemImage: granted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
             .foregroundStyle(granted ? .green : .orange)
+    }
+}
+
+/// Notifications sur le téléphone (ntfy), et réponses à distance sur un sujet protégé.
+private struct PhoneSettingsSection: View {
+    @Environment(AppSettings.self) private var settings
+    @Environment(ClaudePhone.self) private var phone
+    @State private var token = ""
+    @State private var checking = false
+
+    var body: some View {
+        @Bindable var settings = settings
+        Section {
+            Toggle("Prévenir mon téléphone pendant mon absence", isOn: $settings.phoneNotifications)
+            Group {
+                TextField("Serveur", text: $settings.phoneServer)
+                HStack {
+                    TextField("Sujet", text: $settings.phoneTopic)
+                    Button("Générer") { settings.phoneTopic = ClaudePhonePush.randomTopic() }
+                    Button("Tester") { phone.push(title: "Encoche", body: "Les notifications de Claude arriveront ici.") }
+                        .disabled(ClaudePhonePush.url(server: settings.phoneServer, topic: settings.phoneTopic) == nil)
+                }
+                Toggle("Répondre aux autorisations depuis le téléphone", isOn: $settings.phoneApprovals)
+                if settings.phoneApprovals {
+                    HStack {
+                        SecureField(phone.hasToken ? "Jeton enregistré" : "Jeton d'accès ntfy", text: $token)
+                        Button("Enregistrer") {
+                            run {
+                                await phone.setToken(token)
+                                token = ""
+                                await phone.verify()
+                            }
+                        }
+                        .disabled(token.isEmpty)
+                        if phone.hasToken { Button("Effacer") { run { await phone.setToken("") } } }
+                    }
+                    HStack {
+                        Label(phone.protection.label, systemImage: phone.protection == .protected ? "lock.fill" : "lock.open")
+                            .foregroundStyle(phone.protection == .protected ? .green : .secondary)
+                        Spacer()
+                        Button("Vérifier") { run { await phone.verify() } }
+                    }
+                }
+            }
+            .disabled(!settings.phoneNotifications || checking)
+        } header: {
+            Text("Téléphone")
+        } footer: {
+            Text(
+                "Installe l'app ntfy sur ton téléphone et abonne-toi au même sujet. Quand l'économiseur tourne "
+                    + "ou que le Mac est verrouillé, tu reçois le nom du projet et ce que Claude demande. "
+                    + "Sur ntfy.sh, quiconque connaît le sujet peut lire les messages : garde un sujet généré. "
+                    + "Répondre à distance exige un sujet protégé par un jeton (ton propre serveur, ou un sujet réservé), "
+                    + "ainsi que le sujet de même nom suivi de « -reponse ». Seuls les lectures et modifications dans le projet, "
+                    + "les tests et la compilation peuvent être autorisés ; le reste peut seulement être refusé."
+            )
+        }
+    }
+
+    private func run(_ action: @escaping () async -> Void) {
+        checking = true
+        Task {
+            await action()
+            checking = false
+        }
     }
 }

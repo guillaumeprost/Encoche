@@ -24,6 +24,7 @@ final class ClaudeAway {
     @ObservationIgnored private let claudeCode: ClaudeCodeMonitor
     @ObservationIgnored private let settings: AppSettings
     @ObservationIgnored private let alerts: AlertCenter
+    @ObservationIgnored private let phone: ClaudePhone
     @ObservationIgnored private var screenSaverRunning = false
     @ObservationIgnored private var screenLocked = false
     /// État de chaque session à la dernière observation, pour repérer les changements.
@@ -32,16 +33,41 @@ final class ClaudeAway {
     @ObservationIgnored private var sleptAt: Date?
     @ObservationIgnored private var interrupted: [String] = []
 
-    init(claudeCode: ClaudeCodeMonitor, settings: AppSettings, alerts: AlertCenter) {
+    init(claudeCode: ClaudeCodeMonitor, settings: AppSettings, alerts: AlertCenter, phone: ClaudePhone) {
+        self.phone = phone
         self.claudeCode = claudeCode
         self.settings = settings
         self.alerts = alerts
         let distributed = DistributedNotificationCenter.default()
         let pairs: [(String, @MainActor (ClaudeAway) -> Void)] = [
-            ("com.apple.screensaver.didstart", { $0.screenSaverRunning = true; $0.presenceChanged() }),
-            ("com.apple.screensaver.didstop", { $0.screenSaverRunning = false; $0.presenceChanged() }),
-            ("com.apple.screenIsLocked", { $0.screenLocked = true; $0.presenceChanged() }),
-            ("com.apple.screenIsUnlocked", { $0.screenLocked = false; $0.presenceChanged() }),
+            (
+                "com.apple.screensaver.didstart",
+                {
+                    $0.screenSaverRunning = true
+                    $0.presenceChanged()
+                }
+            ),
+            (
+                "com.apple.screensaver.didstop",
+                {
+                    $0.screenSaverRunning = false
+                    $0.presenceChanged()
+                }
+            ),
+            (
+                "com.apple.screenIsLocked",
+                {
+                    $0.screenLocked = true
+                    $0.presenceChanged()
+                }
+            ),
+            (
+                "com.apple.screenIsUnlocked",
+                {
+                    $0.screenLocked = false
+                    $0.presenceChanged()
+                }
+            ),
         ]
         for (name, action) in pairs {
             distributed.addObserver(forName: .init(name), object: nil, queue: .main) { [weak self] _ in
@@ -65,6 +91,9 @@ final class ClaudeAway {
         let away = screenSaverRunning || screenLocked
         guard away != isAway else { return }
         isAway = away
+        phone.isAway = away
+        // Une demande attendait déjà quand tu es parti.
+        if away { phone.permissionsChanged() }
         if away {
             awaySince = Date()
             events = []
@@ -80,6 +109,7 @@ final class ClaudeAway {
     private func observe() {
         withObservationTracking {
             sessionsChanged(claudeCode.sessions)
+            phone.permissionsChanged()
         } onChange: { [weak self] in
             Task { @MainActor in self?.observe() }
         }
@@ -104,10 +134,14 @@ final class ClaudeAway {
         if settings.awaySound {
             NSSound(named: event.kind == .waiting ? "Glass" : "Hero")?.play()
         }
-        if settings.phoneNotifications {
-            let message = Self.phoneMessage(event.kind, session)
-            ClaudePhonePush.send(title: message.title, body: message.body, settings: settings, urgent: event.kind == .waiting)
-        }
+        // Une demande d'autorisation est envoyée à part, avec ses boutons.
+        guard event.kind == .done || claudeCode.permission(for: session.id) == nil else { return }
+        let message = Self.phoneMessage(event.kind, session)
+        phone.notifyIfAway(title: message.title, body: message.body, urgent: event.kind == .waiting || session.failure != nil)
+    }
+
+    private static func failureMessage(_ session: ClaudeCodeSession) -> String {
+        session.projectName + (session.failure?.kind == .limit ? " a atteint la limite" : " s'est arrêté sur une erreur")
     }
 
     /// Texte envoyé au téléphone : « Notch t'attend » et ce qu'il demande.
@@ -116,6 +150,8 @@ final class ClaudeAway {
         switch kind {
         case .waiting:
             return ("\(name) t'attend", session.detail ?? session.title ?? "Claude a besoin de toi")
+        case .done where session.failure != nil:
+            return (failureMessage(session), session.title ?? "Claude n'a pas fini")
         case .done:
             let summary = session.changeSummary.map { " · \($0)" } ?? ""
             return ("\(name) a terminé\(summary)", session.title ?? session.prompt.map { String($0.prefix(120)) } ?? "Tâche terminée")
@@ -137,6 +173,7 @@ final class ClaudeAway {
         var lines: [String] = []
         var waiting = 0
         var done = 0
+        var stopped = 0
         for event in ordered {
             guard let session = byID[event.sessionID] else { continue }
             // La session a repris depuis : son état actuel compte.
@@ -144,6 +181,9 @@ final class ClaudeAway {
                 waiting += 1
                 let since = ClaudeCodeSession.elapsed(since: event.date, now: now)
                 lines.append("\(session.projectName) t'attend depuis \(since)")
+            } else if session.state == .done, session.failure != nil {
+                stopped += 1
+                lines.append(failureMessage(session))
             } else if event.kind == .done || session.state == .done {
                 done += 1
                 lines.append("\(session.projectName) a terminé" + (session.changeSummary.map { " · \($0)" } ?? ""))
@@ -152,6 +192,7 @@ final class ClaudeAway {
         guard !lines.isEmpty else { return nil }
         var parts: [String] = []
         if done > 0 { parts.append(done == 1 ? "1 terminée" : "\(done) terminées") }
+        if stopped > 0 { parts.append(stopped == 1 ? "1 arrêtée" : "\(stopped) arrêtées") }
         if waiting > 0 { parts.append(waiting == 1 ? "1 t'attend" : "\(waiting) t'attendent") }
         return ("Pendant ton absence : " + parts.joined(separator: ", "), lines)
     }
@@ -230,18 +271,5 @@ enum ClaudePhonePush {
             trimmedTopic.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" })
         else { return nil }
         return URL(string: "\(base)/\(trimmedTopic)")
-    }
-
-    @MainActor
-    static func send(title: String, body: String, settings: AppSettings, urgent: Bool = false) {
-        guard let url = url(server: settings.phoneServer, topic: settings.phoneTopic) else { return }
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.httpBody = Data(body.utf8)
-        // Les en-têtes HTTP n'acceptent que l'ASCII : ntfy décode le titre encodé en RFC 2047.
-        request.setValue("=?UTF-8?B?\(Data(title.utf8).base64EncodedString())?=", forHTTPHeaderField: "Title")
-        request.setValue(urgent ? "high" : "default", forHTTPHeaderField: "Priority")
-        request.setValue(urgent ? "raised_hand" : "white_check_mark", forHTTPHeaderField: "Tags")
-        URLSession.shared.dataTask(with: request).resume()
     }
 }

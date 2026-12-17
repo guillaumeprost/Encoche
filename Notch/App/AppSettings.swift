@@ -207,6 +207,36 @@ final class AppSettings {
         didSet { UserDefaults.standard.set(phoneNotifications, forKey: "phoneNotifications") }
     }
 
+    /// Une session arrêtée par la limite d'utilisation reprend quand elle est levée.
+    var resumeAfterQuota: Bool = UserDefaults.standard.object(forKey: "resumeAfterQuota") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(resumeAfterQuota, forKey: "resumeAfterQuota") }
+    }
+
+    /// Alerte quand deux sessions Claude modifient le même fichier.
+    var conflictAlerts: Bool = UserDefaults.standard.object(forKey: "conflictAlerts") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(conflictAlerts, forKey: "conflictAlerts") }
+    }
+
+    /// Alerte quand une session Claude au travail ne fait plus rien depuis 10 minutes.
+    var silenceAlerts: Bool = UserDefaults.standard.object(forKey: "silenceAlerts") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(silenceAlerts, forKey: "silenceAlerts") }
+    }
+
+    /// Journal de Claude dans l'encoche en fin de journée.
+    var claudeJournal: Bool = UserDefaults.standard.object(forKey: "claudeJournal") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(claudeJournal, forKey: "claudeJournal") }
+    }
+
+    /// Heure à partir de laquelle le journal s'affiche.
+    var claudeJournalHour: Int = UserDefaults.standard.object(forKey: "claudeJournalHour") as? Int ?? 18 {
+        didSet { UserDefaults.standard.set(claudeJournalHour, forKey: "claudeJournalHour") }
+    }
+
+    /// Répondre aux demandes d'autorisation depuis le téléphone (sujet ntfy protégé seulement).
+    var phoneApprovals: Bool = UserDefaults.standard.object(forKey: "phoneApprovals") as? Bool ?? false {
+        didSet { UserDefaults.standard.set(phoneApprovals, forKey: "phoneApprovals") }
+    }
+
     /// Serveur ntfy.
     var phoneServer: String = UserDefaults.standard.string(forKey: "phoneServer") ?? "https://ntfy.sh" {
         didSet { UserDefaults.standard.set(phoneServer, forKey: "phoneServer") }

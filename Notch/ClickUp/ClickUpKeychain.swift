@@ -44,7 +44,7 @@ enum ClickUpKeychain {
 
     /// Commande `security -i` qui enregistre le jeton, `nil` pour un jeton vide ou sur
     /// plusieurs lignes.
-    nonisolated static func addCommand(_ token: String) -> String? {
+    nonisolated static func addCommand(_ token: String, service: String = service) -> String? {
         guard !token.isEmpty, !token.contains(where: \.isNewline) else { return nil }
         func quoted(_ text: String) -> String {
             "\"" + text.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""

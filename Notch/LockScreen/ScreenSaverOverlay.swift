@@ -39,6 +39,7 @@ final class ScreenSaverOverlay {
                 rootView: ClaudeScreenSaverScene(compact: index > 0)
                     .environment(services.claudeCode)
                     .environment(services.claudeQuota)
+                    .environment(services.claudeNight)
                     .environment(services.settings)
                     .environment(\.colorScheme, .dark))
             window.setFrame(screen.frame, display: true)
@@ -82,6 +83,8 @@ enum ClaudeScreenSaverContent {
         if waiting == 1 { return "Claude t'attend" }
         if working > 1 { return "Claude travaille sur \(working) sessions" }
         if working == 1 { return "Claude travaille" }
+        if sessions.contains(where: { $0.failure?.kind == .limit }) { return "Claude attend la fin de la limite" }
+        if sessions.contains(where: { $0.failure != nil }) { return "Claude s'est arrêté" }
         return "Claude a terminé"
     }
 
@@ -218,6 +221,7 @@ struct ClaudeScreenSaverScene: View {
 }
 
 private struct ScreenSaverSessionCard: View {
+    @Environment(ClaudeNight.self) private var night
     let session: ClaudeCodeSession
     let mood: ClaudeMascot.Mood
     let now: Date
@@ -282,6 +286,7 @@ private struct ScreenSaverSessionCard: View {
         let (label, color): (String, Color) =
             switch session.state {
             case .waiting: ("En attente", .claude)
+            case .done where session.failure != nil: (session.failure?.kind == .limit ? "Limite atteinte" : "Erreur", .orange)
             case .done: ("Terminé ✓", .green)
             default: (session.workStartedAt.map { ClaudeCodeSession.elapsed(since: $0, now: now) } ?? "En cours", .white.opacity(0.7))
             }
@@ -352,9 +357,12 @@ private struct ScreenSaverSessionCard: View {
     @ViewBuilder
     private var footer: some View {
         let agents = session.agents.filter(\.isRunning).count
+        let queued = night.prompts(for: session.id).count
         let parts = [
             agents > 0 ? (agents == 1 ? "1 agent" : "\(agents) agents") : nil,
             session.changeSummary,
+            night.resumes[session.id].map { "reprise \(ClaudeQuota.describe($0.date))" },
+            queued > 0 ? "\(queued) en attente" : nil,
         ].compactMap { $0 }
         if !parts.isEmpty {
             Text(parts.joined(separator: " · "))

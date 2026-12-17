@@ -23,7 +23,11 @@ enum ClaudeReply {
     /// `sessionTitle` (titre de la session dans l'app Claude) permet d'y viser la bonne conversation.
     /// `asChoice` : la réponse est un choix proposé (question, réponses) : dans l'app Claude, on
     /// clique sur le bouton de ce libellé. Jamais pour un texte libre.
-    static func send(_ text: String, toProcess pid: pid_t, sessionTitle: String? = nil, asChoice: Bool = false) async -> Outcome {
+    /// `onlyIfCertain` (envoi automatique) : échoue au lieu de coller un texte que personne ne validera.
+    static func send(
+        _ text: String, toProcess pid: pid_t, sessionTitle: String? = nil, asChoice: Bool = false,
+        onlyIfCertain: Bool = false
+    ) async -> Outcome {
         let message = sanitized(text)
         guard !message.isEmpty else { return .failed("Message vide") }
         guard let app = ProcessOwner.app(of: pid) else { return .failed("Session introuvable") }
@@ -66,8 +70,11 @@ enum ClaudeReply {
             guard app.activate() else { return .failed("Impossible d'ouvrir \(appName)") }
             try? await Task.sleep(for: .milliseconds(500))
             await Task.detached { raiseMainWindow(ofAppWith: appPID) }.value
-            let typed = await Task.detached { typeInComposer(message, inAppWith: appPID, conversation: sessionTitle) }.value
+            let typed = await Task.detached {
+                typeInComposer(message, inAppWith: appPID, conversation: sessionTitle, keepingDraft: !onlyIfCertain)
+            }.value
             guard typed else {
+                if onlyIfCertain { return .failed("Conversation introuvable dans \(appName)") }
                 await paste(message, thenReturn: false, to: appPID)
                 return .pasted(app: appName)
             }
@@ -76,6 +83,7 @@ enum ClaudeReply {
             return .sent(app: appName)
 
         default:
+            if onlyIfCertain { return .failed("Encoche ne peut pas envoyer seul dans \(appName)") }
             guard app.activate() else { return .failed("Impossible d'ouvrir \(appName)") }
             try? await Task.sleep(for: .milliseconds(350))
             await paste(message, thenReturn: false, to: pid_t(app.processIdentifier))
@@ -452,12 +460,16 @@ enum ClaudeReply {
     }
 
     /// Écrit le texte dans le champ de saisie de la conversation de la session (app Claude).
-    nonisolated static func typeInComposer(_ text: String, inAppWith appPID: pid_t, conversation title: String?) -> Bool {
+    /// `keepingDraft: false` : renonce s'il y a déjà un brouillon, plutôt que de l'envoyer avec le texte.
+    nonisolated static func typeInComposer(
+        _ text: String, inAppWith appPID: pid_t, conversation title: String?, keepingDraft: Bool = true
+    ) -> Bool {
         guard let composer = composer(inAppWith: appPID, conversation: title) else { return false }
         AXUIElementSetAttributeValue(composer, kAXFocusedAttribute as CFString, kCFBooleanTrue)
         // On remplace la valeur du champ (en gardant un éventuel brouillon) : c'est ce que l'app
         // prend en compte, une insertion « comme une saisie » est ignorée.
         let draft = AX.string(composer, kAXValueAttribute)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard draft.isEmpty || keepingDraft else { return false }
         let value = draft.isEmpty ? text : draft + " " + text
         return AXUIElementSetAttributeValue(composer, kAXValueAttribute as CFString, value as CFString) == .success
     }

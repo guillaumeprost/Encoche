@@ -40,6 +40,9 @@ struct AppServices {
     let ask: ClaudeAsk
     let claudeUsage: ClaudeUsage
     let claudeQuota: ClaudeQuota
+    let claudeNight: ClaudeNight
+    let claudePhone: ClaudePhone
+    let claudeJournal: ClaudeJournal
     let claudeBriefing: ClaudeBriefing
     let launchAtLogin: LaunchAtLogin
     let systemNotifications: SystemNotificationWatcher
@@ -144,6 +147,11 @@ struct AppServices {
         claudeQuota.alerts = alerts
         let claudeMonitor = claudeCode
         claudeQuota.watch { claudeMonitor.hasRecentActivity }
+        claudeNight = ClaudeNight(claudeCode: claudeCode, quota: claudeQuota, settings: settings, alerts: alerts)
+        claudePhone = ClaudePhone(claudeCode: claudeCode, settings: settings)
+        let phone = claudePhone
+        Task { await phone.loadToken() }
+        claudeJournal = ClaudeJournal(claudeCode: claudeCode, settings: settings, alerts: alerts)
         let claudeAsk = ask
         calendar.onPrepare = { claudeAsk.ask(ClaudePrompts.meeting($0)) }
         let calendarController = calendar
@@ -252,6 +260,9 @@ extension View {
             .environment(services.ask)
             .environment(services.claudeUsage)
             .environment(services.claudeQuota)
+            .environment(services.claudeNight)
+            .environment(services.claudePhone)
+            .environment(services.claudeJournal)
             .environment(services.launchAtLogin)
             .environment(services.systemNotifications)
             .environment(services.focusGuard)

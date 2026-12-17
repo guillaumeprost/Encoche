@@ -227,6 +227,33 @@ final class ClaudeCodeMonitor {
         return await ClaudeReply.send(text, toProcess: pid, sessionTitle: session.title, asChoice: asChoice)
     }
 
+    /// Envoie un message sans que tu sois là : seulement s'il part à coup sûr dans la bonne conversation.
+    /// `afterLimit` : Claude Code peut afficher son menu de limite atteinte, refermé d'abord (Échap)
+    /// pour ne rien y choisir.
+    func sendUnattended(_ text: String, to sessionID: String, afterLimit: Bool = false) async -> ClaudeReply.Outcome {
+        guard let session = sessions.first(where: { $0.id == sessionID }) else { return .failed("Session introuvable") }
+        guard session.state != .inactive, let pid = session.pid else { return .failed("Session fermée") }
+        if afterLimit, !ClaudeReply.isInClaudeApp(pid) {
+            guard case .sent = await ClaudeReply.interrupt(process: pid) else { return .failed("Session inaccessible") }
+            try? await Task.sleep(for: .milliseconds(600))
+        }
+        return await ClaudeReply.send(text, toProcess: pid, sessionTitle: session.title, onlyIfCertain: true)
+    }
+
+    /// L'erreur sur laquelle s'est arrêtée la session, relue dans sa conversation.
+    func refreshFailure(of sessionID: String) async -> ClaudeCodeSession.Failure? {
+        guard let path = sessions.first(where: { $0.id == sessionID })?.transcriptPath else { return nil }
+        let failure = await Task.detached(priority: .utility) {
+            Self.transcriptTail(at: path).flatMap { Self.apiFailure(in: $0) }
+        }.value
+        if let index = sessions.firstIndex(where: { $0.id == sessionID }), sessions[index].state == .done,
+            sessions[index].failure != failure
+        {
+            sessions[index].failure = failure
+        }
+        return failure
+    }
+
     /// Interrompt ce que fait la session (comme Échap dans Claude Code).
     func interrupt(_ sessionID: String) async -> ClaudeReply.Outcome {
         guard let session = sessions.first(where: { $0.id == sessionID }), let pid = session.pid else {
@@ -554,6 +581,7 @@ final class ClaudeCodeMonitor {
                 session.activity = []
                 session.lastMessage = nil
                 session.choices = nil
+                session.failure = nil
                 session.resetChanges()
                 // Plan terminé : il appartenait à la demande précédente.
                 if session.plan.allSatisfy({ $0.status == .completed }) { session.plan = [] }
@@ -572,6 +600,7 @@ final class ClaudeCodeMonitor {
             let isWaiting = permission(for: id) != nil
             upsert(id, cwd: cwd) { session in
                 session.state = isWaiting ? .waiting : .working
+                session.failure = nil
                 if session.workStartedAt == nil { session.workStartedAt = Date() }
                 let description = ClaudeActivity.describe(tool: tool, input: input)
                 if !isWaiting { session.detail = description }
@@ -653,6 +682,7 @@ final class ClaudeCodeMonitor {
                 session.state = .done
                 session.detail = nil
                 session.workStartedAt = nil
+                if let reply = event["last_assistant_message"] as? String, !reply.isEmpty { session.lastMessage = reply }
                 for index in session.agents.indices { session.agents[index].isRunning = false }
             }
             setMood(celebrating: id)
@@ -850,9 +880,12 @@ final class ClaudeCodeMonitor {
         if !quiet.isEmpty {
             let checks = quiet.map { ($0.id, $0.transcriptPath ?? "") }
             let endings = await Task.detached(priority: .utility) {
-                checks.map { id, path in (id, Self.transcriptTail(at: path).map(Self.ending) ?? .other) }
+                checks.map { id, path in
+                    let tail = Self.transcriptTail(at: path)
+                    return (id, tail.map(Self.ending) ?? .other, tail.flatMap { Self.apiFailure(in: $0) })
+                }
             }.value
-            for (id, ending) in endings where ending != .other {
+            for (id, ending, failure) in endings where ending != .other {
                 // Un événement est arrivé pendant la lecture : la session a repris.
                 guard let session = sessions.first(where: { $0.id == id }), session.state == .working else { continue }
                 let silence = now.timeIntervalSince(session.updatedAt)
@@ -864,10 +897,12 @@ final class ClaudeCodeMonitor {
                         session.workStartedAt = nil
                         for index in session.agents.indices { session.agents[index].isRunning = false }
                     }
-                case .answered where silence > Self.answeredAfter:
+                // Une erreur de l'API met fin à la réponse : pas besoin d'attendre un « Stop ».
+                case .answered where silence > Self.answeredAfter || failure != nil:
                     // Réponse écrite mais « Stop » perdu (erreur de l'API, Encoche occupé…).
                     update(id) { session in
                         session.state = .done
+                        session.failure = failure
                         session.detail = nil
                         session.workStartedAt = nil
                         for index in session.agents.indices { session.agents[index].isRunning = false }

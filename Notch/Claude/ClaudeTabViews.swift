@@ -57,6 +57,7 @@ struct ClaudeTab: View {
             HStack(spacing: 6) {
                 @Bindable var ask = ask
                 ClaudeTabField(target: $ask.target, defaultSession: selectedSession)
+                ClaudeSleepButton()
                 ClaudeLiveButton()
                 // Tokens consommés et quota hebdomadaire : un clic affiche le détail des quotas.
                 Button {
@@ -78,6 +79,81 @@ struct ClaudeTab: View {
         // Choisir une session ou écrire ailleurs ramène la discussion.
         .onChange(of: ask.target) { showsQuota = false }
         .foregroundStyle(.primary)
+    }
+}
+
+/// Endort le Mac une fois que Claude a tout terminé.
+private struct ClaudeSleepButton: View {
+    @Environment(ClaudeNight.self) private var night
+    @Environment(ClaudeCodeMonitor.self) private var monitor
+
+    var body: some View {
+        let on = night.sleepsWhenDone
+        LiveLineToggle(
+            symbol: "moon.zzz",
+            isOn: on,
+            tint: .indigo,
+            isAvailable: monitor.hooksInstalled,
+            help: on ? "Ne plus endormir le Mac" : "Endormir le Mac quand Claude a tout terminé"
+        ) {
+            night.sleepsWhenDone.toggle()
+        }
+    }
+}
+
+/// File d'attente d'une session et reprise prévue après la limite.
+private struct SessionQueue: View {
+    @Environment(ClaudeNight.self) private var night
+    let sessionID: String
+
+    var body: some View {
+        let prompts = night.prompts(for: sessionID)
+        let resume = night.resumes[sessionID]
+        if !prompts.isEmpty || resume != nil {
+            VStack(alignment: .leading, spacing: 5) {
+                if let resume {
+                    row("arrow.clockwise", "Reprise \(ClaudeQuota.describe(resume.date))", help: "Annuler la reprise") {
+                        night.cancelResume(sessionID)
+                    }
+                }
+                ForEach(prompts) { prompt in
+                    row("clock", prompt.text, help: "Retirer de la file") { night.remove(prompt) }
+                }
+                if let hold = night.holds[sessionID], !prompts.isEmpty {
+                    HStack(spacing: 8) {
+                        Text("En pause : \(hold.label)")
+                            .foregroundStyle(.orange)
+                            .lineLimit(1)
+                        Button("Envoyer quand même") { night.sendNow(sessionID) }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(Color.claude)
+                            .fixedSize()
+                    }
+                    .font(.system(size: 11, weight: .medium))
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.primary.opacity(0.07)))
+        }
+    }
+
+    private func row(_ symbol: String, _ text: String, help: String, remove: @escaping () -> Void) -> some View {
+        HStack(spacing: 7) {
+            Image(systemName: symbol)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(Color.claude)
+            Text(text)
+                .font(.system(size: 11.5))
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            Button(action: remove) {
+                Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).opacity(0.5)
+            }
+            .buttonStyle(.plain)
+            .help(help)
+        }
     }
 }
 
@@ -195,6 +271,7 @@ struct ClaudeTabField: View {
     @Environment(ClaudeCodeMonitor.self) private var monitor
     @Environment(ClaudeAsk.self) private var ask
     @Environment(NotchViewModel.self) private var vm
+    @Environment(ClaudeNight.self) private var night
     /// Destinataire choisi dans le menu (propre à chaque champ : accueil, onglet Claude).
     @Binding var target: ClaudeAsk.Target?
     /// Session visée quand rien n'a été choisi ; sans session, une nouvelle conversation.
@@ -268,6 +345,19 @@ struct ClaudeTabField: View {
             } else if sending {
                 ProgressView().controlSize(.small)
             } else if !currentText(resolved).isEmpty {
+                if let session = queueable(resolved) {
+                    Button {
+                        night.enqueue(reply, for: session.id)
+                        reply = ""
+                        focused = false
+                    } label: {
+                        Image(systemName: "clock.badge.checkmark")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(.primary.opacity(0.6))
+                    }
+                    .buttonStyle(.plain)
+                    .help("Envoyer quand Claude aura terminé")
+                }
                 Button(action: send) {
                     Image(systemName: "arrow.up.circle.fill")
                         .font(.system(size: 17))
@@ -294,6 +384,13 @@ struct ClaudeTabField: View {
         panel.message = "Dossier où démarrer la session Claude Code"
         NSApp.activate()
         return panel.runModal() == .OK ? panel.url?.path : nil
+    }
+
+    /// Session occupée : la demande peut attendre qu'elle ait fini.
+    private func queueable(_ resolved: Resolved) -> ClaudeCodeSession? {
+        guard case .session(let session) = resolved else { return nil }
+        let busy = session.state == .working || session.state == .waiting || night.resumes[session.id] != nil
+        return busy || !night.prompts(for: session.id).isEmpty ? session : nil
     }
 
     private func currentText(_ resolved: Resolved) -> String {
@@ -435,6 +532,13 @@ private struct SessionConversation: View {
     let session: ClaudeCodeSession
 
     var body: some View {
+        VStack(spacing: 8) {
+            conversation
+            SessionQueue(sessionID: session.id)
+        }
+    }
+
+    private var conversation: some View {
         ScrollViewReader { proxy in
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 10) {

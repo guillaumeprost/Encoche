@@ -16,13 +16,20 @@ final class ClaudeKeepAwake {
     private let claudeCode: ClaudeCodeMonitor
     private let settings: AppSettings
     private let battery: BatteryMonitor
+    /// Une reprise ou une demande va partir : le Mac reste éveillé, écran éteint possible.
+    private let isExpecting: @MainActor () -> Bool
     private var assertion: IOPMAssertionID = 0
+    private var systemAssertion: IOPMAssertionID = 0
     private var lastActivity: Date?
     private var timer: Timer?
 
     private(set) var isHolding = false
 
-    init(claudeCode: ClaudeCodeMonitor, settings: AppSettings, battery: BatteryMonitor) {
+    init(
+        claudeCode: ClaudeCodeMonitor, settings: AppSettings, battery: BatteryMonitor,
+        isExpecting: @escaping @MainActor () -> Bool = { false }
+    ) {
+        self.isExpecting = isExpecting
         self.claudeCode = claudeCode
         self.settings = settings
         self.battery = battery
@@ -59,7 +66,20 @@ final class ClaudeKeepAwake {
         if active { lastActivity = now }
         let powerAllowed = !battery.hasBattery || battery.isPluggedIn || settings.keepAwakeOnBattery
         let recent = lastActivity.map { now.timeIntervalSince($0) < Self.grace } ?? false
-        setHolding(settings.keepAwakeForClaude && powerAllowed && (active || recent))
+        let allowed = settings.keepAwakeForClaude && powerAllowed
+        setHolding(allowed && (active || recent))
+        setHoldingSystem(isExpecting() && allowed)
+    }
+
+    private func setHoldingSystem(_ hold: Bool) {
+        if hold, systemAssertion == 0 {
+            IOPMAssertionCreateWithName(
+                kIOPMAssertionTypePreventUserIdleSystemSleep as CFString, IOPMAssertionLevel(kIOPMAssertionLevelOn),
+                "Claude Code va reprendre" as CFString, &systemAssertion)
+        } else if !hold, systemAssertion != 0 {
+            IOPMAssertionRelease(systemAssertion)
+            systemAssertion = 0
+        }
     }
 
     private func setHolding(_ hold: Bool) {

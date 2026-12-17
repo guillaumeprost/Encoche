@@ -28,6 +28,19 @@ struct ClaudeCodeSession: Identifiable, Equatable {
     var plan: [PlanItem] = []
     /// Agents lancés pendant la demande en cours.
     var agents: [SubAgent] = []
+    /// Pourquoi la dernière réponse s'est arrêtée avant la fin (`nil` : normalement).
+    var failure: Failure?
+
+    /// Arrêt sur une erreur de l'API, lu dans la conversation.
+    struct Failure: Equatable, Sendable {
+        enum Kind: Equatable, Sendable { case limit, error }
+        /// Identifiant du message d'erreur : une même erreur n'est traitée qu'une fois.
+        let id: String
+        let kind: Kind
+        /// Fin de la limite, quand Claude Code l'indique.
+        var resetsAt: Date?
+    }
+
     /// Dernières actions de la demande en cours (« Lit AppSettings.swift »…), la plus récente en dernier.
     var activity: [String] = []
 
