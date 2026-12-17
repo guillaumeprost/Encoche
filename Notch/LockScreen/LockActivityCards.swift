@@ -50,7 +50,7 @@ struct LockMusicArea: View {
     }
 }
 
-/// Fond commun des cartes : verre sombre arrondi.
+/// Mise en page commune des cartes, sur un flou sombre arrondi.
 private struct LockCard<Content: View>: View {
     @ViewBuilder let content: Content
 
@@ -59,7 +59,39 @@ private struct LockCard<Content: View>: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .glassEffect(.regular.tint(.black.opacity(0.35)), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .background(LockCardBackground(radius: 22))
+    }
+}
+
+/// Flou sombre uni, aux coins arrondis. Le verre de macOS (`glassEffect`) dessine un liseré sombre
+/// sur son contour, bien visible sur un fond d'écran clair.
+struct LockCardBackground: NSViewRepresentable {
+    let radius: CGFloat
+
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = .hudWindow
+        view.blendingMode = .behindWindow
+        // La fenêtre n'est jamais active sur l'écran verrouillé.
+        view.state = .active
+        view.appearance = NSAppearance(named: .darkAqua)
+        view.maskImage = Self.mask(radius: radius)
+        return view
+    }
+
+    func updateNSView(_ view: NSVisualEffectView, context: Context) {}
+
+    /// Rectangle arrondi étirable : seuls les coins gardent leur taille.
+    private static func mask(radius: CGFloat) -> NSImage {
+        let side = radius * 2 + 1
+        let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            return true
+        }
+        image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
+        image.resizingMode = .stretch
+        return image
     }
 }
 
@@ -148,7 +180,7 @@ private struct LockMeetingCard: View {
                             "Dans \(MeetingCountdown.short(until: meeting.start, now: context.date)) · \(meeting.start.formatted(date: .omitted, time: .shortened))"
                         )
                         .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(meeting.color)
+                        .foregroundStyle(.white.opacity(0.75))
                     }
                     Spacer(minLength: 0)
                 }

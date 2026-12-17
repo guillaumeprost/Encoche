@@ -193,6 +193,6 @@ struct LockMusicCard: View {
         ExpandedMusicView()
             .padding(16)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .glassEffect(.regular.tint(.black.opacity(0.35)), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .background(LockCardBackground(radius: 26))
     }
 }
