@@ -250,7 +250,7 @@ final class WhatsApp {
                 AXIsProcessTrusted()
             else { continue }
             guard Self.composerHolds(text, pid: app.processIdentifier) else { continue }
-            AX.press(key: 36, to: app.processIdentifier)  // Entrée
+            AX.press(key: 36, to: app.processIdentifier) // Entrée
             try? await Task.sleep(for: .milliseconds(350))
             if let previous, previous.bundleIdentifier != Self.bundleID,
                 previous.processIdentifier != ProcessInfo.processInfo.processIdentifier

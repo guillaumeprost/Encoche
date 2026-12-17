@@ -192,12 +192,15 @@ private struct VPNChip: View {
                         }
                         .disabled(item.status.isTransitioning)
                     } else if item.appBundleID != nil {
-                        Button { vpn.openApp(of: item) } label: {
+                        Button {
+                            vpn.openApp(of: item)
+                        } label: {
                             Text(item.name)
                             Text(Self.details(item) + " · ouvrir l'app pour le couper")
                         }
                     } else {
-                        Button {} label: {
+                        Button {
+                        } label: {
                             Text(item.name)
                             Text(Self.details(item) + " · géré par son app")
                         }
@@ -215,7 +218,8 @@ private struct VPNChip: View {
         .help(
             active.isEmpty
                 ? "VPN : aucun connecté · cliquer pour en connecter un"
-                : "VPN connecté" + (active.count > 1 ? "s" : "") + " : " + active.map(\.name).joined(separator: ", "))
+                : "VPN connecté" + (active.count > 1 ? "s" : "") + " : " + active.map(\.name).joined(separator: ", ")
+        )
         .transition(.opacity.combined(with: .scale(scale: 0.9)))
     }
 

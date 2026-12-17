@@ -119,7 +119,9 @@ final class AppSettings {
 
     /// Réponses toutes faites (WhatsApp et Messages), envoyées d'un clic sous un message.
     static let defaultQuickReplies = ["👍", "J'arrive", "Je te rappelle", "Merci !"]
-    var whatsAppQuickReplies: [String] = UserDefaults.standard.stringArray(forKey: "whatsAppQuickReplies") ?? AppSettings.defaultQuickReplies {
+    var whatsAppQuickReplies: [String] =
+        UserDefaults.standard.stringArray(forKey: "whatsAppQuickReplies") ?? AppSettings.defaultQuickReplies
+    {
         didSet { UserDefaults.standard.set(whatsAppQuickReplies, forKey: "whatsAppQuickReplies") }
     }
 

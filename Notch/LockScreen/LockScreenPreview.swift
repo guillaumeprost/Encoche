@@ -10,8 +10,10 @@ struct LockScreenPreview: View {
         TimelineView(.everyMinute) { context in
             ZStack(alignment: .top) {
                 LinearGradient(
-                    colors: [Color(red: 0.25, green: 0.10, blue: 0.50), Color(red: 0.36, green: 0.16, blue: 0.75),
-                             Color(red: 0.55, green: 0.35, blue: 0.90)],
+                    colors: [
+                        Color(red: 0.25, green: 0.10, blue: 0.50), Color(red: 0.36, green: 0.16, blue: 0.75),
+                        Color(red: 0.55, green: 0.35, blue: 0.90),
+                    ],
                     startPoint: .topLeading, endPoint: .bottomTrailing)
 
                 VStack(spacing: 0) {

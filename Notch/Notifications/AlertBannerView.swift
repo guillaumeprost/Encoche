@@ -245,7 +245,9 @@ private struct AlertReplyField: View {
                     .foregroundStyle(.orange)
                     .help("Envoi impossible")
             } else if outcome == nil, !text.trimmingCharacters(in: .whitespaces).isEmpty {
-                Button { send(text) } label: {
+                Button {
+                    send(text)
+                } label: {
                     Image(systemName: "arrow.up.circle.fill")
                         .font(.system(size: 16))
                         .foregroundStyle(.green)
@@ -283,7 +285,9 @@ private struct AlertReplyField: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 5) {
                 ForEach(Array(reply.suggestions.enumerated()), id: \.offset) { index, suggestion in
-                    Button { send(suggestion) } label: {
+                    Button {
+                        send(suggestion)
+                    } label: {
                         Text(suggestion)
                             .font(.system(size: 11.5, weight: .medium))
                             .lineLimit(1)
