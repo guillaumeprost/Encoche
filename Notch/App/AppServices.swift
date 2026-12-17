@@ -150,7 +150,7 @@ struct AppServices {
         claudeNight = ClaudeNight(claudeCode: claudeCode, quota: claudeQuota, settings: settings, alerts: alerts)
         claudePhone = ClaudePhone(claudeCode: claudeCode, settings: settings)
         let phone = claudePhone
-        Task { await phone.loadToken() }
+        Task { await phone.loadTokens() }
         claudeJournal = ClaudeJournal(claudeCode: claudeCode, settings: settings, alerts: alerts)
         let claudeAsk = ask
         calendar.onPrepare = { claudeAsk.ask(ClaudePrompts.meeting($0)) }

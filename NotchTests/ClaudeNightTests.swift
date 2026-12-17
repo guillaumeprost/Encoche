@@ -252,7 +252,10 @@ struct ClaudePhoneTests {
         ClaudePhone.canAllow(tool: tool, input: input, cwd: "/Users/moi/Projet")
     }
 
-    @Test(arguments: ["git status", "git diff HEAD", "npm test", "swift test --filter A", "./scripts/test.sh"])
+    @Test(arguments: [
+        "git status", "git diff HEAD", "npm test", "swift test --filter A", "./scripts/test.sh",
+        "make test", "npm test -- panier", "xcodebuild -project Notch.xcodeproj -scheme Notch -quiet test", "git diff ./src/a.swift",
+    ])
     func knownCommandsCanBeAllowed(command: String) {
         #expect(allows("Bash", ["command": command]))
     }
@@ -260,6 +263,8 @@ struct ClaudePhoneTests {
     @Test(arguments: [
         "git push", "npm install x", "npm testx", "npm test && date", "npm test; date", "npm test\ndate", "git status > f",
         "git diff --output=f", "ls $(id)", "ls `id`", "ls ../autre", "ls /etc", "go build -toolexec=x", "swift test --package-path=/tmp/x",
+        "make test deploy", "npm run build -- --publish", "xcodebuild -exportArchive -allowProvisioningUpdates", "xcodebuild archive",
+        "xcodebuild -scheme Notch install", "git diff --no-index README.md a", "git diff README.md .env", "ls src/.secret",
     ])
     func otherCommandsCanOnlyBeRefused(command: String) {
         #expect(!allows("Bash", ["command": command]))
@@ -274,6 +279,68 @@ struct ClaudePhoneTests {
         }
         #expect(!allows("WebFetch", ["url": "https://example.com"]))
         #expect(!allows("mcp__mail__send", [:]))
+    }
+
+    @Test func linksCannotLeadOutOfTheProject() throws {
+        let files = FileManager.default
+        let base = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? files.removeItem(at: base) }
+        let project = base.appendingPathComponent("projet")
+        let outside = base.appendingPathComponent("ailleurs")
+        for folder in [project.appendingPathComponent("src"), outside] {
+            try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        try files.createSymbolicLink(at: project.appendingPathComponent("lien"), withDestinationURL: outside)
+        try files.createSymbolicLink(
+            at: project.appendingPathComponent("casse"), withDestinationURL: outside.appendingPathComponent("absent"))
+        try files.createSymbolicLink(
+            at: project.appendingPathComponent("interne"), withDestinationURL: project.appendingPathComponent("src"))
+
+        func allows(_ path: String) -> Bool {
+            ClaudePhone.canAllow(tool: "Write", input: ["file_path": project.path + "/" + path], cwd: project.path)
+        }
+        #expect(allows("src/nouveau.swift"))
+        #expect(allows("nouveau/dossier/a.swift"))
+        #expect(allows("interne/nouveau.swift"))
+        #expect(!allows("lien/nouveau.plist"))
+        #expect(!allows("lien/nouveau/dossier.plist"))
+        #expect(!allows("casse"))
+        #expect(!allows("src/../../a"))
+    }
+
+    @Test(arguments: ["/Users/moi", "/Users", "/", ""])
+    func theHomeFolderIsNotAProject(cwd: String) {
+        #expect(
+            !ClaudePhone.canAllow(
+                tool: "Write", input: ["file_path": "/Users/moi/Library/LaunchAgents/x.plist"], cwd: cwd, home: "/Users/moi"))
+    }
+
+    private func preview(_ tool: String, _ input: [String: Any]) -> (text: String, isComplete: Bool) {
+        ClaudePhone.preview(
+            PendingPermission(
+                sessionID: "s", projectName: "p", toolName: tool, summary: "résumé", suggestions: [], input: input, reply: testReply()),
+            cwd: "/Users/moi/Projet")
+    }
+
+    @Test func thePhoneShowsEverythingItCanAllow() {
+        let path = "/Users/moi/Projet/src/a.swift"
+        let content = (1...30).map { "ligne \($0)" }.joined(separator: "\n")
+        let write = preview("Write", ["file_path": path, "content": content])
+        #expect(write.isComplete)
+        #expect(write.text.hasPrefix("src/a.swift\n+ ligne 1\n"))
+        #expect(write.text.hasSuffix("+ ligne 30"))
+
+        let long = preview("Write", ["file_path": path, "content": String(repeating: "é", count: 5000)])
+        #expect(!long.isComplete)
+        #expect(long.text.utf8.count < 3100)
+
+        let notebook = preview("NotebookEdit", ["notebook_path": "/Users/moi/Projet/a.ipynb", "cell_id": "c1", "new_source": "print(1)"])
+        #expect(notebook.isComplete)
+        #expect(notebook.text == "a.ipynb\nCellule c1 : replace\n+ print(1)")
+
+        #expect(preview("Write", ["file_path": path, "content": ""]).text == "src/a.swift\nFichier vide")
+        #expect(preview("Read", ["file_path": "/etc/hosts"]).text == "/etc/hosts")
+        #expect(!preview("Edit", ["file_path": path]).isComplete)
     }
 
     @Test func theTokenOnlyTravelsEncrypted() throws {
@@ -299,10 +366,16 @@ private final class FakeNtfy: URLProtocol {
     nonisolated(unsafe) static var isProtected = true
     nonisolated(unsafe) static var tapped = ""
     nonisolated(unsafe) static var published: [String: Any] = [:]
+    /// Le jeton de réponse peut aussi lire (mauvais réglage).
+    nonisolated(unsafe) static var replyTokenReads = false
+    /// Le sujet de réponse est ouvert à tous en écriture.
+    nonisolated(unsafe) static var openReplies = false
     private static let lock = NSLock()
 
-    static func reset(protected: Bool, tapped: String) {
+    static func reset(protected: Bool, tapped: String, replyTokenReads: Bool = false, openReplies: Bool = false) {
         lock.withLock {
+            self.replyTokenReads = replyTokenReads
+            self.openReplies = openReplies
             isProtected = protected
             self.tapped = tapped
             published = [:]
@@ -310,6 +383,12 @@ private final class FakeNtfy: URLProtocol {
     }
     static var labels: [String] {
         lock.withLock { (published["actions"] as? [[String: Any]] ?? []).compactMap { $0["label"] as? String } }
+    }
+    static var codes: [String] {
+        lock.withLock { (published["actions"] as? [[String: Any]] ?? []).compactMap { $0["body"] as? String } }
+    }
+    static var headers: [[String: String]] {
+        lock.withLock { (published["actions"] as? [[String: Any]] ?? []).compactMap { $0["headers"] as? [String: String] } }
     }
     static var message: String? { lock.withLock { published["message"] as? String } }
 
@@ -319,12 +398,18 @@ private final class FakeNtfy: URLProtocol {
 
     override func startLoading() {
         guard let url = request.url else { return }
-        let authorized = request.value(forHTTPHeaderField: "Authorization") == "Bearer jeton"
+        let authorization = request.value(forHTTPHeaderField: "Authorization")
+        let isReply = request.httpMethod == "POST" && url.path().hasSuffix("-reponse")
         var status = 200
         var body = Data("{}\n".utf8)
         Self.lock.withLock {
+            let authorized =
+                authorization == "Bearer jeton" || (authorization == "Bearer reponse" && (isReply || Self.replyTokenReads))
+                || (isReply && Self.openReplies)
             if Self.isProtected, !authorized {
                 status = 403
+            } else if isReply {
+                // Écriture d'essai de la vérification.
             } else if request.httpMethod == "POST", let stream = request.httpBodyStream {
                 stream.open()
                 var data = Data()
@@ -351,11 +436,12 @@ private final class FakeNtfy: URLProtocol {
 struct ClaudePhoneApprovalTests {
     private let monitor = ClaudeCodeMonitor(listens: false)
 
-    private func phone() -> ClaudePhone {
+    private func phone(replyToken: String? = "reponse") -> ClaudePhone {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [FakeNtfy.self]
         let phone = ClaudePhone(
-            claudeCode: monitor, settings: AppSettings(), session: URLSession(configuration: configuration), token: "jeton")
+            claudeCode: monitor, settings: AppSettings(), session: URLSession(configuration: configuration), token: "jeton",
+            replyToken: replyToken)
         phone.configuration = { .init(server: "https://ntfy.invalid", topic: "sujet", notifies: true, approves: true) }
         phone.isAway = true
         return phone
@@ -380,6 +466,7 @@ struct ClaudePhoneApprovalTests {
         #expect(phone.protection == .protected)
         #expect(FakeNtfy.labels == ["Autoriser", "Refuser"])
         #expect(FakeNtfy.message == "npm test")
+        #expect(FakeNtfy.headers == Array(repeating: ["Authorization": "Bearer reponse"], count: 2))
         #expect(monitor.permissions.isEmpty)
     }
 
@@ -390,6 +477,47 @@ struct ClaudePhoneApprovalTests {
         phone.permissionsChanged()
         await wait { FakeNtfy.message != nil }
         #expect(FakeNtfy.labels == ["Refuser"])
+        #expect(monitor.permissions.count == 1)
+    }
+
+    @Test func anOpenReplyTopicNeedsNoToken() async {
+        FakeNtfy.reset(protected: true, tapped: "Autoriser", openReplies: true)
+        ask("npm test")
+        let phone = phone(replyToken: nil)
+        phone.permissionsChanged()
+        await wait { monitor.permissions.isEmpty }
+        #expect(monitor.permissions.isEmpty)
+        #expect(FakeNtfy.labels == ["Autoriser", "Refuser"])
+        #expect(FakeNtfy.headers.isEmpty)
+    }
+
+    @Test(arguments: [nil, "reponse"])
+    func aPhoneThatCannotOnlyWriteGetsNoButtons(replyToken: String?) async {
+        // Sans jeton, il ne peut pas écrire ; avec celui-ci, il pourrait lire.
+        FakeNtfy.reset(protected: true, tapped: "Autoriser", replyTokenReads: true)
+        ask("npm test")
+        let phone = phone(replyToken: replyToken)
+        phone.permissionsChanged()
+        await wait { FakeNtfy.message != nil }
+        #expect(phone.protection != .protected)
+        #expect(FakeNtfy.labels.isEmpty)
+        #expect(monitor.permissions.count == 1)
+    }
+
+    @Test(arguments: [true, false])
+    func sentButtonsDieWithTheOption(byRevoking: Bool) async throws {
+        FakeNtfy.reset(protected: true, tapped: "aucun")
+        ask("npm test")
+        let phone = phone()
+        phone.permissionsChanged()
+        await wait { FakeNtfy.message != nil }
+        let code = try #require(FakeNtfy.codes.first)
+        if byRevoking {
+            phone.revoke()
+        } else {
+            phone.configuration = { .init(server: "https://ntfy.invalid", topic: "sujet", notifies: true, approves: false) }
+        }
+        phone.receive("{\"event\":\"message\",\"message\":\"\(code)\"}")
         #expect(monitor.permissions.count == 1)
     }
 

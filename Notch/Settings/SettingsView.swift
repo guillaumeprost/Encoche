@@ -454,6 +454,7 @@ private struct PhoneSettingsSection: View {
     @Environment(AppSettings.self) private var settings
     @Environment(ClaudePhone.self) private var phone
     @State private var token = ""
+    @State private var replyToken = ""
     @State private var checking = false
 
     var body: some View {
@@ -470,18 +471,8 @@ private struct PhoneSettingsSection: View {
                 }
                 Toggle("Répondre aux autorisations depuis le téléphone", isOn: $settings.phoneApprovals)
                 if settings.phoneApprovals {
-                    HStack {
-                        SecureField(phone.hasToken ? "Jeton enregistré" : "Jeton d'accès ntfy", text: $token)
-                        Button("Enregistrer") {
-                            run {
-                                await phone.setToken(token)
-                                token = ""
-                                await phone.verify()
-                            }
-                        }
-                        .disabled(token.isEmpty)
-                        if phone.hasToken { Button("Effacer") { run { await phone.setToken("") } } }
-                    }
+                    tokenField("Jeton d'accès ntfy", text: $token, isSaved: phone.hasToken, kind: .main)
+                    tokenField("Jeton de réponse (écriture seule)", text: $replyToken, isSaved: phone.hasReplyToken, kind: .reply)
                     HStack {
                         Label(phone.protection.label, systemImage: phone.protection == .protected ? "lock.fill" : "lock.open")
                             .foregroundStyle(phone.protection == .protected ? .green : .secondary)
@@ -491,6 +482,9 @@ private struct PhoneSettingsSection: View {
                 }
             }
             .disabled(!settings.phoneNotifications || checking)
+            // Les boutons déjà envoyés ne valent plus rien.
+            .onChange(of: [settings.phoneServer, settings.phoneTopic]) { phone.revoke() }
+            .onChange(of: [settings.phoneApprovals, settings.phoneNotifications]) { phone.revoke() }
         } header: {
             Text("Téléphone")
         } footer: {
@@ -499,9 +493,26 @@ private struct PhoneSettingsSection: View {
                     + "ou que le Mac est verrouillé, tu reçois le nom du projet et ce que Claude demande. "
                     + "Sur ntfy.sh, quiconque connaît le sujet peut lire les messages : garde un sujet généré. "
                     + "Répondre à distance exige un sujet protégé par un jeton (ton propre serveur, ou un sujet réservé), "
-                    + "ainsi que le sujet de même nom suivi de « -reponse ». Seuls les lectures et modifications dans le projet, "
+                    + "ainsi que le sujet de même nom suivi de « -reponse ». Les boutons contiennent le jeton de réponse : "
+                    + "il doit seulement pouvoir écrire sur « -reponse ». Il est inutile si ce sujet est ouvert à tous en écriture seule. "
+                    + "Seuls les lectures et modifications dans le projet, "
                     + "les tests et la compilation peuvent être autorisés ; le reste peut seulement être refusé."
             )
+        }
+    }
+
+    private func tokenField(_ title: String, text: Binding<String>, isSaved: Bool, kind: ClaudePhone.TokenKind) -> some View {
+        HStack {
+            SecureField(isSaved ? "\(title) : enregistré" : title, text: text)
+            Button("Enregistrer") {
+                run {
+                    await phone.setToken(text.wrappedValue, as: kind)
+                    text.wrappedValue = ""
+                    if phone.protection == .unknown { await phone.verify() }
+                }
+            }
+            .disabled(text.wrappedValue.isEmpty)
+            if isSaved { Button("Effacer") { run { await phone.setToken("", as: kind) } } }
         }
     }
 
