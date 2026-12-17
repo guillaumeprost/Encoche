@@ -193,6 +193,85 @@ struct ClaudeCodeMonitorTests {
 
     // MARK: - Sessions sans nouvelles
 
+    @Test func clickOpensTheSessionAppOrTheNotch() async throws {
+        var revealed: [pid_t] = []
+        var opened: [String] = []
+        monitor.revealSession = { pid, _, _ in
+            revealed.append(pid)
+            return true
+        }
+        monitor.openInNotch = { opened.append($0) }
+
+        send("PreToolUse", ["tool_name": "Bash", "_claude_pid": Int32(4242)])
+        monitor.focus("s1")
+        for _ in 0..<50 where revealed.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(revealed == [4242])
+        #expect(opened.isEmpty)
+
+        // App introuvable : la session s'ouvre dans l'encoche.
+        monitor.revealSession = { _, _, _ in false }
+        monitor.focus("s1")
+        for _ in 0..<50 where opened.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(opened == ["s1"])
+
+        // Session fermée : directement dans l'encoche.
+        send("SessionEnd", session: "s1")
+        monitor.focus("s1")
+        #expect(opened == ["s1", "s1"])
+    }
+
+    @Test func parallelAgentDoesNotCancelARequest() {
+        send("PreToolUse", ["tool_name": "Bash", "tool_use_id": "t1", "tool_input": ["command": "rm -rf build"]])
+        askPermission()
+        // Un autre agent de la session continue de travailler.
+        send("PreToolUse", ["tool_name": "Read", "tool_use_id": "t2", "tool_input": ["file_path": "/a"]])
+        send("PostToolUse", ["tool_name": "Read", "tool_use_id": "t2", "tool_input": ["file_path": "/a"]])
+        #expect(monitor.permission(for: "s1") != nil)
+        #expect(state() == .waiting)
+        // Le résultat de l'appel concerné : la demande a été tranchée dans le terminal.
+        send("PostToolUse", ["tool_name": "Bash", "tool_use_id": "t1", "tool_input": ["command": "rm -rf build"]])
+        #expect(monitor.permission(for: "s1") == nil)
+    }
+
+    @Test func otherRequestsKeepTheSessionWaiting() throws {
+        askPermission()
+        askPermission("Write", input: ["file_path": "/a", "content": "x"])
+        monitor.decide(try #require(monitor.permissions.first), .allow)
+        #expect(state() == .waiting)
+        monitor.decide(try #require(monitor.permissions.first), .allow)
+        #expect(state() == .working)
+    }
+
+    @Test func manualCompactEndsIdle() {
+        send("PreCompact", ["trigger": "manual"])
+        #expect(state() == .working)
+        send("SessionStart", ["source": "compact"])
+        #expect(state() == .idle)
+    }
+
+    @Test func lostStopIsCaughtInTheTranscript() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).jsonl")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try #"{"type":"assistant","message":{"content":[{"type":"text","text":"Voilà, c'est fait."}]}}"#
+            .write(to: file, atomically: true, encoding: .utf8)
+        send("UserPromptSubmit", ["prompt": "Fais ça", "transcript_path": file.path])
+        await monitor.checkSessions(now: Date().addingTimeInterval(30))
+        #expect(state() == .working)
+        await monitor.checkSessions(now: Date().addingTimeInterval(120))
+        #expect(state() == .done)
+    }
+
+    @Test func withdrawnPermissionStopsWaiting() async throws {
+        let reply = testReply()
+        monitor.handlePermission(
+            ["session_id": "s1", "cwd": "/p/Encoche", "tool_name": "Bash", "tool_input": ["command": "ls"]], reply: reply)
+        #expect(state() == .waiting)
+        // Claude Code ferme la connexion (réponse dans le terminal, Échap…).
+        reply.onClosed?()
+        #expect(state() == .working)
+        #expect(monitor.permission(for: "s1") == nil)
+    }
+
     @Test func closedTerminalMakesTheSessionInactive() async {
         send("PreToolUse", ["tool_name": "Bash", "_claude_pid": Int32(4242)])
         monitor.isProcessAlive = { _ in false }

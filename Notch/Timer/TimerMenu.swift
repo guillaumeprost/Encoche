@@ -11,6 +11,7 @@ struct TimerMenu: View {
     var body: some View {
         Menu {
             if timer.isActive {
+                if let subject = timer.subject { Text(subject) }
                 Button(timer.isPaused ? "Reprendre" : "Mettre en pause") {
                     timer.isPaused ? timer.resume() : timer.pause()
                 }
@@ -28,7 +29,10 @@ struct TimerMenu: View {
         }
         .plainMenu()
         .onHover { hovering = $0 }
-        .help(timer.isActive ? "\(timer.kind.label) : cliquer pour mettre en pause ou arrêter" : "Minuteur")
+        .help(
+            timer.isActive
+                ? "\(timer.kind.label)\(timer.subject.map { " · \($0)" } ?? "") : cliquer pour mettre en pause ou arrêter"
+                : "Minuteur")
     }
 
     @ViewBuilder

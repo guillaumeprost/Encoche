@@ -11,7 +11,7 @@ import Observation
 final class ClaudeAsk {
     /// Dossier de travail des questions. Les hooks venant de ce dossier sont ignorés
     /// par `ClaudeCodeMonitor`, pour ne pas lister ces questions comme des sessions.
-    static let workingDirectory: URL = {
+    nonisolated static let workingDirectory: URL = {
         let url = URL.appSupport.appendingPathComponent("ask", isDirectory: true)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url
@@ -91,17 +91,26 @@ final class ClaudeAsk {
     /// Demande préparée par l'encoche (presse-papier, étagère, briefing…) : `label` s'affiche à
     /// la place du texte complet envoyé à Claude, et Claude peut lire `files` (images, documents).
     /// Elle ouvre une nouvelle conversation, puis l'onglet Claude pour suivre la réponse.
-    func ask(_ prompt: String, label: String, files: [URL] = []) {
+    /// `show: false` (briefing) : l'onglet ne change pas, la réponse s'annonce par une notification.
+    func ask(_ prompt: String, label: String, files: [URL] = [], show: Bool = true) {
         reset()
         start(prompt, label: label, files: files)
-        openAnswer()
+        if show { openAnswer() }
     }
 
-    func ask(_ request: ClaudePrompts.Request) {
-        ask(request.prompt, label: request.label, files: request.files)
+    func ask(_ request: ClaudePrompts.Request, show: Bool = true) {
+        ask(request.prompt, label: request.label, files: request.files, show: show)
     }
+
+    /// Une question est en cours ou vient d'être posée (moins de 10 min) : à ne pas écraser sans
+    /// que tu l'aies demandé.
+    var isBusy: Bool {
+        isStreaming || (lastStart.map { Date().timeIntervalSince($0) < 600 } ?? false)
+    }
+    @ObservationIgnored private var lastStart: Date?
 
     private func start(_ text: String, label: String, files: [URL]) {
+        lastStart = Date()
         guard let cliURL else {
             errorMessage = "Claude Code est introuvable : installe-le pour poser des questions."
             return
@@ -128,7 +137,20 @@ final class ClaudeAsk {
 
     /// Notification avec le début de la réponse ; un clic montre l'onglet Claude.
     private func announceAnswer() {
-        guard errorMessage == nil, !answer.isEmpty else { return }
+        // Échec (connexion expirée…) : on le dit, sinon une demande lancée encoche fermée
+        // (briefing, clic droit) semble ne jamais aboutir.
+        if let errorMessage {
+            alerts?.post(
+                NotchAlert(
+                    icon: .symbol("exclamationmark.triangle.fill", .orange),
+                    source: "Claude",
+                    title: "Claude n'a pas pu répondre · \(askedQuestion)",
+                    body: needsLogin ? "Lance `claude` dans un terminal puis /login." : errorMessage,
+                    action: .run { [weak self] in self?.openAnswer() }
+                ))
+            return
+        }
+        guard !answer.isEmpty else { return }
         let plain = answer.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "**", with: "")
         alerts?.post(
             NotchAlert(
@@ -184,6 +206,8 @@ final class ClaudeAsk {
         process.standardError = FileHandle.nullDevice
         process.standardInput = FileHandle.nullDevice
 
+        // Remplacée entre-temps par une autre question : on ne lance rien.
+        guard !Task.isCancelled else { return }
         do {
             try process.run()
         } catch {
@@ -203,6 +227,52 @@ final class ClaudeAsk {
         } catch {
             if !Task.isCancelled { errorMessage = "Lecture de la réponse interrompue." }
         }
+    }
+
+    struct CompletionError: Error {
+        let message: String
+    }
+
+    /// Réponse d'un seul tenant, sans l'afficher dans l'onglet Claude (pour découper une tâche
+    /// ClickUp…). Sans outils ni conversation gardée.
+    nonisolated static func complete(_ prompt: String) async throws -> String {
+        guard let cli = defaultCLI else {
+            throw CompletionError(message: "Claude Code est introuvable : installe-le pour utiliser Claude.")
+        }
+        let process = Process()
+        process.executableURL = cli
+        process.currentDirectoryURL = workingDirectory
+        process.arguments = ["-p", prompt, "--output-format", "json", "--tools", ""]
+        var environment = ProcessInfo.processInfo.environment
+        environment["PATH"] = [
+            cli.deletingLastPathComponent().path, "/opt/homebrew/bin", "/usr/local/bin",
+            "/usr/bin", "/bin", environment["PATH"] ?? "",
+        ].joined(separator: ":")
+        process.environment = environment
+        let stdout = Pipe()
+        process.standardOutput = stdout
+        process.standardError = FileHandle.nullDevice
+        process.standardInput = FileHandle.nullDevice
+        do {
+            try process.run()
+        } catch {
+            throw CompletionError(message: "Impossible de lancer Claude Code : \(error.localizedDescription)")
+        }
+        var data = Data()
+        for try await byte in stdout.fileHandleForReading.bytes { data.append(byte) }
+        process.waitUntilExit()
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw CompletionError(message: "Claude Code n'a pas répondu.")
+        }
+        let result = json["result"] as? String ?? ""
+        if json["is_error"] as? Bool == true {
+            let status = json["api_error_status"] as? Int
+            if status == 401 || result.localizedCaseInsensitiveContains("authenticat") {
+                throw CompletionError(message: "La connexion de Claude Code a expiré : lance `claude` puis /login.")
+            }
+            throw CompletionError(message: result.isEmpty ? "Claude Code a renvoyé une erreur." : result)
+        }
+        return result
     }
 
     /// Sans fichier, aucun outil. Avec des fichiers, la lecture seule, limitée à leurs dossiers.

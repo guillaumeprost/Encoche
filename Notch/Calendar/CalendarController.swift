@@ -56,12 +56,19 @@ final class CalendarController {
     /// Prochaine réunion qui commence dans moins de 10 minutes (activité en direct).
     private(set) var upcomingMeeting: CalendarEvent?
     static let countdownWindow: TimeInterval = 10 * 60
+    /// Réunion en cours (commencée, pas finie), de préférence celle qui a un lien de visio.
+    private(set) var currentMeeting: CalendarEvent?
+    /// Prochaine réunion juste après celle en cours (un quart d'heure au plus après sa fin).
+    private(set) var followingMeeting: CalendarEvent?
+    /// Prévenir de la fin de la réunion : seulement pendant une visio.
+    @ObservationIgnored var isInCall: (@MainActor () -> Bool)?
+    static let endWarning: TimeInterval = 5 * 60
 
     /// Premier jour du mois affiché dans l'onglet Calendrier.
     private(set) var displayedMonth: Date
 
     /// Base EventKit partagée avec les rappels.
-    private let store: EKEventStore
+    let store: EKEventStore
     /// Pour les rappels de réunion dans l'encoche.
     @ObservationIgnored var alerts: AlertCenter?
     /// Préparer une réunion avec Claude (bouton du rappel d'une minute avant).
@@ -152,6 +159,8 @@ final class CalendarController {
         guard access == .granted else { return }
         let now = Date()
         updateUpcomingMeeting(now: now)
+        updateCurrentMeeting(now: now)
+        checkMeetingEnd(now: now)
         // Commence dans la minute (ou vient de commencer, si l'app était occupée).
         let predicate = store.predicateForEvents(
             withStart: now.addingTimeInterval(-60), end: now.addingTimeInterval(75), calendars: nil
@@ -185,6 +194,63 @@ final class CalendarController {
                 self.updateUpcomingMeeting(now: Date())
             }
         }
+    }
+
+    /// Relit la réunion en cours (au début d'une visio, sans attendre la vérification régulière).
+    func refreshCurrentMeeting() {
+        guard access == .granted else { return }
+        updateCurrentMeeting(now: Date())
+    }
+
+    private func updateCurrentMeeting(now: Date) {
+        let predicate = store.predicateForEvents(
+            withStart: now.addingTimeInterval(-12 * 3600), end: now.addingTimeInterval(3600), calendars: nil)
+        let events = store.events(matching: predicate).filter { !$0.isAllDay }
+        let current = Self.pickCurrent(
+            events.filter { $0.startDate <= now && $0.endDate > now }
+                .map { (start: $0.startDate, hasLink: MeetingLink.find(in: $0) != nil, event: $0) }
+        )
+        let meeting = current.map(Self.makeEvent)
+        if meeting != currentMeeting { currentMeeting = meeting }
+        let following = meeting.flatMap { meeting in
+            events.filter {
+                $0.calendarItemIdentifier != meeting.itemID && $0.startDate >= meeting.end.addingTimeInterval(-60)
+                    && $0.startDate <= meeting.end.addingTimeInterval(15 * 60)
+            }
+            .min { $0.startDate < $1.startDate }
+            .map(Self.makeEvent)
+        }
+        if following != followingMeeting { followingMeeting = following }
+    }
+
+    /// Parmi les événements en cours : d'abord ceux qui ont un lien de visio, puis le plus récent.
+    nonisolated static func pickCurrent<T>(_ candidates: [(start: Date, hasLink: Bool, event: T)]) -> T? {
+        candidates.max { a, b in
+            if a.hasLink != b.hasLink { return !a.hasLink }
+            return a.start < b.start
+        }?.event
+    }
+
+    /// Pendant une visio, prévient 5 minutes avant la fin de la réunion (et de la suivante).
+    private func checkMeetingEnd(now: Date) {
+        guard let meeting = currentMeeting, isInCall?() == true else { return }
+        let remaining = meeting.end.timeIntervalSince(now)
+        guard remaining > 30, remaining <= Self.endWarning + 10 else { return }
+        let key = "end-\(meeting.id)"
+        guard !remindedIDs.contains(key) else { return }
+        remindedIDs.insert(key)
+        let minutes = max(Int((remaining / 60).rounded()), 1)
+        var body = meeting.title
+        if let next = followingMeeting {
+            body += " · Ensuite : \(next.title) à \(next.start.formatted(date: .omitted, time: .shortened))"
+        }
+        alerts?.post(
+            NotchAlert(
+                icon: .symbol("hourglass", .orange),
+                source: "Calendrier",
+                title: "Fin dans \(minutes) min",
+                body: body
+            ))
     }
 
     private func postReminder(for event: EKEvent, startsIn seconds: TimeInterval) {

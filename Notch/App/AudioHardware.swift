@@ -66,12 +66,17 @@ enum AudioHardware {
 
     /// Tous les appareils audio.
     static func devices() -> [AudioObjectID] {
-        var address = address(kAudioHardwarePropertyDevices)
+        objects(kAudioHardwarePropertyDevices) ?? []
+    }
+
+    /// Liste d'objets du système audio (appareils, processus…), ou `nil` si illisible.
+    static func objects(_ selector: AudioObjectPropertySelector) -> [AudioObjectID]? {
+        var address = address(selector)
         var size: UInt32 = 0
-        guard AudioObjectGetPropertyDataSize(system, &address, 0, nil, &size) == noErr else { return [] }
-        var devices = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
-        guard AudioObjectGetPropertyData(system, &address, 0, nil, &size, &devices) == noErr else { return [] }
-        return devices
+        guard AudioObjectGetPropertyDataSize(system, &address, 0, nil, &size) == noErr else { return nil }
+        var objects = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+        guard AudioObjectGetPropertyData(system, &address, 0, nil, &size, &objects) == noErr else { return nil }
+        return objects
     }
 
     /// Propriété texte (nom, identifiant…), ou `nil` si absente.

@@ -34,9 +34,11 @@ struct SettingsView: View {
     @Environment(LaunchAtLogin.self) private var launchAtLogin
     @Environment(SystemNotificationWatcher.self) private var notifications
     @Environment(VolumeController.self) private var volume
+    @Environment(MeetingController.self) private var meeting
     @Environment(CalendarController.self) private var calendar
     @Environment(ClaudeCodeMonitor.self) private var claudeCode
     @Environment(ClaudeAsk.self) private var ask
+    @Environment(ClaudeJournal.self) private var journal
 
     var body: some View {
         @Bindable var settings = settings
@@ -91,6 +93,8 @@ struct SettingsView: View {
                     Picker("Son de déverrouillage", selection: $settings.unlockSound) {
                         ForEach(LockSound.allCases) { Text($0.label).tag($0) }
                     }
+                    LockScreenPreview()
+                        .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
                 } header: {
                     Text("Écran de verrouillage")
                 } footer: {
@@ -100,16 +104,82 @@ struct SettingsView: View {
                 .onChange(of: settings.unlockSound) { settings.unlockSound.play() }
 
                 Section {
+                    Toggle("Claude en plein écran sur l'économiseur", isOn: $settings.claudeScreenSaver)
+                    Toggle("Garder l'écran allumé pendant que Claude travaille", isOn: $settings.keepAwakeForClaude)
+                    Toggle("Aussi sur batterie", isOn: $settings.keepAwakeOnBattery)
+                        .disabled(!settings.keepAwakeForClaude)
+                    Toggle("Plus sombre la nuit (22 h – 7 h)", isOn: $settings.screenSaverNightDim)
+                        .disabled(!settings.claudeScreenSaver)
+                    Toggle("Son quand Claude t'attend ou termine en ton absence", isOn: $settings.awaySound)
+                    Toggle("Résumé à ton retour", isOn: $settings.awaySummary)
+                    Toggle("Prévenir des sessions coupées par la veille", isOn: $settings.sleepWarning)
+                    Toggle("Reprendre après la limite d'utilisation", isOn: $settings.resumeAfterQuota)
+                    Toggle("Alerte si deux sessions modifient le même fichier", isOn: $settings.conflictAlerts)
+                    Toggle("Alerte si Claude ne fait plus rien depuis 10 min", isOn: $settings.silenceAlerts)
+                    Toggle("Journal en fin de journée", isOn: $settings.claudeJournal)
+                    Stepper("À partir de \(settings.claudeJournalHour) h", value: $settings.claudeJournalHour, in: 12...23)
+                        .disabled(!settings.claudeJournal)
+                    Button("Voir le journal du jour") { journal.show() }
+                } header: {
+                    Text("Pendant que Claude travaille")
+                } footer: {
+                    Text(
+                        "Le Mac ne se met pas en veille (Claude serait mis en pause) et l'économiseur montre son travail : "
+                            + "tâche en cours, plan, temps écoulé. L'écran peut s'éteindre 3 minutes après la fin. "
+                            + "Fermer l'écran du MacBook le met quand même en veille."
+                    )
+                }
+
+                PhoneSettingsSection()
+
+                Section {
                     Toggle("Claude Code au travail", isOn: $settings.showClaudeActivity)
                     Toggle("Téléchargements", isOn: $settings.showDownloadActivity)
                     Toggle("Réunion dans moins de 10 minutes", isOn: $settings.showMeetingActivity)
                     Toggle("Mode Concentration", isOn: $settings.showFocusActivity)
                     Toggle("Appareils Bluetooth (AirPods…)", isOn: $settings.showBluetoothActivity)
+                    Toggle("Batterie faible des AirPods", isOn: $settings.airPodsLowBattery)
+                    Toggle("AirPods dans l'encoche ouverte", isOn: $settings.showAirPodsChip)
+                    Toggle("VPN dans l'encoche ouverte", isOn: $settings.showVPNChip)
+                    Toggle("Fichiers AirDrop sur l'Étagère", isOn: $settings.airDropToShelf)
+                    Toggle("Mémoire saturée", isOn: $settings.loadAlerts)
                     Toggle("Titre du morceau suivant", isOn: $settings.showTrackChanges)
                 } header: {
                     Text("Activités en direct")
                 } footer: {
                     Text("Affichées autour de l'encoche repliée, comme la musique, la caméra et le micro.")
+                }
+
+                Section {
+                    Toggle(
+                        "Raccourci ⌃⌥M pour couper le micro",
+                        isOn: Binding(
+                            get: { settings.muteShortcut },
+                            set: {
+                                settings.muteShortcut = $0
+                                meeting.setShortcutEnabled($0)
+                            }
+                        ))
+                    Toggle("Mode visio automatique", isOn: $settings.callMode)
+                    Toggle("Vu-mètre du micro", isOn: $settings.micLevelMeter)
+                } header: {
+                    Text("Visio")
+                } footer: {
+                    Text(
+                        "Un appui sur ⌃⌥M coupe ou réactive le micro ; maintenu micro coupé, il te laisse parler le temps de l'appui. "
+                            + "Le mode visio met la musique en pause et range les notifications de macOS sans les afficher pendant l'appel."
+                    )
+                }
+
+                Section {
+                    Toggle("Passer les pubs YouTube automatiquement", isOn: $settings.autoSkipYouTubeAds)
+                } header: {
+                    Text("Vidéos")
+                } footer: {
+                    Text(
+                        "Clique « Passer » dès que YouTube le propose, dans Safari ou Chrome. Sinon, le bouton « Passer la pub » apparaît dans l'onglet Musique. "
+                            + "Demande l'accès à l'Accessibilité, et « Autoriser le JavaScript des Apple Events » dans les réglages Développeur du navigateur."
+                    )
                 }
 
                 Section {
@@ -170,6 +240,8 @@ struct SettingsView: View {
                 }
 
                 ClickUpSettingsSection()
+
+                WhatsAppSettingsSection()
 
                 FocusGuardSettingsSection()
 
@@ -242,6 +314,57 @@ private struct FocusGuardSettingsSection: View {
     }
 }
 
+/// WhatsApp et Messages : non lus dans l'encoche ouverte, et réponses toutes faites.
+private struct WhatsAppSettingsSection: View {
+    @Environment(AppSettings.self) private var settings
+    @State private var newReply = ""
+
+    var body: some View {
+        @Bindable var settings = settings
+        Section {
+            Toggle("Non lus WhatsApp dans l'encoche ouverte", isOn: $settings.showWhatsAppChip)
+            Toggle("Non lus Messages dans l'encoche ouverte", isOn: $settings.showMessagesChip)
+            ForEach(settings.whatsAppQuickReplies, id: \.self) { reply in
+                LabeledContent {
+                    Button {
+                        settings.whatsAppQuickReplies.removeAll { $0 == reply }
+                    } label: {
+                        Image(systemName: "minus.circle.fill").foregroundStyle(.red)
+                    }
+                    .buttonStyle(.plain)
+                } label: {
+                    Label(reply, systemImage: "text.bubble")
+                }
+            }
+            HStack {
+                TextField("Ajouter une réponse rapide", text: $newReply)
+                    .onSubmit(add)
+                Button("Ajouter", action: add)
+                    .disabled(trimmed.isEmpty || settings.whatsAppQuickReplies.contains(trimmed))
+            }
+            if settings.whatsAppQuickReplies != AppSettings.defaultQuickReplies {
+                Button("Rétablir les réponses par défaut") {
+                    settings.whatsAppQuickReplies = AppSettings.defaultQuickReplies
+                }
+            }
+        } header: {
+            Text("WhatsApp et Messages")
+        } footer: {
+            Text(
+                "Au survol d'un message, un champ de réponse et ces réponses rapides apparaissent : un clic envoie. Messages répond aussi dans les groupes, sans s'ouvrir (macOS demande une fois d'autoriser Encoche à piloter Messages) ; WhatsApp, seulement dans les conversations à deux. Sur un message de groupe, la cloche barrée le fait taire une heure."
+            )
+        }
+    }
+
+    private var trimmed: String { newReply.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private func add() {
+        guard !trimmed.isEmpty, !settings.whatsAppQuickReplies.contains(trimmed) else { return }
+        settings.whatsAppQuickReplies.append(trimmed)
+        newReply = ""
+    }
+}
+
 /// ClickUp : le jeton personnel de l'API, gardé dans le Trousseau.
 private struct ClickUpSettingsSection: View {
     @Environment(ClickUpController.self) private var clickUp
@@ -250,6 +373,7 @@ private struct ClickUpSettingsSection: View {
 
     var body: some View {
         @Bindable var settings = settings
+        @Bindable var clickUp = clickUp
         Section {
             if clickUp.hasToken {
                 LabeledContent("Compte") {
@@ -260,6 +384,10 @@ private struct ClickUpSettingsSection: View {
                     }
                 }
                 Toggle("Prévenir 5 min avant l'heure d'une tâche", isOn: $settings.clickUpDueAlerts)
+                Toggle(isOn: $clickUp.worksWithoutApp) {
+                    Text("Même quand l'app ClickUp est fermée")
+                    Text("L'onglet et la colonne de l'Accueil restent là ; les tâches s'ouvrent sur le site.")
+                }
                 Button("Délier ClickUp", role: .destructive) { clickUp.removeToken() }
             } else {
                 LabeledContent {
@@ -279,7 +407,7 @@ private struct ClickUpSettingsSection: View {
             Text("ClickUp")
         } footer: {
             Text(
-                "Quand l'app ClickUp est ouverte : un onglet avec tes tâches du jour, en retard et en cours (et un champ pour en créer), et les mêmes sur l'Accueil."
+                "Quand l'app ClickUp est ouverte : un onglet avec tes tâches du jour, en retard et en cours (à créer, reporter, changer de statut ou chronométrer), l'activité et ses commentaires, le chat, et les mêmes tâches sur l'Accueil."
             )
         }
     }
@@ -318,5 +446,81 @@ private struct StatusLabel: View {
     var body: some View {
         Label(text, systemImage: granted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
             .foregroundStyle(granted ? .green : .orange)
+    }
+}
+
+/// Notifications sur le téléphone (ntfy), et réponses à distance sur un sujet protégé.
+private struct PhoneSettingsSection: View {
+    @Environment(AppSettings.self) private var settings
+    @Environment(ClaudePhone.self) private var phone
+    @State private var token = ""
+    @State private var replyToken = ""
+    @State private var checking = false
+
+    var body: some View {
+        @Bindable var settings = settings
+        Section {
+            Toggle("Prévenir mon téléphone pendant mon absence", isOn: $settings.phoneNotifications)
+            Group {
+                TextField("Serveur", text: $settings.phoneServer)
+                HStack {
+                    TextField("Sujet", text: $settings.phoneTopic)
+                    Button("Générer") { settings.phoneTopic = ClaudePhonePush.randomTopic() }
+                    Button("Tester") { phone.push(title: "Encoche", body: "Les notifications de Claude arriveront ici.") }
+                        .disabled(ClaudePhonePush.url(server: settings.phoneServer, topic: settings.phoneTopic) == nil)
+                }
+                Toggle("Répondre aux autorisations depuis le téléphone", isOn: $settings.phoneApprovals)
+                if settings.phoneApprovals {
+                    tokenField("Jeton d'accès ntfy", text: $token, isSaved: phone.hasToken, kind: .main)
+                    tokenField("Jeton de réponse (écriture seule)", text: $replyToken, isSaved: phone.hasReplyToken, kind: .reply)
+                    HStack {
+                        Label(phone.protection.label, systemImage: phone.protection == .protected ? "lock.fill" : "lock.open")
+                            .foregroundStyle(phone.protection == .protected ? .green : .secondary)
+                        Spacer()
+                        Button("Vérifier") { run { await phone.verify() } }
+                    }
+                }
+            }
+            .disabled(!settings.phoneNotifications || checking)
+            // Les boutons déjà envoyés ne valent plus rien.
+            .onChange(of: [settings.phoneServer, settings.phoneTopic]) { phone.revoke() }
+            .onChange(of: [settings.phoneApprovals, settings.phoneNotifications]) { phone.revoke() }
+        } header: {
+            Text("Téléphone")
+        } footer: {
+            Text(
+                "Installe l'app ntfy sur ton téléphone et abonne-toi au même sujet. Quand l'économiseur tourne "
+                    + "ou que le Mac est verrouillé, tu reçois le nom du projet et ce que Claude demande. "
+                    + "Sur ntfy.sh, quiconque connaît le sujet peut lire les messages : garde un sujet généré. "
+                    + "Répondre à distance exige un sujet protégé par un jeton (ton propre serveur, ou un sujet réservé), "
+                    + "ainsi que le sujet de même nom suivi de « -reponse ». Les boutons contiennent le jeton de réponse : "
+                    + "il doit seulement pouvoir écrire sur « -reponse ». Il est inutile si ce sujet est ouvert à tous en écriture seule. "
+                    + "Seuls les lectures et modifications dans le projet, "
+                    + "les tests et la compilation peuvent être autorisés ; le reste peut seulement être refusé."
+            )
+        }
+    }
+
+    private func tokenField(_ title: String, text: Binding<String>, isSaved: Bool, kind: ClaudePhone.TokenKind) -> some View {
+        HStack {
+            SecureField(isSaved ? "\(title) : enregistré" : title, text: text)
+            Button("Enregistrer") {
+                run {
+                    await phone.setToken(text.wrappedValue, as: kind)
+                    text.wrappedValue = ""
+                    if phone.protection == .unknown { await phone.verify() }
+                }
+            }
+            .disabled(text.wrappedValue.isEmpty)
+            if isSaved { Button("Effacer") { run { await phone.setToken("", as: kind) } } }
+        }
+    }
+
+    private func run(_ action: @escaping () async -> Void) {
+        checking = true
+        Task {
+            await action()
+            checking = false
+        }
     }
 }

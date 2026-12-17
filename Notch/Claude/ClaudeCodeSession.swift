@@ -28,6 +28,30 @@ struct ClaudeCodeSession: Identifiable, Equatable {
     var plan: [PlanItem] = []
     /// Agents lancés pendant la demande en cours.
     var agents: [SubAgent] = []
+    /// Pourquoi la dernière réponse s'est arrêtée avant la fin (`nil` : normalement).
+    var failure: Failure?
+
+    /// Arrêt sur une erreur de l'API, lu dans la conversation.
+    struct Failure: Equatable, Sendable {
+        enum Kind: Equatable, Sendable { case limit, error }
+        /// Identifiant du message d'erreur : une même erreur n'est traitée qu'une fois.
+        let id: String
+        let kind: Kind
+        /// Fin de la limite, quand Claude Code l'indique.
+        var resetsAt: Date?
+    }
+
+    /// Dernières actions de la demande en cours (« Lit AppSettings.swift »…), la plus récente en dernier.
+    var activity: [String] = []
+
+    static let activityLimit = 5
+
+    /// Ajoute une action au fil, sans répéter la précédente.
+    mutating func logActivity(_ text: String?) {
+        guard let text, !text.isEmpty, activity.last != text else { return }
+        activity.append(text)
+        if activity.count > Self.activityLimit { activity.removeFirst(activity.count - Self.activityLimit) }
+    }
     /// Dernière réponse de Claude.
     var lastMessage: String?
     /// Réponses proposées par Claude à la fin de sa réponse (boutons de l'app Claude).
@@ -39,6 +63,25 @@ struct ClaudeCodeSession: Identifiable, Equatable {
     }
     var transcriptPath: String?
 
+    /// Taille de la conversation (tokens) à la dernière réponse, modèle utilisé et fenêtre de contexte.
+    var contextTokens: Int?
+    var model: String?
+    var contextWindow: Int?
+
+    /// Fenêtre de contexte : 1 M pour un modèle « [1m] », un modèle déjà vu au-delà de 200 k (la
+    /// transcription ne donne pas sa fenêtre), ou une conversation qui les dépasse ; 200 k sinon.
+    static func contextWindow(model: String?, tokens: Int, largeModels: Set<String> = []) -> Int {
+        let large = model.map { $0.contains("[1m]") || largeModels.contains($0) } ?? false
+        return large || tokens > 200_000 ? 1_000_000 : 200_000
+    }
+
+    /// Part du contexte utilisée, entre 0 et 1 (`nil` tant qu'aucune réponse n'a été lue).
+    var contextFraction: Double? {
+        guard let contextTokens else { return nil }
+        let window = contextWindow ?? Self.contextWindow(model: model, tokens: contextTokens)
+        return min(Double(contextTokens) / Double(window), 1)
+    }
+
     /// Fichiers modifiés pendant la demande en cours (chemins complets, dans l'ordre).
     var editedFiles: [String] = []
     var linesAdded = 0
@@ -46,15 +89,18 @@ struct ClaudeCodeSession: Identifiable, Equatable {
     /// Résultat des derniers tests lancés pendant la demande (`nil` : pas de tests).
     var testsPassed: Bool?
 
-    /// Bilan de la demande : « 3 fichiers modifiés · +120 −40 · tests OK », ou `nil` sans changement.
+    /// Bilan de la demande : « 3 fichiers · +120 −40 · tests ✓ », ou `nil` sans changement.
     var changeSummary: String? {
         var parts: [String] = []
         if !editedFiles.isEmpty {
             let count = editedFiles.count
-            parts.append(count == 1 ? "1 fichier modifié" : "\(count) fichiers modifiés")
-            if linesAdded + linesRemoved > 0 { parts.append("+\(linesAdded) −\(linesRemoved)") }
+            parts.append(count == 1 ? "1 fichier" : "\(count) fichiers")
+            // Court : il tient à droite du titre de la notification.
+            if linesAdded + linesRemoved > 0 {
+                parts.append(linesRemoved > 0 ? "+\(linesAdded) −\(linesRemoved)" : "+\(linesAdded)")
+            }
         }
-        if let testsPassed { parts.append(testsPassed ? "tests OK" : "tests en échec") }
+        if let testsPassed { parts.append(testsPassed ? "tests ✓" : "tests ✗") }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
@@ -122,6 +168,11 @@ final class PendingPermission: Identifiable {
         case deny
         /// Ne rien décider ici : Claude Code poursuit avec sa demande habituelle dans le terminal.
         case terminal
+        /// Plan validé (sortie du mode plan) ; `autoEdits` : les modifications de fichiers ne
+        /// demanderont plus d'autorisation pendant la session.
+        case approvePlan(autoEdits: Bool)
+        /// Plan refusé : Claude reste en mode plan et continue de l'affiner.
+        case refinePlan
     }
 
     let id = UUID()
@@ -158,7 +209,12 @@ final class PendingPermission: Identifiable {
         return ClaudePermissionRules.rule(tool: toolName, input: input).map { [ClaudePermissionRules.update(for: $0)] } ?? []
     }
 
-    var canAllowAlways: Bool { !alwaysRules.isEmpty }
+    var canAllowAlways: Bool { !isPlan && !alwaysRules.isEmpty }
+
+    /// Claude Code propose son plan et attend ton feu vert pour sortir du mode plan.
+    var isPlan: Bool { toolName == "ExitPlanMode" }
+    /// Le plan proposé (Markdown).
+    var plan: String? { (input["plan"] as? String).flatMap { $0.isEmpty ? nil : $0 } }
 
     /// Ce que « Toujours » autorisera, lisible (« Bash(npm test:*) »).
     var alwaysDescription: String? { ClaudePermissionRules.describe(alwaysRules) }

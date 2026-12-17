@@ -64,9 +64,20 @@ final class ClaudeBriefing {
     private func runIfDue() {
         let now = Date()
         guard isEnabled(), Self.isDue(now: now, lastDay: UserDefaults.standard.string(forKey: Self.lastDayKey)) else { return }
+        // Une question est en cours dans l'onglet Claude : on ne l'écrase pas, on réessaie plus tard.
+        if ask.isBusy {
+            pending = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(600))
+                guard let self else { return }
+                self.pending = nil
+                self.runIfDue()
+            }
+            return
+        }
         let day = context()
         UserDefaults.standard.set(Self.dayKey(now), forKey: Self.lastDayKey)
         guard !day.isEmpty else { return }
-        ask.ask(ClaudePrompts.briefing(day, date: now))
+        // Pas de changement d'onglet : le briefing s'annonce par une notification quand il est prêt.
+        ask.ask(ClaudePrompts.briefing(day, date: now), show: false)
     }
 }

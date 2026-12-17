@@ -2,9 +2,9 @@ import AppKit
 import Observation
 import SwiftUI
 
-/// Appels de l'iPhone sur le Mac (Continuité).
+/// Appels de l'iPhone sur le Mac (Continuité) et appels WhatsApp.
 ///
-/// macOS les annonce par une alerte de FaceTime avec Accepter / Refuser. Encoche la laisse à
+/// macOS les annonce par une alerte (de FaceTime ou de WhatsApp) avec Accepter / Refuser. Encoche la laisse à
 /// l'écran (la fermer refuserait l'appel), la double dans l'encoche avec les mêmes boutons,
 /// puis affiche la durée de l'appel en activité en direct tant que le micro est utilisé.
 @Observable
@@ -17,6 +17,8 @@ final class CallMonitor {
     }
 
     private(set) var state: State = .idle
+    /// L'appel en cours vient de WhatsApp (sinon de l'iPhone).
+    private(set) var isWhatsApp = false
 
     @ObservationIgnored var alerts: AlertCenter?
     @ObservationIgnored var privacy: PrivacyMonitor?
@@ -32,6 +34,7 @@ final class CallMonitor {
             current = call
             if case .ringing(let caller) = state, caller == call.caller { return }
             if case .ongoing = state { return }
+            isWhatsApp = Self.isWhatsApp(call.app)
             state = .ringing(caller: call.caller)
             announce(call)
         } else if case .ringing = state {
@@ -56,14 +59,17 @@ final class CallMonitor {
 
     private func announce(_ call: BannerSuppressor.CallAlert) {
         dismissAlert()
-        // La même annonce relayée depuis FaceTime ferait doublon.
-        alerts?.muteRelayedNotifications(from: "com.apple.FaceTime", for: 30)
+        // La même annonce relayée depuis FaceTime ferait doublon. (Celles de WhatsApp sont déjà
+        // écartées à la lecture : couper l'app ferait perdre les messages reçus pendant l'appel.)
+        let whatsApp = Self.isWhatsApp(call.app)
+        if !whatsApp { alerts?.muteRelayedNotifications(from: "com.apple.FaceTime", for: 30) }
         var alert = NotchAlert(
-            icon: .symbol("phone.fill", .green),
-            source: "Appel",
+            icon: whatsApp ? .app(bundleID: WhatsApp.bundleID) : .symbol("phone.fill", .green),
+            source: whatsApp ? "Appel WhatsApp" : "Appel",
             title: call.caller,
-            body: call.detail ?? "Appel entrant"
+            body: call.detail.map(WhatsApp.clean) ?? "Appel entrant"
         )
+        alert.pulses = true
         var buttons: [NotchAlert.Button] = []
         if call.declineAction != nil {
             buttons.append(.init(label: "Refuser", role: .destructive) { [weak self] in self?.decline() })
@@ -105,7 +111,10 @@ final class CallMonitor {
         dismissAlert()
         current = nil
         state = .idle
+        isWhatsApp = false
     }
+
+    nonisolated static func isWhatsApp(_ app: String) -> Bool { app.localizedCaseInsensitiveContains("WhatsApp") }
 
     private func dismissAlert() {
         if let alertID { alerts?.dismiss(alertID: alertID) }
@@ -121,10 +130,17 @@ struct CollapsedCallView: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             CollapsedActivityLayout(slotWidth: slotWidth) {
-                Image(systemName: "phone.fill")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.green)
-                    .symbolEffect(.wiggle, isActive: isRinging)
+                if calls.isWhatsApp, let icon = Self.whatsAppIcon {
+                    Image(nsImage: icon)
+                        .resizable()
+                        .frame(width: 16, height: 16)
+                        .symbolEffect(.wiggle, isActive: isRinging)
+                } else {
+                    Image(systemName: "phone.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.green)
+                        .symbolEffect(.wiggle, isActive: isRinging)
+                }
             } trailing: {
                 Text(trailingText(at: context.date))
                     .font(.system(size: 11, weight: .semibold).monospacedDigit())
@@ -134,6 +150,11 @@ struct CollapsedCallView: View {
                     .padding(.trailing, 4)
             }
         }
+    }
+
+    private static var whatsAppIcon: NSImage? {
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: WhatsApp.bundleID)
+            .map { NSWorkspace.shared.icon(forFile: $0.path) }
     }
 
     private var isRinging: Bool {

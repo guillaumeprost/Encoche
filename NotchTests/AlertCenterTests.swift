@@ -50,6 +50,34 @@ struct AlertCenterTests {
         #expect(center.current?.title == "Question")
     }
 
+    @Test func expiringRequestsStayAnswerableInHistory() {
+        let center = AlertCenter(historyURL: nil)
+        var answers = 0
+        var invitation = withButton("Invitation") { answers += 1 }
+        invitation.expires = true
+        center.post(invitation)
+        #expect(center.current?.isPersistent == false)
+        center.dismiss()
+        // Partie de l'écran, elle attend encore une réponse dans l'historique ; une seule.
+        let button = try! #require(center.history.first?.buttons.first)
+        center.press(button)
+        #expect(answers == 1)
+        #expect(center.history.first?.buttons.isEmpty == true)
+    }
+
+    @Test func invitationTextSaysWhoWhenAndWhere() {
+        let start = Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: Date())!
+        let text = CalendarController.invitationText(
+            organizer: "Léa", start: start, end: start.addingTimeInterval(1800), isAllDay: false, repeats: true,
+            location: "Salle 2\nLyon")
+        #expect(text.hasPrefix("Invitation de Léa · "))
+        #expect(text.hasSuffix("(série) · Salle 2, Lyon"))
+        let allDay = CalendarController.invitationText(
+            organizer: nil, start: start, end: start, isAllDay: true, repeats: false, location: nil)
+        #expect(allDay.hasPrefix("Invitation · "))
+        #expect(!allDay.contains("–"))
+    }
+
     @Test func requestsCanBeCycled() {
         let center = AlertCenter(historyURL: nil)
         center.post(withButton("Q1"))

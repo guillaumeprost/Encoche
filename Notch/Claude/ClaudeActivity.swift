@@ -38,6 +38,7 @@ enum ClaudeActivity {
             text = "Lance un agent : " + ((input["description"] as? String) ?? "tâche")
         case "TodoWrite": text = "Met à jour son plan"
         case "AskUserQuestion": text = "Te pose une question"
+        case "ExitPlanMode": text = "Te propose son plan"
         case "Skill": text = "Utilise « \((input["skill"] as? String) ?? "une compétence") »"
         case "ToolSearch": text = "Charge des outils"
         default:
@@ -69,6 +70,8 @@ enum ClaudeActivity {
             value = input["url"] as? String
         case "WebSearch":
             value = input["query"] as? String
+        case "ExitPlanMode":
+            value = (input["plan"] as? String).map(ClaudePlanText.preview)
         default:
             value = input["description"] as? String
         }
@@ -252,6 +255,16 @@ enum ClaudeTranscript {
         var cwd: String?
         var lastPrompt: String?
         var lastMessage: String?
+        /// Taille de la conversation à la dernière réponse (tokens envoyés au modèle et produits).
+        var contextTokens: Int?
+        var model: String?
+    }
+
+    /// Tokens qu'occupe la conversation d'après l'usage d'une réponse : tout ce qui a été envoyé
+    /// (cache compris), plus la réponse elle-même, qui fait partie de la suite.
+    nonisolated static func contextTokens(usage: [String: Any]) -> Int {
+        ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"]
+            .reduce(0) { $0 + (usage[$1] as? Int ?? 0) }
     }
 
     /// Seule la fin du fichier est lue : les transcriptions peuvent peser des dizaines de Mo.
@@ -303,9 +316,23 @@ enum ClaudeTranscript {
         var lines = data.split(separator: UInt8(ascii: "\n"))
         if offset > 0, !lines.isEmpty { lines.removeFirst() } // ligne coupée
         for line in lines.reversed() {
-            if info.title != nil && info.lastMessage != nil && info.lastPrompt != nil && info.cwd != nil { break }
+            if info.title != nil && info.lastMessage != nil && info.lastPrompt != nil && info.cwd != nil
+                && info.contextTokens != nil
+            {
+                break
+            }
             guard let entry = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { continue }
             if info.cwd == nil, let cwd = entry["cwd"] as? String { info.cwd = cwd }
+            // La réponse la plus récente de la session (pas d'un sous-agent) donne la taille du contexte.
+            if info.contextTokens == nil, entry["type"] as? String == "assistant", entry["isSidechain"] as? Bool != true,
+                let message = entry["message"] as? [String: Any], let usage = message["usage"] as? [String: Any]
+            {
+                let tokens = contextTokens(usage: usage)
+                if tokens > 0 {
+                    info.contextTokens = tokens
+                    info.model = message["model"] as? String
+                }
+            }
             switch entry["type"] as? String {
             case "custom-title" where info.title == nil:
                 info.title = entry["customTitle"] as? String

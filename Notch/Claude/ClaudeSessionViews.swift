@@ -98,6 +98,11 @@ private struct SessionDetail: View {
                     status
                     if let permission = monitor.permission(for: session.id) {
                         if let diff = permission.diff { DiffPreview(lines: diff) }
+                        if permission.isPlan, let plan = permission.plan {
+                            ClaudePlanView(plan: plan)
+                                .padding(8)
+                                .background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
+                        }
                         permissionButtons(permission)
                     }
                     ForEach(session.agents) { agent in
@@ -122,6 +127,9 @@ private struct SessionDetail: View {
                     }
                     if !session.editedFiles.isEmpty || session.testsPassed != nil {
                         ChangesView(session: session)
+                    }
+                    if session.contextFraction != nil {
+                        ContextView(session: session)
                     }
                 }
                 .padding(.bottom, 4)
@@ -195,7 +203,49 @@ private struct SessionDetail: View {
         }
     }
 
+    @ViewBuilder
     private func permissionButtons(_ permission: PendingPermission) -> some View {
+        if permission.isPlan {
+            planButtons(permission)
+        } else if permission.toolName == "AskUserQuestion",
+            let question = ClaudeCodeMonitor.singleQuestion(in: permission.input)
+        {
+            questionButtons(permission, question: question)
+        } else {
+            toolButtons(permission)
+        }
+    }
+
+    /// Question de Claude : sa question et un bouton par réponse ; « Autre… » pour répondre dans le terminal.
+    private func questionButtons(_ permission: PendingPermission, question: (text: String, options: [String])) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(question.text)
+                .font(.system(size: 12.5, weight: .medium))
+                .fixedSize(horizontal: false, vertical: true)
+            FlowingButtons {
+                smallButton("Autre…", color: .primary) {
+                    monitor.decide(permission, .terminal)
+                    monitor.focus(permission.sessionID)
+                }
+                ForEach(Array(question.options.enumerated()), id: \.offset) { index, label in
+                    smallButton(label, color: .claude, filled: index == 0) { monitor.decide(permission, .answer(label)) }
+                }
+            }
+        }
+    }
+
+    /// Plan proposé : « Affiner » (Claude continue de planifier), « Valider », ou « Valider et
+    /// modifier sans demander » (les modifications de fichiers sont acceptées pour la session).
+    private func planButtons(_ permission: PendingPermission) -> some View {
+        FlowingButtons {
+            smallButton("Affiner", color: .primary) { monitor.decide(permission, .refinePlan) }
+            smallButton("Valider, éditions auto", color: .claude) { monitor.decide(permission, .approvePlan(autoEdits: true)) }
+                .help("Claude commence, et modifie les fichiers sans te demander pendant cette session")
+            smallButton("Valider", color: .claude, filled: true) { monitor.decide(permission, .approvePlan(autoEdits: false)) }
+        }
+    }
+
+    private func toolButtons(_ permission: PendingPermission) -> some View {
         HStack(spacing: 6) {
             Spacer(minLength: 0)
             smallButton("Refuser", color: .red) { monitor.decide(permission, .deny) }
@@ -315,6 +365,48 @@ private struct DiffPreview: View {
     }
 }
 
+/// Remplissage du contexte de la session, et tokens qu'elle a consommés.
+private struct ContextView: View {
+    @Environment(ClaudeUsage.self) private var usage
+    let session: ClaudeCodeSession
+
+    var body: some View {
+        let fraction = session.contextFraction ?? 0
+        let tint: Color = fraction >= 0.9 ? .red : fraction >= 0.75 ? .orange : .claude
+        HStack(spacing: 6) {
+            Image(systemName: "gauge.with.dots.needle.50percent")
+                .font(.system(size: 11))
+                .foregroundStyle(.primary.opacity(0.5))
+                .frame(width: 16)
+            Text("Contexte")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.primary.opacity(0.55))
+            Text("\(Int((fraction * 100).rounded())) %")
+                .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                .foregroundStyle(tint)
+            ProgressView(value: fraction)
+                .progressViewStyle(.linear)
+                .tint(tint)
+                .controlSize(.mini)
+            if let path = session.transcriptPath, let totals = usage.sessionTotals[path] {
+                Text(ClaudeUsage.format(totals.total))
+                    .font(.system(size: 11, weight: .medium).monospacedDigit())
+                    .foregroundStyle(.primary.opacity(0.45))
+                    .fixedSize()
+                    .help(
+                        "Tokens consommés par cette session : \(ClaudeUsage.format(totals.output)) écrits, "
+                            + "\(ClaudeUsage.format(totals.input + totals.cacheWrite)) lus, "
+                            + "\(ClaudeUsage.format(totals.cacheRead)) relus en cache")
+            }
+        }
+        .help(
+            session.contextTokens.map {
+                "\(ClaudeUsage.format($0)) tokens sur \(ClaudeUsage.format(session.contextWindow ?? ClaudeCodeSession.contextWindow(model: session.model, tokens: $0)))"
+                    + (fraction >= 0.75 ? " · /compact libère de la place" : "")
+            } ?? "")
+    }
+}
+
 /// Bilan de la demande : fichiers modifiés (un clic les ouvre) et résultat des tests.
 private struct ChangesView: View {
     let session: ClaudeCodeSession
@@ -364,6 +456,18 @@ private struct ChangesView: View {
             }
         }
         .padding(.top, 2)
+    }
+}
+
+/// Boutons qui passent à la ligne quand la place manque (réponses de longueur variable).
+private struct FlowingButtons<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) { content }
+            VStack(alignment: .leading, spacing: 6) { content }
+        }
     }
 }
 

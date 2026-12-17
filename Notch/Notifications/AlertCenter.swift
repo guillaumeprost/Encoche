@@ -24,6 +24,17 @@ struct NotchAlert: Identifiable {
         let action: @MainActor () -> Void
     }
 
+    /// Réponse tapée dans l'encoche (ex. message WhatsApp).
+    struct Reply {
+        enum Outcome { case sent, drafted, failed }
+        let placeholder: String
+        /// Réponses toutes faites, envoyées d'un clic (👍, « J'arrive »…).
+        var suggestions: [String] = []
+        /// Envoie le texte : envoyé, prérempli dans l'app (à envoyer à la main) ou échec
+        /// (le champ reste ouvert).
+        let send: @MainActor (String) async -> Outcome
+    }
+
     var id = UUID()
     let icon: Icon
     /// Nom de l'app ou du module d'origine.
@@ -34,8 +45,30 @@ struct NotchAlert: Identifiable {
     var action: Action?
     /// Une notification avec des boutons attend une réponse : elle reste affichée.
     var buttons: [Button] = []
+    /// Champ de réponse, montré au survol.
+    var reply: Reply?
+    /// Autre titre sous lequel la même notification peut arriver (ex. l'expéditeur d'un message
+    /// de groupe, affiché sous le nom du groupe) : évite de la relayer deux fois.
+    var aliasTitle: String?
+    /// Texte sous lequel elle arrive avec ce titre.
+    var aliasBody: String?
+    /// Conversation d'origine (ex. `whatsapp:<identifiant>`) : les messages suivants de la même
+    /// conversation s'empilent dans cette notification au lieu de défiler un par un.
+    var threadKey: String?
+    /// Nombre de messages empilés (1 : un seul).
+    var stackCount = 1
+    /// La conversation peut être mise en silence une heure (groupes WhatsApp).
+    var canMuteThread = false
+    /// Qui écrit : sa photo ou ses initiales remplacent l'icône de l'app (gardée en pastille).
+    var avatar: AlertAvatar?
+    /// Ondes autour de l'icône (appel qui sonne).
+    var pulses = false
 
-    var isPersistent: Bool { !buttons.isEmpty }
+    /// Malgré ses boutons, la notification s'en va seule et reste dans l'historique, où l'on
+    /// peut encore répondre (invitation de Calendrier).
+    var expires = false
+
+    var isPersistent: Bool { !buttons.isEmpty && !expires }
 }
 
 /// File d'attente des notifications : une seule affichée à la fois, environ 5 secondes,
@@ -44,6 +77,8 @@ struct NotchAlert: Identifiable {
 @MainActor
 final class AlertCenter {
     private static let displayDuration: Duration = .seconds(5)
+    /// Notification à boutons qui s'en va seule : le temps de lire et de choisir.
+    private static let answerableDuration: Duration = .seconds(15)
     private static let afterHoverDuration: Duration = .seconds(2)
     /// Au-delà, une notification restée en file n'a plus d'intérêt.
     private static let maxAge: TimeInterval = 60
@@ -58,6 +93,8 @@ final class AlertCenter {
     private var hoveringSources: Set<ObjectIdentifier> = []
     /// La notification affichée est survolée (elle reste alors à l'écran et se déplie).
     private(set) var isHovered = false
+    /// Une réponse est en cours de saisie : la notification reste affichée.
+    private(set) var isEditing = false
     private var dismissTask: Task<Void, Never>?
 
     /// Fichier de l'historique ; `nil` : rien n'est lu ni écrit (tests).
@@ -94,9 +131,28 @@ final class AlertCenter {
     /// Notifications tues (mode Concentration) : rangées dans l'historique sans s'afficher.
     private var silencedIDs: Set<UUID> = []
 
+    /// Conversations mises en silence, jusqu'à une date : leurs messages vont dans l'historique.
+    private(set) var mutedThreads: [String: Date] = [:]
+
+    /// Fait taire une conversation (groupe trop bavard) : ses messages vont seulement dans
+    /// l'historique jusqu'à la fin du délai. Retire aussi ceux qui attendent leur tour.
+    func muteThread(_ key: String, for seconds: TimeInterval = 3600) {
+        mutedThreads[key] = Date().addingTimeInterval(seconds)
+        queue.removeAll { $0.threadKey == key && !$0.isPersistent }
+        if current?.threadKey == key { dismiss() }
+    }
+
+    func isThreadMuted(_ key: String?) -> Bool {
+        guard let key, let until = mutedThreads[key] else { return false }
+        if until > Date() { return true }
+        mutedThreads[key] = nil
+        return false
+    }
+
     /// `silently` : seulement dans l'historique, comme une notification que la Concentration fait taire.
     func post(_ alert: NotchAlert, silently: Bool = false) {
         if case .app(let bundleID) = alert.icon, let until = mutedApps[bundleID], until > Date() { return }
+        let silently = silently || isThreadMuted(alert.threadKey)
         // Les demandes qui attendent une réponse n'ont pas leur place dans l'historique.
         if !alert.isPersistent {
             history.insert(alert, at: 0)
@@ -108,8 +164,33 @@ final class AlertCenter {
             silencedIDs.insert(alert.id)
             return
         }
+        if stack(alert) { return }
         queue.append(alert)
         if current == nil { showNext() }
+    }
+
+    /// Empile un message sur la notification de la même conversation, affichée ou en attente :
+    /// elle prend le dernier texte et compte les messages. `false` s'il n'y en a pas.
+    private func stack(_ alert: NotchAlert) -> Bool {
+        guard let key = alert.threadKey, !alert.isPersistent else { return false }
+        func merged(into previous: NotchAlert) -> NotchAlert {
+            var next = alert
+            // Même identifiant : la vue reste en place (texte en cours de saisie gardé).
+            next.id = previous.id
+            next.stackCount = previous.stackCount + 1
+            return next
+        }
+        if let shown = current, shown.threadKey == key, !shown.isPersistent {
+            current = merged(into: shown)
+            // Le nouveau message relance l'affichage (sauf survol ou saisie, qui le gardent déjà).
+            if hoveringSources.isEmpty, !isEditing { scheduleDismiss(after: Self.displayDuration) }
+            return true
+        }
+        if let index = queue.firstIndex(where: { $0.threadKey == key && !$0.isPersistent }) {
+            queue[index] = merged(into: queue[index])
+            return true
+        }
+        return false
     }
 
     /// Une notification tue s'affiche quand même en bannière (app autorisée pendant la
@@ -118,7 +199,8 @@ final class AlertCenter {
     func presentSilenced(title: String, within seconds: TimeInterval = 10) -> Bool {
         guard
             let alert = history.first(where: {
-                silencedIDs.contains($0.id) && $0.title == title && Date().timeIntervalSince($0.date) < seconds
+                silencedIDs.contains($0.id) && ($0.title == title || $0.aliasTitle == title)
+                    && Date().timeIntervalSince($0.date) < seconds
             })
         else { return false }
         silencedIDs.remove(alert.id)
@@ -135,19 +217,34 @@ final class AlertCenter {
         guard isHovering != wasHovering, let current, !current.isPersistent else { return }
         if isHovering {
             dismissTask?.cancel()
-        } else {
+        } else if !isEditing {
+            scheduleDismiss(after: Self.afterHoverDuration)
+        }
+    }
+
+    /// Saisie d'une réponse : la notification ne se ferme pas tant que le champ a le focus.
+    func setEditing(_ editing: Bool) {
+        guard editing != isEditing else { return }
+        isEditing = editing
+        guard let current, !current.isPersistent else { return }
+        if editing {
+            dismissTask?.cancel()
+        } else if hoveringSources.isEmpty {
             scheduleDismiss(after: Self.afterHoverDuration)
         }
     }
 
     /// Une notification avec ce titre est-elle arrivée il y a moins de `seconds` secondes ?
     func hasRecent(title: String, within seconds: TimeInterval = 10) -> Bool {
-        history.contains { $0.title == title && Date().timeIntervalSince($0.date) < seconds }
+        history.contains { ($0.title == title || $0.aliasTitle == title) && Date().timeIntervalSince($0.date) < seconds }
     }
 
     /// Même question, avec le même texte.
     func hasRecent(title: String, body: String?, within seconds: TimeInterval = 10) -> Bool {
-        history.contains { $0.title == title && $0.body == body && Date().timeIntervalSince($0.date) < seconds }
+        history.contains {
+            (($0.title == title && $0.body == body) || ($0.aliasTitle == title && $0.aliasBody == body))
+                && Date().timeIntervalSince($0.date) < seconds
+        }
     }
 
     func markAllRead() {
@@ -203,6 +300,10 @@ final class AlertCenter {
 
     func press(_ button: NotchAlert.Button) {
         button.action()
+        // Répondu : plus de boutons dans l'historique.
+        if let index = history.firstIndex(where: { $0.buttons.contains { $0.id == button.id } }) {
+            history[index].buttons = []
+        }
         if current?.buttons.contains(where: { $0.id == button.id }) == true { dismiss() }
     }
 
@@ -216,6 +317,7 @@ final class AlertCenter {
         dismissTask?.cancel()
         hoveringSources.removeAll()
         isHovered = false
+        isEditing = false
         current = nil
         // Laisse l'encoche se replier avant d'afficher la suivante.
         Task { [weak self] in
@@ -230,7 +332,9 @@ final class AlertCenter {
         // Les demandes qui attendent une réponse passent devant.
         let index = queue.firstIndex(where: \.isPersistent) ?? 0
         current = queue.remove(at: index)
-        if current?.isPersistent == false { scheduleDismiss(after: Self.displayDuration) }
+        if let current, !current.isPersistent {
+            scheduleDismiss(after: current.buttons.isEmpty ? Self.displayDuration : Self.answerableDuration)
+        }
     }
 
     private func scheduleDismiss(after duration: Duration) {
@@ -259,6 +363,7 @@ enum HistoryStore {
         var body: String?
         var date: Date
         var openURL: URL?
+        var avatar: AlertAvatar?
     }
 
     private static let colors: [String: Color] = [
@@ -270,6 +375,7 @@ enum HistoryStore {
     static func save(_ alerts: [NotchAlert], to url: URL) {
         let stored = alerts.map { alert -> Stored in
             var item = Stored(id: alert.id, source: alert.source, title: alert.title, body: alert.body, date: alert.date)
+            item.avatar = alert.avatar
             switch alert.icon {
             case .app(let bundleID): item.appBundleID = bundleID
             case .symbol(let name, let color):
@@ -292,6 +398,9 @@ enum HistoryStore {
             let stored = try? JSONDecoder().decode([Stored].self, from: data)
         else { return [] }
         return stored.map { item in
+            var item = item
+            // Anciennes notifications de Messages, attribuées à une extension sans icône.
+            if item.appBundleID == "com.apple.messages.AssistantExtension" { item.appBundleID = IMessage.bundleID }
             let icon: NotchAlert.Icon =
                 item.appBundleID.map { .app(bundleID: $0) }
                 ?? .symbol(item.symbol ?? "bell.fill", item.colorName.flatMap { colors[$0] } ?? .gray)
@@ -300,7 +409,7 @@ enum HistoryStore {
                 ?? item.appBundleID.map { .openApp(bundleID: $0) }
             return NotchAlert(
                 id: item.id, icon: icon, source: item.source, title: item.title,
-                body: item.body, date: item.date, action: action)
+                body: item.body, date: item.date, action: action, avatar: item.avatar)
         }
     }
 }

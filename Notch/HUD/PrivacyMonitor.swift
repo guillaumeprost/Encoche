@@ -12,6 +12,9 @@ final class PrivacyMonitor {
 
     var isActive: Bool { isCameraInUse || isMicrophoneInUse }
 
+    /// Appelé quand la caméra ou le micro change d'état.
+    @ObservationIgnored var onChange: (@MainActor () -> Void)?
+
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var soonTask: Task<Void, Never>?
 
@@ -40,8 +43,10 @@ final class PrivacyMonitor {
     private func refresh() {
         let camera = Self.cameraInUse()
         let microphone = Self.microphoneInUse()
+        let changed = camera != isCameraInUse || microphone != isMicrophoneInUse
         if camera != isCameraInUse { isCameraInUse = camera }
         if microphone != isMicrophoneInUse { isMicrophoneInUse = microphone }
+        if changed { onChange?() }
     }
 
     // MARK: - Caméra (CoreMediaIO)
@@ -81,9 +86,19 @@ final class PrivacyMonitor {
 
     private static func microphoneInUse() -> Bool {
         // Seulement les appareils d'entrée (micros).
-        AudioHardware.devices().contains { device in
+        let deviceRunning = AudioHardware.devices().contains { device in
             AudioHardware.hasInput(device)
                 && AudioHardware.flag(kAudioDevicePropertyDeviceIsRunningSomewhere, on: device) == true
+        }
+        guard deviceRunning else { return false }
+        // Sans compter l'Encoche elle-même : le vu-mètre du micro l'écoute pendant une visio,
+        // sinon l'appel ne se terminerait jamais. (La liste par processus seule ne suffit pas :
+        // l'écoute de « Dis Siri » y figure sans allumer le micro.)
+        guard let processes = AudioHardware.objects(kAudioHardwarePropertyProcessObjectList) else { return true }
+        let me = getpid()
+        return processes.contains { process in
+            let pid: pid_t? = AudioHardware.get(kAudioProcessPropertyPID, on: process)
+            return pid != me && AudioHardware.flag(kAudioProcessPropertyIsRunningInput, on: process) == true
         }
     }
 }

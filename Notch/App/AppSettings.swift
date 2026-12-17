@@ -69,12 +69,70 @@ final class AppSettings {
         didSet { UserDefaults.standard.set(showMeetingActivity, forKey: "showMeetingActivity") }
     }
 
+    /// ⌃⌥M coupe ou réactive le micro de partout ; maintenu, il fait parler micro coupé.
+    var muteShortcut: Bool = UserDefaults.standard.object(forKey: "muteShortcut") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(muteShortcut, forKey: "muteShortcut") }
+    }
+
+    /// Pendant une visio : musique en pause et notifications de macOS rangées sans s'afficher.
+    var callMode: Bool = UserDefaults.standard.object(forKey: "callMode") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(callMode, forKey: "callMode") }
+    }
+
     var showFocusActivity: Bool = UserDefaults.standard.object(forKey: "showFocusActivity") as? Bool ?? true {
         didSet { UserDefaults.standard.set(showFocusActivity, forKey: "showFocusActivity") }
     }
 
     var showBluetoothActivity: Bool = UserDefaults.standard.object(forKey: "showBluetoothActivity") as? Bool ?? true {
         didSet { UserDefaults.standard.set(showBluetoothActivity, forKey: "showBluetoothActivity") }
+    }
+
+    /// Prévenir quand les AirPods (ou un casque) passent sous 20 % puis 10 %.
+    var airPodsLowBattery: Bool = UserDefaults.standard.object(forKey: "airPodsLowBattery") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(airPodsLowBattery, forKey: "airPodsLowBattery") }
+    }
+
+    /// Fichiers reçus par AirDrop posés sur l'Étagère, et annoncés dans l'encoche.
+    var airDropToShelf: Bool = UserDefaults.standard.object(forKey: "airDropToShelf") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(airDropToShelf, forKey: "airDropToShelf") }
+    }
+
+    /// Prévenir quand la mémoire est saturée, en nommant l'app qui en prend le plus.
+    var loadAlerts: Bool = UserDefaults.standard.object(forKey: "loadAlerts") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(loadAlerts, forKey: "loadAlerts") }
+    }
+
+    /// Vu-mètre du micro pendant une visio.
+    var micLevelMeter: Bool = UserDefaults.standard.object(forKey: "micLevelMeter") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(micLevelMeter, forKey: "micLevelMeter") }
+    }
+
+    /// AirPods connectés et leur batterie en haut à gauche de l'encoche ouverte.
+    var showAirPodsChip: Bool = UserDefaults.standard.object(forKey: "showAirPodsChip") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showAirPodsChip, forKey: "showAirPodsChip") }
+    }
+
+    /// VPN en haut à gauche de l'encoche ouverte : ceux qui sont connectés, et leurs interrupteurs.
+    var showVPNChip: Bool = UserDefaults.standard.object(forKey: "showVPNChip") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showVPNChip, forKey: "showVPNChip") }
+    }
+
+    /// Réponses toutes faites (WhatsApp et Messages), envoyées d'un clic sous un message.
+    static let defaultQuickReplies = ["👍", "J'arrive", "Je te rappelle", "Merci !"]
+    var whatsAppQuickReplies: [String] =
+        UserDefaults.standard.stringArray(forKey: "whatsAppQuickReplies") ?? AppSettings.defaultQuickReplies
+    {
+        didSet { UserDefaults.standard.set(whatsAppQuickReplies, forKey: "whatsAppQuickReplies") }
+    }
+
+    /// Messages WhatsApp non lus dans l'encoche ouverte.
+    var showWhatsAppChip: Bool = UserDefaults.standard.object(forKey: "showWhatsAppChip") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showWhatsAppChip, forKey: "showWhatsAppChip") }
+    }
+
+    /// Messages non lus de Messages (iMessage, SMS) dans l'encoche ouverte.
+    var showMessagesChip: Bool = UserDefaults.standard.object(forKey: "showMessagesChip") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showMessagesChip, forKey: "showMessagesChip") }
     }
 
     /// Mode karaoké de l'onglet Musique : paroles synchronisées sous l'encoche repliée.
@@ -97,6 +155,11 @@ final class AppSettings {
         didSet { UserDefaults.standard.set(clickUpDueAlerts, forKey: "clickUpDueAlerts") }
     }
 
+    /// Clique tout seul « Passer » quand YouTube le propose sur une pub (vidéo dans le navigateur).
+    var autoSkipYouTubeAds: Bool = UserDefaults.standard.object(forKey: "autoSkipYouTubeAds") as? Bool ?? false {
+        didSet { UserDefaults.standard.set(autoSkipYouTubeAds, forKey: "autoSkipYouTubeAds") }
+    }
+
     var showTrackChanges: Bool = UserDefaults.standard.object(forKey: "showTrackChanges") as? Bool ?? true {
         didSet { UserDefaults.standard.set(showTrackChanges, forKey: "showTrackChanges") }
     }
@@ -104,6 +167,86 @@ final class AppSettings {
     /// Écran de verrouillage : cadenas dans l'encoche et lecteur de musique.
     var showOnLockScreen: Bool = UserDefaults.standard.object(forKey: "showOnLockScreen") as? Bool ?? true {
         didSet { UserDefaults.standard.set(showOnLockScreen, forKey: "showOnLockScreen") }
+    }
+
+    /// Écran allumé (et Mac éveillé) tant que Claude Code travaille ou t'attend.
+    var keepAwakeForClaude: Bool = UserDefaults.standard.object(forKey: "keepAwakeForClaude") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(keepAwakeForClaude, forKey: "keepAwakeForClaude") }
+    }
+
+    /// Le faire aussi sur batterie (sinon seulement branché sur secteur).
+    var keepAwakeOnBattery: Bool = UserDefaults.standard.object(forKey: "keepAwakeOnBattery") as? Bool ?? false {
+        didSet { UserDefaults.standard.set(keepAwakeOnBattery, forKey: "keepAwakeOnBattery") }
+    }
+
+    /// Scène plein écran de Claude Code par-dessus l'économiseur d'écran.
+    var claudeScreenSaver: Bool = UserDefaults.standard.object(forKey: "claudeScreenSaver") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(claudeScreenSaver, forKey: "claudeScreenSaver") }
+    }
+
+    /// Un son quand une session t'attend ou termine pendant ton absence.
+    var awaySound: Bool = UserDefaults.standard.object(forKey: "awaySound") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(awaySound, forKey: "awaySound") }
+    }
+
+    /// Résumé dans l'encoche à ton retour (fin de l'économiseur, déverrouillage).
+    var awaySummary: Bool = UserDefaults.standard.object(forKey: "awaySummary") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(awaySummary, forKey: "awaySummary") }
+    }
+
+    /// Au réveil, les sessions que la mise en veille du Mac a coupées.
+    var sleepWarning: Bool = UserDefaults.standard.object(forKey: "sleepWarning") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(sleepWarning, forKey: "sleepWarning") }
+    }
+
+    /// Scène de l'économiseur plus sombre la nuit (22 h – 7 h).
+    var screenSaverNightDim: Bool = UserDefaults.standard.object(forKey: "screenSaverNightDim") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(screenSaverNightDim, forKey: "screenSaverNightDim") }
+    }
+
+    /// Notification sur le téléphone (ntfy) quand Claude t'attend ou termine pendant ton absence.
+    var phoneNotifications: Bool = UserDefaults.standard.object(forKey: "phoneNotifications") as? Bool ?? false {
+        didSet { UserDefaults.standard.set(phoneNotifications, forKey: "phoneNotifications") }
+    }
+
+    /// Une session arrêtée par la limite d'utilisation reprend quand elle est levée.
+    var resumeAfterQuota: Bool = UserDefaults.standard.object(forKey: "resumeAfterQuota") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(resumeAfterQuota, forKey: "resumeAfterQuota") }
+    }
+
+    /// Alerte quand deux sessions Claude modifient le même fichier.
+    var conflictAlerts: Bool = UserDefaults.standard.object(forKey: "conflictAlerts") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(conflictAlerts, forKey: "conflictAlerts") }
+    }
+
+    /// Alerte quand une session Claude au travail ne fait plus rien depuis 10 minutes.
+    var silenceAlerts: Bool = UserDefaults.standard.object(forKey: "silenceAlerts") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(silenceAlerts, forKey: "silenceAlerts") }
+    }
+
+    /// Journal de Claude dans l'encoche en fin de journée.
+    var claudeJournal: Bool = UserDefaults.standard.object(forKey: "claudeJournal") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(claudeJournal, forKey: "claudeJournal") }
+    }
+
+    /// Heure à partir de laquelle le journal s'affiche.
+    var claudeJournalHour: Int = UserDefaults.standard.object(forKey: "claudeJournalHour") as? Int ?? 18 {
+        didSet { UserDefaults.standard.set(claudeJournalHour, forKey: "claudeJournalHour") }
+    }
+
+    /// Répondre aux demandes d'autorisation depuis le téléphone (sujet ntfy protégé seulement).
+    var phoneApprovals: Bool = UserDefaults.standard.object(forKey: "phoneApprovals") as? Bool ?? false {
+        didSet { UserDefaults.standard.set(phoneApprovals, forKey: "phoneApprovals") }
+    }
+
+    /// Serveur ntfy.
+    var phoneServer: String = UserDefaults.standard.string(forKey: "phoneServer") ?? "https://ntfy.sh" {
+        didSet { UserDefaults.standard.set(phoneServer, forKey: "phoneServer") }
+    }
+
+    /// Sujet ntfy auquel le téléphone est abonné.
+    var phoneTopic: String = UserDefaults.standard.string(forKey: "phoneTopic") ?? "" {
+        didSet { UserDefaults.standard.set(phoneTopic, forKey: "phoneTopic") }
     }
 
     var lockScreenMusic: Bool = UserDefaults.standard.object(forKey: "lockScreenMusic") as? Bool ?? true {

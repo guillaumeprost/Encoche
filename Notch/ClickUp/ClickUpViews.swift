@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// Onglet ClickUp : mes tâches du jour (à cocher), l'activité récente et mes notifications.
+/// Onglet ClickUp : mes tâches du jour (à cocher), l'activité récente, le chat et mes notifications.
 struct ClickUpTab: View {
     @Environment(ClickUpController.self) private var clickUp
+    @Environment(ClickUpChat.self) private var chat
     @Environment(AppSettings.self) private var settings
     @Environment(AlertCenter.self) private var alerts
 
@@ -24,35 +25,61 @@ struct ClickUpTab: View {
             AccessPrompt(symbol: Self.symbol, message: message, button: "Réessayer") { clickUp.refresh() }
         default:
             VStack(alignment: .leading, spacing: 10) {
-                header
-                switch clickUp.section {
-                case .todo:
-                    ClickUpTaskList(large: true)
-                    NewClickUpTaskField()
-                case .activity:
-                    ClickUpActivityList()
-                case .notifications:
-                    ClickUpNotificationList(notifications: notifications)
+                if clickUp.schedulingTask != nil {
+                    ClickUpScheduleEditor().transition(Self.panelTransition)
+                } else if clickUp.breakdown != nil {
+                    ClickUpBreakdownView().transition(Self.panelTransition)
+                } else {
+                    header
+                    if let notice = clickUp.notice { ClickUpNoticeBar(notice: notice) }
+                    // Chaque section glisse depuis le côté de son bouton.
+                    VStack(alignment: .leading, spacing: 10) {
+                        switch clickUp.section {
+                        case .todo:
+                            ClickUpTaskList(large: true)
+                            NewClickUpTaskField()
+                        case .activity:
+                            ClickUpActivityList()
+                        case .chat:
+                            ClickUpChatView()
+                        case .notifications:
+                            ClickUpNotificationList(notifications: notifications)
+                        }
+                    }
+                    .id(clickUp.section)
+                    .transition(.push(from: sectionForward ? .trailing : .leading).combined(with: .opacity))
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .clipped()
                 }
             }
             .foregroundStyle(.primary)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .animation(.snappy, value: clickUp.notice)
+            .animation(.snappy, value: clickUp.schedulingTask?.id)
+            .animation(.snappy, value: clickUp.breakdown == nil)
+
+            .task { await chat.refreshChannels(unlessWithin: 60) }
         }
     }
 
     static let symbol = NotchTab.clickUp.symbol
+    /// Les panneaux (date, découpage) arrivent par la droite, comme une page suivante.
+    static let panelTransition = AnyTransition.asymmetric(
+        insertion: .move(edge: .trailing).combined(with: .opacity),
+        removal: .move(edge: .trailing).combined(with: .opacity))
+
+    /// La section choisie est à droite de la précédente.
+    @State private var sectionForward = true
 
     private var header: some View {
         HStack(spacing: 6) {
-            @Bindable var clickUp = clickUp
-            Picker("Section", selection: $clickUp.section) {
-                ForEach(ClickUpController.Section.allCases) { section in
-                    Text(sectionTitle(section)).tag(section)
-                }
+            ClickUpSectionBar(
+                counts: [.todo: clickUp.pendingCount, .chat: chat.newCount, .notifications: notifications.count]
+            ) { section in
+                let all = ClickUpController.Section.allCases
+                sectionForward = (all.firstIndex(of: section) ?? 0) > (all.firstIndex(of: clickUp.section) ?? 0)
+                withAnimation(.snappy) { clickUp.section = section }
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
             Spacer(minLength: 0)
             if clickUp.section == .todo, !clickUp.customStatuses.isEmpty {
                 InProgressStatusesMenu()
@@ -68,15 +95,6 @@ struct ClickUpTab: View {
             .help("Ouvrir ClickUp")
         }
         .animation(.snappy, value: clickUp.pendingCount)
-    }
-
-    /// Avec le nombre de tâches à faire.
-    private func sectionTitle(_ section: ClickUpController.Section) -> String {
-        switch section {
-        case .todo where clickUp.pendingCount > 0: "\(section.label) · \(clickUp.pendingCount)"
-        case .notifications where !notifications.isEmpty: "\(section.label) · \(notifications.count)"
-        default: section.label
-        }
     }
 }
 
@@ -152,11 +170,12 @@ private struct ClickUpActivityRow: View {
     @State private var hovering = false
 
     var body: some View {
-        HStack(spacing: 9) {
+        HStack(alignment: .top, spacing: 9) {
             Circle()
                 .fill(task.statusColor)
                 .frame(width: 9, height: 9)
                 .padding(.horizontal, 4)
+                .padding(.top, 5)
             VStack(alignment: .leading, spacing: 1) {
                 Text(task.name)
                     .font(.system(size: 13.5, weight: .medium))
@@ -165,9 +184,21 @@ private struct ClickUpActivityRow: View {
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(.primary.opacity(0.5))
                     .lineLimit(1)
+                if let comment = clickUp.latestComments[task.id] {
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Image(systemName: comment.mentionsMe ? "at" : "text.bubble")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(comment.mentionsMe ? Color.clickUp : .primary.opacity(0.45))
+                        Text("\(comment.author) : \(comment.text.replacingOccurrences(of: "\n", with: " "))")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.primary.opacity(comment.mentionsMe ? 0.85 : 0.6))
+                            .lineLimit(2)
+                    }
+                    .help(comment.mentionsMe ? "Tu es mentionné" : "Dernier commentaire")
+                }
             }
             Spacer(minLength: 8)
-            if let updated = task.updated {
+            if let updated = clickUp.latestComments[task.id]?.date ?? task.updated {
                 Text(updated, format: .relative(presentation: .numeric, unitsStyle: .abbreviated))
                     .font(.system(size: 11, weight: .medium).monospacedDigit())
                     .foregroundStyle(.primary.opacity(0.45))
@@ -223,24 +254,42 @@ private struct EmptyClickUpState: View {
     }
 }
 
-/// Champ pour créer une tâche pour aujourd'hui, avec le choix de la liste à gauche.
+/// Champ pour créer une tâche, avec le choix de la liste à gauche. La date, l'heure, la priorité
+/// et la liste se tapent dans le nom (« demain 14h !urgent #Mobile ») ; sans date : aujourd'hui.
 private struct NewClickUpTaskField: View {
     @Environment(ClickUpController.self) private var clickUp
     @State private var name = ""
     @State private var failed = false
+    /// Le champ tremble quand la tâche n'a pas pu être créée.
+    @State private var shakes = 0
     @FocusState private var focused: Bool
 
+    private var draft: ClickUpDraft { ClickUpQuickAdd.parse(name, lists: clickUp.lists) }
+    /// Une liste est choisie, à gauche ou par « #… ».
+    private var hasList: Bool { clickUp.targetList != nil || draft.list != nil }
+
     var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if draft.hasOptions, !name.isEmpty {
+                ClickUpDraftChips(draft: draft)
+                    .padding(.horizontal, 10)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            field
+        }
+        .animation(.snappy, value: draft.hasOptions)
+    }
+
+    private var field: some View {
         HStack(spacing: 8) {
             listMenu
             TextField(
-                clickUp.targetList == nil ? "Choisis d'abord une liste…" : "Nouvelle tâche pour aujourd'hui…",
+                clickUp.targetList == nil ? "Tâche #liste (demain 14h !urgent)…" : "Nouvelle tâche (demain 14h !urgent #liste)…",
                 text: $name
             )
             .textFieldStyle(.plain)
             .font(.system(size: 13.5))
             .focused($focused)
-            .disabled(clickUp.targetList == nil)
             .onSubmit(create)
             .onExitCommand { focused = false }
             .onChange(of: name) { failed = false }
@@ -252,19 +301,25 @@ private struct NewClickUpTaskField: View {
             }
             if clickUp.isCreating {
                 ProgressView().controlSize(.small)
-            } else if !name.trimmingCharacters(in: .whitespaces).isEmpty, clickUp.targetList != nil {
+            } else if !draft.name.isEmpty, hasList {
                 Button(action: create) {
                     Image(systemName: "arrow.up.circle.fill")
                         .font(.system(size: 17))
                         .foregroundStyle(Color.clickUp)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(ClickUpPressStyle())
+                .transition(.scale.combined(with: .opacity))
                 .help("Créer la tâche")
             }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(Capsule().fill(.primary.opacity(0.08)))
+        .background(Capsule().fill(.primary.opacity(focused ? 0.11 : 0.08)))
+        .overlay(Capsule().strokeBorder(Color.clickUp.opacity(focused ? 0.5 : 0), lineWidth: 1))
+        .modifier(ClickUpShake(trigger: shakes))
+        .animation(.snappy(duration: 0.2), value: focused)
+        .animation(.snappy(duration: 0.2), value: draft.name.isEmpty)
+        .animation(.snappy(duration: 0.2), value: clickUp.isCreating)
         .onAppear {
             clickUp.loadListsIfNeeded()
             if clickUp.wantsNewTaskFocus {
@@ -297,6 +352,8 @@ private struct NewClickUpTaskField: View {
                     }
                 }
             }
+            Divider()
+            Button("Actualiser les listes", systemImage: "arrow.clockwise") { clickUp.loadListsIfNeeded(force: true) }
         } label: {
             HStack(spacing: 3) {
                 Image(systemName: "plus")
@@ -310,16 +367,17 @@ private struct NewClickUpTaskField: View {
         .menuStyle(.button)
         .buttonStyle(.plain)
         .fixedSize()
-        .help("Liste où créer la tâche")
+        .help("Liste où créer la tâche (ou « #nom » dans le texte)")
     }
 
     private func create() {
         let text = name
         Task {
-            if await clickUp.createTask(named: text) {
+            if await clickUp.createTask(from: text) {
                 if name == text { name = "" }
             } else {
                 failed = true
+                shakes += 1
             }
         }
     }
@@ -386,6 +444,11 @@ private struct ClickUpTaskList: View {
     @Environment(ClickUpController.self) private var clickUp
     let large: Bool
 
+    /// Une tâche arrive d'en haut et part en glissant sur le côté (reportée, terminée ailleurs…).
+    static let rowTransition = AnyTransition.asymmetric(
+        insertion: .move(edge: .top).combined(with: .opacity),
+        removal: .move(edge: .trailing).combined(with: .opacity))
+
     var body: some View {
         let (late, current) = ClickUpController.split(clickUp.tasks, now: Date())
         if clickUp.tasks.isEmpty || (!large && current.isEmpty) {
@@ -395,6 +458,7 @@ private struct ClickUpTaskList: View {
                 } else {
                     Image(systemName: "checkmark.circle")
                         .font(.system(size: large ? 20 : 15))
+                        .symbolEffect(.bounce, value: clickUp.tasks.isEmpty)
                     Text(clickUp.tasks.isEmpty ? "Rien à faire" : "Rien pour aujourd'hui")
                         .font(.system(size: large ? 12 : 11))
                 }
@@ -410,6 +474,7 @@ private struct ClickUpTaskList: View {
                             if clickUp.showsLateTasks {
                                 ForEach(late) { task in
                                     ClickUpTaskRow(task: task, now: context.date, large: large)
+                                        .transition(Self.rowTransition)
                                 }
                             }
                         }
@@ -422,12 +487,13 @@ private struct ClickUpTaskList: View {
                         }
                         ForEach(current) { task in
                             ClickUpTaskRow(task: task, now: context.date, large: large)
+                                .transition(Self.rowTransition)
                         }
                     }
                 }
                 .scrollIndicators(.never)
             }
-            .animation(.snappy, value: clickUp.tasks)
+            .animation(.spring(response: 0.35, dampingFraction: 0.82), value: clickUp.tasks)
             .animation(.snappy, value: clickUp.showsLateTasks)
         }
     }
@@ -476,6 +542,7 @@ private struct LateGroupHeader: View {
 
 private struct ClickUpTaskRow: View {
     @Environment(ClickUpController.self) private var clickUp
+    @Environment(ClaudeCodeMonitor.self) private var claudeCode
     let task: ClickUpTask
     let now: Date
     let large: Bool
@@ -483,23 +550,7 @@ private struct ClickUpTaskRow: View {
 
     var body: some View {
         HStack(spacing: large ? 9 : 6) {
-            Button {
-                clickUp.toggle(task)
-            } label: {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(task.statusColor, lineWidth: 1.5)
-                    if task.isCompleted {
-                        Image(systemName: "checkmark")
-                            .font(.system(size: large ? 9 : 8, weight: .heavy))
-                            .foregroundStyle(task.statusColor)
-                    }
-                }
-                .frame(width: large ? 16 : 13, height: large ? 16 : 13)
-                .padding(2)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help(task.isCompleted ? "Rendre son statut à la tâche" : "Marquer comme terminée")
+            ClickUpCheckbox(checked: task.isCompleted, color: task.statusColor, large: large) { clickUp.toggle(task) }
 
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 4) {
@@ -518,32 +569,108 @@ private struct ClickUpTaskRow: View {
                         .font(.system(size: large ? 11.5 : 10, weight: .medium).monospacedDigit())
                         .foregroundStyle(task.isOverdue(now: now) ? Color.red : .primary.opacity(0.5))
                         .lineLimit(1)
+                        .contentTransition(.numericText())
                 }
             }
             Spacer(minLength: 0)
+            if let tracking = clickUp.tracking, tracking.taskID == task.id {
+                ClickUpTrackingBadge(tracking: tracking, now: now, large: large)
+                    .transition(.scale(scale: 0.5).combined(with: .opacity))
+            }
+            // Au survol : reporter à demain, le chrono, et le reste du menu.
+            if large, hovering, !task.isCompleted {
+                HStack(spacing: 4) {
+                    ClickUpHoverButton(symbol: "sunrise", help: "Reporter à demain", tint: .orange) {
+                        withAnimation(.snappy) { clickUp.postpone(task, to: .tomorrow) }
+                    }
+                    if clickUp.tracking?.taskID != task.id {
+                        ClickUpHoverButton(symbol: "stopwatch", help: "Lancer le chrono ClickUp", tint: .clickUp) {
+                            withAnimation(.snappy) { clickUp.startTracking(task) }
+                        }
+                    }
+                    Menu {
+                        menu
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(.primary.opacity(0.6))
+                            .frame(width: 22, height: 22)
+                            .background(Circle().fill(Color.primary.opacity(0.07)))
+                            .contentShape(Circle())
+                    }
+                    .plainMenu()
+                    .help("Statut, report, Pomodoro, Claude…")
+                }
+                .transition(.move(edge: .trailing).combined(with: .opacity))
+            }
         }
         .padding(.vertical, large ? 4 : 2)
         .padding(.horizontal, 4)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(.primary.opacity(hovering ? 0.08 : 0))
-        )
+        .clickUpHighlight(clickUp.highlightedTaskID == task.id, hovering: hovering)
         .opacity(task.isCompleted ? 0.45 : 1)
         .contentShape(Rectangle())
-        .onHover { hovering = $0 }
+        .onHover { over in withAnimation(.snappy(duration: 0.2)) { hovering = over } }
+        .animation(.snappy, value: clickUp.tracking?.taskID)
         .onTapGesture { clickUp.open(task) }
         .help("Ouvrir dans ClickUp")
-        .contextMenu {
-            Section("Reporter") {
-                ForEach(ClickUpController.Postponement.allCases) { postponement in
-                    Button(postponement.label, systemImage: postponement.symbol) {
-                        withAnimation(.snappy) { clickUp.postpone(task, to: postponement) }
+        .contextMenu { menu }
+    }
+
+    @ViewBuilder
+    private var menu: some View {
+        let statuses = clickUp.statuses(for: task)
+        if !statuses.isEmpty {
+            Menu {
+                ForEach(statuses) { status in
+                    Button {
+                        withAnimation(.snappy) { clickUp.setStatus(task, to: status) }
+                    } label: {
+                        if status.name == task.status {
+                            Label(status.name, systemImage: "checkmark")
+                        } else {
+                            Text(status.name)
+                        }
                     }
                 }
+            } label: {
+                Label("Statut", systemImage: "circle.dashed")
             }
-            Divider()
-            Button("Ouvrir dans ClickUp", systemImage: "arrow.up.forward.app") { clickUp.open(task) }
         }
+        Section("Reporter") {
+            ForEach(ClickUpController.Postponement.allCases) { postponement in
+                Button(postponement.label, systemImage: postponement.symbol) {
+                    withAnimation(.snappy) { clickUp.postpone(task, to: postponement) }
+                }
+            }
+            Button("Choisir une date…", systemImage: "calendar") { withAnimation(.snappy) { clickUp.schedulingTask = task } }
+        }
+        Section("Temps") {
+            Button("Pomodoro sur cette tâche", systemImage: "brain.head.profile") { clickUp.startPomodoro(on: task) }
+            if clickUp.tracking?.taskID == task.id {
+                Button("Arrêter le chrono", systemImage: "stop.circle") { clickUp.stopTracking() }
+            } else {
+                Button("Lancer le chrono", systemImage: "stopwatch") { clickUp.startTracking(task) }
+            }
+        }
+        Section("Claude") {
+            Button("Résumer", systemImage: "text.alignleft") { clickUp.summarize(task) }
+            Button("Découper en sous-tâches", systemImage: "list.bullet.indent") {
+                withAnimation(.snappy) { clickUp.breakDown(task) }
+            }
+            Menu {
+                ForEach(claudeCode.recentProjects.prefix(6), id: \.self) { cwd in
+                    Button(ClaudeCodeSession.projectName(for: cwd)) { clickUp.startClaudeSession(on: task, in: cwd) }
+                }
+                if !claudeCode.recentProjects.isEmpty { Divider() }
+                Button("Choisir un dossier…") {
+                    if let cwd = ClaudeTabField.chooseFolder() { clickUp.startClaudeSession(on: task, in: cwd) }
+                }
+            } label: {
+                Label("Démarrer avec Claude Code", systemImage: "terminal")
+            }
+        }
+        Divider()
+        Button("Ouvrir dans ClickUp", systemImage: "arrow.up.forward.app") { clickUp.open(task) }
     }
 
     /// Échéance (ou retard), puis dans l'onglet le statut et la liste.

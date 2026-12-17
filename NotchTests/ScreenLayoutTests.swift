@@ -93,4 +93,15 @@ struct ScreenLayoutTests {
         #expect(ScreenLayout.coveredDisplays(screens: screens, windows: almost) == [1])
         #expect(ScreenLayout.coveredDisplays(screens: screens, windows: []).isEmpty)
     }
+
+    @Test func fullScreenSpaces() {
+        let uuids = [1: "AAAA-1", 2: "BBBB-2"]
+        // Vidéo plein écran sur le MacBook, bureau ordinaire sur l'écran externe.
+        #expect(ScreenLayout.fullScreenSpaceDisplays(currentSpaceTypes: ["aaaa-1": 4, "BBBB-2": 0], displayUUIDs: uuids) == [1])
+        // Écrans qui partagent leurs bureaux.
+        #expect(ScreenLayout.fullScreenSpaceDisplays(currentSpaceTypes: ["Main": 4], displayUUIDs: uuids) == [1, 2])
+        #expect(ScreenLayout.fullScreenSpaceDisplays(currentSpaceTypes: ["Main": 0], displayUUIDs: uuids).isEmpty)
+        // SkyLight illisible : rien.
+        #expect(ScreenLayout.fullScreenSpaceDisplays(currentSpaceTypes: [:], displayUUIDs: uuids).isEmpty)
+    }
 }

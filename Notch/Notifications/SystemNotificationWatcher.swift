@@ -43,10 +43,21 @@ final class SystemNotificationWatcher {
     /// La Concentration fait taire les notifications : elles vont seulement dans l'historique.
     /// Celles qu'elle laisse passer s'affichent en bannière et sont montrées par le relais des bannières.
     private let isSilenced: () -> Bool
+    /// Messages, groupes, réponse et non lus de WhatsApp.
+    private let whatsApp: WhatsApp?
+    /// Conversations, réponse et non lus de Messages.
+    private let iMessage: IMessage?
+    /// Invitation de Calendrier sans réponse qui porte ce titre, avec ses boutons.
+    @ObservationIgnored var invitation: ((String) -> NotchAlert?)?
 
-    init(alerts: AlertCenter, settings: AppSettings, isSilenced: @escaping () -> Bool = { false }) {
+    init(
+        alerts: AlertCenter, settings: AppSettings, whatsApp: WhatsApp? = nil, iMessage: IMessage? = nil,
+        isSilenced: @escaping () -> Bool = { false }
+    ) {
         self.alerts = alerts
         self.settings = settings
+        self.whatsApp = whatsApp
+        self.iMessage = iMessage
         self.isSilenced = isSilenced
 
         connect()
@@ -90,6 +101,8 @@ final class SystemNotificationWatcher {
             if ticks % 5 == 0 { connect() }
             return
         }
+        ticks += 1
+        if ticks % 2 == 0 { readBadges() }
         guard settings.mirrorSystemNotifications else {
             // Désactivé : on avance le repère pour ne pas tout rejouer en réactivant.
             if let latest = Self.latestDate(db) { lastDate = latest }
@@ -128,9 +141,10 @@ final class SystemNotificationWatcher {
             // Notification antérieure au lancement (simple mise à jour d'une ancienne) : on l'ignore.
             guard let data = Self.blob(statement, column: 1), date >= startDate else { continue }
             // Déjà relayée depuis sa bannière (lue avant d'arriver dans la base) : pas de doublon.
-            guard let alert = makeAlert(from: data), !alerts.hasRecent(title: alert.title, body: alert.body)
+            guard let decoded = makeAlert(from: data), !alerts.hasRecent(title: decoded.alert.title, body: decoded.alert.body)
             else { continue }
-            alerts.post(alert, silently: isSilenced())
+            if let alias = decoded.alert.aliasTitle, alerts.hasRecent(title: alias, body: decoded.bannerBody) { continue }
+            alerts.post(decoded.alert, silently: isSilenced())
         }
     }
 
@@ -154,29 +168,170 @@ final class SystemNotificationWatcher {
         return sqlite3_column_double(statement, 0)
     }
 
+    /// Pastilles de WhatsApp et de Messages (messages non lus), enregistrées par macOS dans la base.
+    private func readBadges() {
+        if let whatsApp {
+            let badge = badge(of: WhatsApp.bundleID)
+            if whatsApp.unread != badge { whatsApp.unread = badge }
+        }
+        if let iMessage {
+            let badge = badge(of: IMessage.bundleID)
+            if iMessage.unread != badge { iMessage.unread = badge }
+        }
+    }
+
+    private func badge(of bundleID: String) -> Int {
+        var statement: OpaquePointer?
+        let sql = "SELECT IFNULL(badge, 0) FROM app WHERE identifier = ? COLLATE NOCASE"
+        guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else { return 0 }
+        defer { sqlite3_finalize(statement) }
+        let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+        sqlite3_bind_text(statement, 1, bundleID, -1, transient)
+        return sqlite3_step(statement) == SQLITE_ROW ? Int(sqlite3_column_int(statement, 0)) : 0
+    }
+
     // MARK: - Décodage
 
-    private func makeAlert(from data: Data) -> NotchAlert? {
+    /// Notification lue, et le texte que montrerait sa bannière (pour reconnaître un doublon).
+    private struct Decoded {
+        var alert: NotchAlert
+        var bannerBody: String?
+    }
+
+    private func makeAlert(from data: Data) -> Decoded? {
         guard let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
             let bundleID = plist["app"] as? String,
             bundleID != Bundle.main.bundleIdentifier,
             let request = plist["req"] as? [String: Any]
         else { return nil }
 
+        if bundleID.caseInsensitiveCompare(WhatsApp.bundleID) == .orderedSame, let whatsApp {
+            return makeWhatsAppAlert(WhatsApp.message(from: request), whatsApp: whatsApp)
+        }
+        if bundleID.caseInsensitiveCompare(IMessage.bundleID) == .orderedSame,
+            let alert = iMessageAlert(
+                title: request["titl"] as? String, subtitle: request["subt"] as? String,
+                body: request["body"] as? String, thread: request["thre"] as? String)
+        {
+            return Decoded(alert: alert, bannerBody: alert.aliasBody)
+        }
+
         let title = (request["titl"] as? String)?.trimmed
         let subtitle = (request["subt"] as? String)?.trimmed
         let body = (request["body"] as? String)?.trimmed
         guard title?.isEmpty == false || body?.isEmpty == false else { return nil }
 
+        if bundleID == CalendarController.calendarBundleID, let title, let alert = invitation?(title) {
+            return Decoded(alert: alert, bannerBody: body)
+        }
+
         let appName = name(of: bundleID)
         let text = [subtitle, body].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-        return NotchAlert(
+        let alert = NotchAlert(
             icon: .app(bundleID: bundleID),
             source: appName,
             title: title?.isEmpty == false ? title! : appName,
             body: text.isEmpty ? nil : text,
             action: .openApp(bundleID: bundleID)
         )
+        return Decoded(alert: alert, bannerBody: body)
+    }
+
+    /// Message WhatsApp : le groupe en titre (« Léa : … » en texte), un clic ouvre la
+    /// conversation, et un champ permet d'y répondre. Les appels qui sonnent sont montrés
+    /// par le suivi des appels (avec Répondre / Refuser), pas ici.
+    private func makeWhatsAppAlert(_ message: WhatsApp.Message, whatsApp: WhatsApp) -> Decoded? {
+        guard !message.isIncomingCall, let title = message.title ?? message.text else { return nil }
+        let phone = message.canReply ? message.phone : nil
+        var alert = NotchAlert(
+            icon: .app(bundleID: WhatsApp.bundleID),
+            source: "WhatsApp",
+            title: title,
+            body: message.title == nil ? nil : message.body,
+            action: phone.flatMap { WhatsApp.chatURL(phone: $0) }.map { .openURL($0) } ?? .openApp(bundleID: WhatsApp.bundleID)
+        )
+        if message.isGroup, message.group != nil {
+            alert.aliasTitle = message.sender
+            alert.aliasBody = message.text
+        }
+        if let thread = message.chatID ?? message.title { alert.threadKey = "whatsapp:\(thread)" }
+        alert.canMuteThread = message.isGroup
+        alert.avatar = AlertAvatar(
+            name: message.sender, isGroup: message.isGroup, handle: message.phone, whatsAppID: message.chatID)
+        if let phone {
+            let name = message.sender ?? "WhatsApp"
+            alert.reply = NotchAlert.Reply(
+                placeholder: "Répondre à \(name)…", suggestions: settings.whatsAppQuickReplies
+            ) { [weak whatsApp] text in
+                switch await whatsApp?.reply(text, phone: phone) {
+                case .sent: .sent
+                case .drafted: .drafted
+                case .failed, nil: .failed
+                }
+            }
+        }
+        return Decoded(alert: alert, bannerBody: message.text)
+    }
+
+    /// Alerte d'un message lu dans sa bannière (WhatsApp ou Messages) ; `nil` pour une autre app.
+    func messageAlert(from content: BannerSuppressor.Content) -> NotchAlert? {
+        guard let title = content.title else { return nil }
+        guard content.app.localizedCaseInsensitiveContains("WhatsApp") else {
+            return iMessageAlert(
+                title: title, subtitle: content.subtitle, body: content.body, isSummary: content.isSummary)
+        }
+        guard let whatsApp else { return nil }
+        let message = WhatsApp.message(
+            title: title, subtitle: content.subtitle, body: content.body, isSummary: content.isSummary)
+        var alert = makeWhatsAppAlert(message, whatsApp: whatsApp)?.alert
+        // La même bannière relue ne compte pas deux fois.
+        alert?.aliasTitle = title
+        alert?.aliasBody = content.body
+        return alert
+    }
+
+    /// Message de Messages : le groupe en titre (« Léa : … » en texte), un clic ouvre la
+    /// conversation, et un champ y répond sans ouvrir Messages (groupes compris).
+    ///
+    /// Sert aux deux chemins : la base des notifications et, le plus souvent, la bannière.
+    func iMessageAlert(
+        title: String?, subtitle: String?, body: String?, thread: String? = nil, isSummary: Bool = false
+    ) -> NotchAlert? {
+        let chat =
+            isSummary
+            ? IMessage.findSummarizedChat(sender: title) : IMessage.findChat(thread: thread, text: body)
+        guard let iMessage,
+            let message = IMessage.message(
+                title: title, subtitle: subtitle, body: isSummary ? chat?.text ?? body : body, chat: chat)
+        else { return nil }
+        let url = message.contact.flatMap(IMessage.chatURL(contact:))
+        var alert = NotchAlert(
+            icon: .app(bundleID: IMessage.bundleID),
+            source: "Messages",
+            title: message.title,
+            body: message.body,
+            action: url.map { .openURL($0) } ?? .openApp(bundleID: IMessage.bundleID)
+        )
+        alert.aliasTitle = message.bannerTitle
+        alert.aliasBody = body?.trimmed
+        if let chat = message.chat {
+            alert.threadKey = "imessage:\(chat.guid)"
+        } else {
+            alert.threadKey = "imessage:\(message.title)"
+        }
+        alert.canMuteThread = message.isGroup
+        alert.avatar = AlertAvatar(
+            name: message.sender, isGroup: message.isGroup, handle: message.chat?.sender ?? message.contact,
+            messagesChatID: message.chat?.guid)
+        if let chat = message.chat {
+            let name = message.isGroup ? message.title : (message.bannerTitle ?? message.title)
+            alert.reply = NotchAlert.Reply(
+                placeholder: "Répondre à \(name)…", suggestions: settings.whatsAppQuickReplies
+            ) { [weak iMessage] text in
+                await iMessage?.reply(text, to: chat) == true ? .sent : .failed
+            }
+        }
+        return alert
     }
 
     private func name(of bundleID: String) -> String {
@@ -204,5 +359,6 @@ final class SystemNotificationWatcher {
 }
 
 extension String {
-    fileprivate var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
+    /// Sans espaces autour ni marques de sens d'écriture (U+200E…, fréquentes chez WhatsApp).
+    fileprivate var trimmed: String { WhatsApp.clean(self) }
 }

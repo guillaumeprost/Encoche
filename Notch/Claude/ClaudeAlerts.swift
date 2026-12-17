@@ -6,7 +6,7 @@ import Foundation
 enum ClaudeAlerts {
     typealias Decide = @MainActor (PendingPermission.Decision) -> Void
     typealias Focus = @MainActor () -> Void
-    /// Ouvre la session dans l'encoche (onglet Claude) : détail, aperçu et réponse en entier.
+    /// Un clic sur la notification : l'app où tourne la session, ou à défaut la session dans l'encoche.
     typealias Open = @MainActor () -> Void
 
     /// Demande de permission : Refuser, Terminal, Toujours (si Claude Code le propose), Autoriser.
@@ -31,6 +31,26 @@ enum ClaudeAlerts {
         }
         buttons.append(.init(label: "Autoriser", role: .primary) { decide(.allow) })
         alert.buttons = buttons
+        return alert
+    }
+
+    /// Plan proposé par Claude (sortie du mode plan) : son début, « Lire » pour l'ouvrir en entier dans
+    /// l'encoche, « Affiner » pour qu'il continue, « Valider » pour qu'il commence.
+    static func plan(
+        _ permission: PendingPermission, decide: @escaping Decide, focus: @escaping Focus, read: @escaping Open
+    ) -> NotchAlert {
+        var alert = NotchAlert(
+            icon: .symbol("list.bullet.clipboard.fill", .claude),
+            source: "Claude Code",
+            title: "Plan prêt · \(permission.projectName)",
+            body: permission.plan.map(ClaudePlanText.preview),
+            action: .run(focus)
+        )
+        alert.buttons = [
+            .init(label: "Lire", role: .normal) { read() },
+            .init(label: "Affiner", role: .normal) { decide(.refinePlan) },
+            .init(label: "Valider", role: .primary) { decide(.approvePlan(autoEdits: false)) },
+        ]
         return alert
     }
 
@@ -59,9 +79,22 @@ enum ClaudeAlerts {
             icon: .symbol("hand.raised.fill", .claude),
             source: "Claude Code",
             title: "\(project) t'attend",
-            body: message.isEmpty ? nil : message,
+            body: message.isEmpty ? nil : translated(message),
             action: .run(focus)
         )
+    }
+
+    /// Messages courants de Claude Code (en anglais) traduits ; les autres restent tels quels.
+    nonisolated static func translated(_ message: String) -> String {
+        if let match = message.firstMatch(of: /^Claude needs your permission to use (.+)$/) {
+            return "Claude a besoin de ton autorisation pour \(match.1)"
+        }
+        switch message {
+        case "Claude is waiting for your input": return "Claude attend ta réponse"
+        case "Claude Code needs your attention": return "Claude Code a besoin de toi"
+        case "Claude needs your approval for the plan": return "Claude attend que tu valides son plan"
+        default: return message
+        }
     }
 
     /// Fin de tâche avec le début de la réponse de Claude ; s'il propose des réponses,
@@ -73,12 +106,15 @@ enum ClaudeAlerts {
         let name = session.title ?? session.projectName
         guard let choices = session.choices else {
             // Un clic ouvre la réponse en entier dans l'encoche.
+            // Le bilan (fichiers, lignes, tests) à droite du titre : le texte reste à la réponse de Claude,
+            // qui n'a qu'une ligne tant que la notification n'est pas survolée.
+            // Tests en échec : icône orange, à voir avant de passer à autre chose.
+            let testsFailed = session.testsPassed == false
             return NotchAlert(
-                icon: .symbol("checkmark", .green),
-                source: session.projectName,
+                icon: testsFailed ? .symbol("exclamationmark", .orange) : .symbol("checkmark", .green),
+                source: session.changeSummary ?? session.projectName,
                 title: "Terminé · \(name)",
-                body: [session.changeSummary, reply.map(ClaudeCodeMonitor.plainSummary)].compactMap { $0 }
-                    .joined(separator: " — "),
+                body: reply.map(ClaudeCodeMonitor.plainSummary),
                 action: .run(open)
             )
         }

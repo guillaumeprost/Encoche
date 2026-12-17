@@ -206,6 +206,49 @@ enum ClaudePrompts {
         return task.name + (state.map { " (\($0))" } ?? "") + " · \(task.listName)"
     }
 
+    // MARK: - Tâches ClickUp
+
+    static func taskSummary(_ task: ClickUpTask, description: String, comments: [String]) -> Request {
+        var details = ["Tâche : \(task.name)", "Statut : \(task.status)", "Liste : \(task.listName)"]
+        if let due = task.due {
+            details.append("Échéance : \(due.formatted(date: .abbreviated, time: task.hasTime ? .shortened : .omitted))")
+        }
+        if !description.isEmpty { details.append("Description :\n\(String(description.prefix(6000)))") }
+        if !comments.isEmpty {
+            details.append("Derniers commentaires :\n" + comments.suffix(10).map { "- \(String($0.prefix(600)))" }.joined(separator: "\n"))
+        }
+        return Request(
+            label: "Résumer « \(shorten(task.name, 40)) »",
+            prompt: """
+                Résume cette tâche ClickUp en quelques lignes : ce qu'il faut faire, où elle en est d'après \
+                les commentaires, et la prochaine action concrète. Reste court.
+
+                \(details.joined(separator: "\n"))
+                """)
+    }
+
+    /// Consigne d'une session Claude Code lancée sur la tâche.
+    static func taskSession(_ task: ClickUpTask, description: String, url: String) -> String {
+        var text = "Tâche ClickUp : \(task.name)\n\(url)"
+        if !description.isEmpty { text += "\n\n\(String(description.prefix(8000)))" }
+        return text
+            + "\n\nCommence par explorer le code concerné et propose un plan avant de modifier quoi que ce soit."
+    }
+
+    /// Demande de sous-tâches, une par ligne (la réponse est lue telle quelle).
+    static func taskBreakdown(_ task: ClickUpTask, description: String) -> String {
+        var text = "Tâche : \(task.name)"
+        if !description.isEmpty { text += "\nDescription :\n\(String(description.prefix(6000)))" }
+        return """
+            Découpe cette tâche ClickUp en 3 à 7 sous-tâches concrètes, dans l'ordre où les faire. \
+            Réponds uniquement avec la liste : une sous-tâche par ligne, sans numéro, sans puce, sans \
+            introduction ni conclusion. Chaque ligne est un titre court (moins de 80 caractères) qui \
+            commence par un verbe, dans la langue de la tâche.
+
+            \(text)
+            """
+    }
+
     static func reminderLine(_ reminder: TodayReminder, now: Date = Date()) -> String {
         var line = reminder.title
         if reminder.isOverdue(now: now) {

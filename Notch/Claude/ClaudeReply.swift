@@ -23,7 +23,11 @@ enum ClaudeReply {
     /// `sessionTitle` (titre de la session dans l'app Claude) permet d'y viser la bonne conversation.
     /// `asChoice` : la réponse est un choix proposé (question, réponses) : dans l'app Claude, on
     /// clique sur le bouton de ce libellé. Jamais pour un texte libre.
-    static func send(_ text: String, toProcess pid: pid_t, sessionTitle: String? = nil, asChoice: Bool = false) async -> Outcome {
+    /// `onlyIfCertain` (envoi automatique) : échoue au lieu de coller un texte que personne ne validera.
+    static func send(
+        _ text: String, toProcess pid: pid_t, sessionTitle: String? = nil, asChoice: Bool = false,
+        onlyIfCertain: Bool = false
+    ) async -> Outcome {
         let message = sanitized(text)
         guard !message.isEmpty else { return .failed("Message vide") }
         guard let app = ProcessOwner.app(of: pid) else { return .failed("Session introuvable") }
@@ -66,8 +70,11 @@ enum ClaudeReply {
             guard app.activate() else { return .failed("Impossible d'ouvrir \(appName)") }
             try? await Task.sleep(for: .milliseconds(500))
             await Task.detached { raiseMainWindow(ofAppWith: appPID) }.value
-            let typed = await Task.detached { typeInComposer(message, inAppWith: appPID, conversation: sessionTitle) }.value
+            let typed = await Task.detached {
+                typeInComposer(message, inAppWith: appPID, conversation: sessionTitle, keepingDraft: !onlyIfCertain)
+            }.value
             guard typed else {
+                if onlyIfCertain { return .failed("Conversation introuvable dans \(appName)") }
                 await paste(message, thenReturn: false, to: appPID)
                 return .pasted(app: appName)
             }
@@ -76,6 +83,7 @@ enum ClaudeReply {
             return .sent(app: appName)
 
         default:
+            if onlyIfCertain { return .failed("Encoche ne peut pas envoyer seul dans \(appName)") }
             guard app.activate() else { return .failed("Impossible d'ouvrir \(appName)") }
             try? await Task.sleep(for: .milliseconds(350))
             await paste(message, thenReturn: false, to: pid_t(app.processIdentifier))
@@ -112,6 +120,152 @@ enum ClaudeReply {
             try? await Task.sleep(for: .milliseconds(300))
             AX.press(key: escape, to: appPID)
             return .sent(app: appName)
+        }
+    }
+
+    /// Chemin tel qu'un glisser-déposer l'écrit dans un terminal (espaces et caractères spéciaux échappés).
+    nonisolated static func terminalPath(_ url: URL) -> String {
+        let special = CharacterSet(charactersIn: " \\'\"()[]{}&;!$`*?<>|#~")
+        return url.path.unicodeScalars.map { special.contains($0) ? "\\" + String($0) : String($0) }.joined()
+    }
+
+    /// Ajoute des fichiers au message en cours de la session, sans l'envoyer : leur chemin dans un
+    /// terminal (Claude Code les lira), une pièce jointe dans l'app Claude. Tu complètes et tu envoies.
+    static func attach(_ urls: [URL], toProcess pid: pid_t, sessionTitle: String?, cliID: String?) async -> Outcome {
+        guard !urls.isEmpty else { return .failed("Aucun fichier") }
+        guard let app = ProcessOwner.app(of: pid) else { return .failed("Session introuvable") }
+        let appName = app.localizedName ?? "l'app"
+        let paths = urls.map(terminalPath).joined(separator: " ") + " "
+
+        switch (app.bundleIdentifier, ProcessOwner.ttyPath(of: pid)) {
+        case (iTermID, let tty?):
+            // iTerm écrit dans la session sans valider.
+            let script = """
+                tell application id "\(iTermID)"
+                    repeat with w in windows
+                        repeat with t in tabs of w
+                            repeat with s in sessions of t
+                                if tty of s is "\(tty)" then
+                                    tell w to select
+                                    tell t to select
+                                    tell s to select
+                                    tell s to write text "\(AppleScriptRunner.escape(paths))" newline no
+                                    activate
+                                    return "ok"
+                                end if
+                            end repeat
+                        end repeat
+                    end repeat
+                end tell
+                return "missing"
+                """
+            return await AppleScriptRunner.run(script, cached: false)?.stringValue == "ok"
+                ? .pasted(app: appName) : .failed("Onglet iTerm introuvable")
+
+        case (claudeAppID, _):
+            // Sa conversation à l'écran, puis les fichiers collés dans son champ : des pièces jointes.
+            guard await reveal(process: pid, sessionTitle: sessionTitle, cliID: cliID) else {
+                return .failed("Impossible d'ouvrir \(appName)")
+            }
+            let appPID = pid_t(app.processIdentifier)
+            try? await Task.sleep(for: .milliseconds(700))
+            await Task.detached {
+                if let composer = composer(inAppWith: appPID, conversation: sessionTitle) {
+                    AXUIElementSetAttributeValue(composer, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+                }
+            }.value
+            await paste(files: urls, to: appPID)
+            return .pasted(app: appName)
+
+        default:
+            // Terminal (sur le bon onglet) ou autre app : les chemins collés dans le message.
+            guard await reveal(process: pid, sessionTitle: sessionTitle, cliID: cliID) else {
+                return .failed("Impossible d'ouvrir \(appName)")
+            }
+            try? await Task.sleep(for: .milliseconds(300))
+            await paste(paths, thenReturn: false, to: pid_t(app.processIdentifier))
+            return .pasted(app: appName)
+        }
+    }
+
+    /// Met au premier plan l'app où tourne la session, sur son onglet (Terminal, iTerm) ou sa
+    /// conversation (app Claude). `false` si l'app est introuvable.
+    static func reveal(process pid: pid_t, sessionTitle: String?, cliID: String? = nil) async -> Bool {
+        guard let app = ProcessOwner.app(of: pid) else { return false }
+        let tty = ProcessOwner.ttyPath(of: pid)
+        switch (app.bundleIdentifier, tty) {
+        case (terminalID, let tty?):
+            let script = """
+                tell application id "\(terminalID)"
+                    repeat with w in windows
+                        repeat with t in tabs of w
+                            if tty of t is "\(tty)" then
+                                set selected of t to true
+                                set index of w to 1
+                                activate
+                                return "ok"
+                            end if
+                        end repeat
+                    end repeat
+                end tell
+                return "missing"
+                """
+            if await AppleScriptRunner.run(script, cached: false)?.stringValue == "ok" { return true }
+        case (iTermID, let tty?):
+            let script = """
+                tell application id "\(iTermID)"
+                    repeat with w in windows
+                        repeat with t in tabs of w
+                            repeat with s in sessions of t
+                                if tty of s is "\(tty)" then
+                                    tell w to select
+                                    tell t to select
+                                    tell s to select
+                                    activate
+                                    return "ok"
+                                end if
+                            end repeat
+                        end repeat
+                    end repeat
+                end tell
+                return "missing"
+                """
+            if await AppleScriptRunner.run(script, cached: false)?.stringValue == "ok" { return true }
+        case (claudeAppID, _):
+            // Lien de l'app vers la conversation de la session : elle s'ouvre directement dessus.
+            if let cliID,
+                let localID = await Task.detached(operation: { ClaudeAppSessions.localID(forCLISession: cliID) }).value,
+                let url = ClaudeAppSessions.url(forLocalSession: localID),
+                (try? await NSWorkspace.shared.open(url, configuration: .init())) != nil
+            {
+                return true
+            }
+            await bringToFront(app)
+            // Sinon, sa conversation par son titre (clic dans la barre latérale).
+            let appPID = pid_t(app.processIdentifier)
+            await Task.detached {
+                raiseMainWindow(ofAppWith: appPID)
+                _ = composer(inAppWith: appPID, conversation: sessionTitle)
+            }.value
+            return true
+        default:
+            break
+        }
+        await bringToFront(app)
+        return true
+    }
+
+    /// Premier plan fiable depuis l'encoche : macOS peut ignorer `activate()` venant d'une app qui
+    /// n'est pas active ; rouvrir l'app (déjà lancée) l'amène toujours devant.
+    static func bringToFront(_ app: NSRunningApplication) async {
+        guard let url = app.bundleURL else {
+            app.activate()
+            return
+        }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        if (try? await NSWorkspace.shared.openApplication(at: url, configuration: configuration)) == nil {
+            app.activate()
         }
     }
 
@@ -306,12 +460,16 @@ enum ClaudeReply {
     }
 
     /// Écrit le texte dans le champ de saisie de la conversation de la session (app Claude).
-    nonisolated static func typeInComposer(_ text: String, inAppWith appPID: pid_t, conversation title: String?) -> Bool {
+    /// `keepingDraft: false` : renonce s'il y a déjà un brouillon, plutôt que de l'envoyer avec le texte.
+    nonisolated static func typeInComposer(
+        _ text: String, inAppWith appPID: pid_t, conversation title: String?, keepingDraft: Bool = true
+    ) -> Bool {
         guard let composer = composer(inAppWith: appPID, conversation: title) else { return false }
         AXUIElementSetAttributeValue(composer, kAXFocusedAttribute as CFString, kCFBooleanTrue)
         // On remplace la valeur du champ (en gardant un éventuel brouillon) : c'est ce que l'app
         // prend en compte, une insertion « comme une saisie » est ignorée.
         let draft = AX.string(composer, kAXValueAttribute)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard draft.isEmpty || keepingDraft else { return false }
         let value = draft.isEmpty ? text : draft + " " + text
         return AXUIElementSetAttributeValue(composer, kAXValueAttribute as CFString, value as CFString) == .success
     }
@@ -391,6 +549,39 @@ enum ClaudeReply {
     /// Colle le texte avec ⌘V (le presse-papier est rétabli juste après), puis Entrée si demandé.
     /// Les touches sont envoyées à l'app visée (`pid`) : l'encoche, où l'on vient de taper,
     /// garde sinon le clavier et les recevrait.
+    /// Colle des fichiers (comme un ⌘V après les avoir copiés dans le Finder), presse-papier rétabli ensuite.
+    private static func paste(files urls: [URL], to pid: pid_t) async {
+        await withTemporaryPasteboard {
+            let pasteboard = NSPasteboard.general
+            pasteboard.writeObjects(urls as [NSURL])
+            // Ignoré par l'historique du presse-papier d'Encoche.
+            pasteboard.setString("", forType: .init("org.nspasteboard.ConcealedType"))
+            AX.press(key: 9, flags: .maskCommand, to: pid) // V
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+    }
+
+    /// Exécute `body` avec le presse-papier, puis remet ce qu'il contenait.
+    private static func withTemporaryPasteboard(_ body: () async -> Void) async {
+        let pasteboard = NSPasteboard.general
+        let saved =
+            pasteboard.pasteboardItems?.map { item in
+                item.types.reduce(into: [NSPasteboard.PasteboardType: Data]()) { result, type in
+                    result[type] = item.data(forType: type)
+                }
+            } ?? []
+        pasteboard.clearContents()
+        await body()
+        try? await Task.sleep(for: .milliseconds(300))
+        pasteboard.clearContents()
+        let restored = saved.map { types in
+            let item = NSPasteboardItem()
+            for (type, data) in types { item.setData(data, forType: type) }
+            return item
+        }
+        if !restored.isEmpty { pasteboard.writeObjects(restored) }
+    }
+
     private static func paste(_ text: String, thenReturn: Bool, to pid: pid_t) async {
         let pasteboard = NSPasteboard.general
         let saved =
