@@ -281,7 +281,7 @@ final class AppSettings {
 
     init() {
         // Suivi en direct quand le curseur bouge dans les Réglages.
-        glassTintObservation = UserDefaults.standard.observe(\.NSGlassTintAmount, options: [.new]) { [weak self] _, _ in
+        glassTintObservation = UserDefaults.standard.observe(\.NSGlassTintAmount, options: [.new]) { @Sendable [weak self] _, _ in
             Task { @MainActor in self?.refreshSystemGlassTint() }
         }
     }

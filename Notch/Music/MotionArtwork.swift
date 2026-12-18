@@ -102,7 +102,7 @@ struct LoopingVideo: NSViewRepresentable {
             player.isMuted = true
             player.preventsDisplaySleepDuringVideoPlayback = false
             looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
-            readiness = playerLayer.observe(\.isReadyForDisplay, options: [.initial, .new]) { layer, _ in
+            readiness = playerLayer.observe(\.isReadyForDisplay, options: [.initial, .new]) { @Sendable layer, _ in
                 guard layer.isReadyForDisplay else { return }
                 Task { @MainActor in onReady() }
             }

@@ -33,7 +33,8 @@ final class MicLevelMonitor {
         case .authorized:
             break
         case .notDetermined:
-            AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
+            // Rappelé hors du fil principal : la fermeture ne doit pas hériter du MainActor.
+            AVCaptureDevice.requestAccess(for: .audio) { @Sendable [weak self] granted in
                 guard granted else { return }
                 Task { @MainActor in
                     guard let self, self.subscribers > 0 else { return }
@@ -48,7 +49,9 @@ final class MicLevelMonitor {
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
         guard format.channelCount > 0, format.sampleRate > 0 else { return }
-        input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
+        // Appelé sur le fil audio : `@Sendable` empêche la fermeture d'hériter du MainActor
+        // (Swift 6 arrêterait l'app en vérifiant l'isolation).
+        input.installTap(onBus: 0, bufferSize: 1024, format: format) { @Sendable [weak self] buffer, _ in
             let level = Self.level(of: buffer)
             Task { @MainActor [weak self] in self?.update(level) }
         }
