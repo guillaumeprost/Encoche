@@ -10,25 +10,65 @@ struct LockActivitiesView: View {
     @Environment(CalendarController.self) private var calendar
     @Environment(DownloadMonitor.self) private var downloads
     var body: some View {
-        VStack(spacing: 10) {
-            if settings.lockScreenActivities {
-                if timer.isActive { LockTimerCard() }
-                if let session = claudeSession { LockClaudeCard(session: session) }
-                if settings.showMeetingActivity, let meeting = calendar.upcomingMeeting { LockMeetingCard(meeting: meeting) }
-                if settings.showDownloadActivity, downloads.showsActivity { LockDownloadCard() }
+        // Revue toutes les 15 s : temps écoulé, et sessions finies qui s'effacent.
+        TimelineView(.periodic(from: .now, by: 15)) { context in
+            let sessions = LockClaudeContent.sessions(
+                claudeCode.sessions, showWorking: settings.showClaudeActivity, now: context.date)
+            VStack(spacing: 10) {
+                if settings.lockScreenActivities {
+                    if timer.isActive { LockTimerCard() }
+                    ForEach(sessions) { session in
+                        LockClaudeCard(session: session, now: context.date)
+                            .transition(.opacity.combined(with: .scale(scale: 0.95)))
+                    }
+                    if settings.showMeetingActivity, let meeting = calendar.upcomingMeeting { LockMeetingCard(meeting: meeting) }
+                    if settings.showDownloadActivity, downloads.showsActivity { LockDownloadCard() }
+                }
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: 0)
+            .animation(.snappy, value: sessions.map(\.id))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .opacity(lock.phase == .locked ? 1 : 0)
         .animation(.easeOut(duration: 0.3), value: lock.phase)
         .animation(.snappy, value: timer.isActive)
     }
+}
 
-    /// La session qui t'attend, sinon celle qui travaille.
-    private var claudeSession: ClaudeCodeSession? {
-        if let waiting = claudeCode.sortedSessions.first(where: { $0.state == .waiting }) { return waiting }
-        return settings.showClaudeActivity ? claudeCode.workingSession : nil
+/// Sessions Claude Code sur l'écran verrouillé : celles qui t'attendent, puis celles qui
+/// travaillent, puis celles finies depuis peu.
+enum LockClaudeContent {
+    static let maxSessions = 2
+    /// Une session finie reste affichée ce temps-là, avec « Terminé ».
+    static let recentDone: TimeInterval = 5 * 60
+
+    static func sessions(_ sessions: [ClaudeCodeSession], showWorking: Bool, now: Date = Date()) -> [ClaudeCodeSession] {
+        func rank(_ session: ClaudeCodeSession) -> Int? {
+            switch session.state {
+            case .waiting: 0
+            case .working where showWorking: 1
+            case .done where showWorking && now.timeIntervalSince(session.updatedAt) < recentDone: 2
+            default: nil
+            }
+        }
+        let shown = sessions.compactMap { session in rank(session).map { (session, $0) } }
+            .sorted { $0.1 != $1.1 ? $0.1 < $1.1 : $0.0.updatedAt > $1.0.updatedAt }
+            .map(\.0)
+        return Array(shown.prefix(maxSessions))
+    }
+
+    /// « depuis 12 min », « Terminé ✓ · tests ✓ »…
+    static func status(_ session: ClaudeCodeSession, now: Date) -> String {
+        switch session.state {
+        case .done:
+            let result = session.failure.map { $0.kind == .limit ? "Limite atteinte" : "Erreur" } ?? "Terminé ✓"
+            guard session.failure == nil, let tests = session.testsPassed else { return result }
+            return result + (tests ? " · tests ✓" : " · tests ✗")
+        case .waiting:
+            return "depuis " + ClaudeCodeSession.elapsed(since: session.updatedAt, now: now)
+        default:
+            return "depuis " + ClaudeCodeSession.elapsed(since: session.workStartedAt ?? session.updatedAt, now: now)
+        }
     }
 }
 
@@ -132,22 +172,58 @@ private struct LockTimerCard: View {
 /// Session Claude Code : écran verrouillé et économiseur d'écran.
 struct LockClaudeCard: View {
     let session: ClaudeCodeSession
+    var now = Date()
+
+    private var mood: ClaudeMascot.Mood {
+        switch session.state {
+        case .waiting: .waiting
+        case .done where session.failure != nil || session.testsPassed == false: .worried
+        case .done: .celebrating
+        default: .working
+        }
+    }
+
+    private var statusColor: Color {
+        switch session.state {
+        case .waiting: .claude
+        case .done where session.failure != nil || session.testsPassed == false: .orange
+        case .done: .green
+        default: .white.opacity(0.5)
+        }
+    }
+
+    private var line: String {
+        switch session.state {
+        case .waiting: session.detail ?? "T'attend"
+        case .done: session.lastMessage ?? session.changeSummary ?? "A terminé"
+        default: session.detail ?? "Réfléchit…"
+        }
+    }
 
     var body: some View {
         LockCard {
             HStack(spacing: 14) {
-                ClaudeMascot(mood: session.state == .waiting ? .waiting : .working)
+                ClaudeMascot(mood: mood)
                     .frame(width: 42)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(session.title ?? session.projectName)
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                    Text(session.state == .waiting ? (session.detail ?? "T'attend") : (session.detail ?? "Réfléchit…"))
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(session.title ?? session.projectName)
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                        Text(LockClaudeContent.status(session, now: now))
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(statusColor)
+                            .lineLimit(1)
+                            .layoutPriority(1)
+                    }
+                    Text(line)
                         .font(.system(size: 12.5, weight: .medium))
                         .foregroundStyle(session.state == .waiting ? Color.claude : .white.opacity(0.7))
                         .lineLimit(1)
-                    if let fraction = session.planFraction {
+                    if session.state != .done, let fraction = session.planFraction {
                         ProgressView(value: fraction)
                             .progressViewStyle(.linear)
                             .tint(Color.claude)

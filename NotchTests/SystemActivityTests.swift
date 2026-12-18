@@ -75,6 +75,31 @@ struct ClaudeScreenSaverTests {
         ClaudeCodeSession(id: id, cwd: "/tmp/\(id)", state: state, updatedAt: now.addingTimeInterval(-ago))
     }
 
+    @Test func lockScreenShowsWaitingThenWorkingThenJustFinished() {
+        let sessions = [
+            session("done", .done, ago: 60), session("work", .working), session("old", .done, ago: 600),
+            session("wait", .waiting), session("idle", .idle),
+        ]
+        #expect(LockClaudeContent.sessions(sessions, showWorking: true, now: now).map(\.id) == ["wait", "work"])
+        #expect(
+            LockClaudeContent.sessions([sessions[0], sessions[1], sessions[2]], showWorking: true, now: now).map(\.id)
+                == ["work", "done"])
+        #expect(LockClaudeContent.sessions(sessions, showWorking: false, now: now).map(\.id) == ["wait"])
+    }
+
+    @Test func lockScreenStatusTellsHowLongAndHowItEnded() {
+        var working = session("a", .working, ago: 30)
+        working.workStartedAt = now.addingTimeInterval(-720)
+        #expect(LockClaudeContent.status(working, now: now) == "depuis 12 min")
+        #expect(LockClaudeContent.status(session("b", .waiting, ago: 90), now: now) == "depuis 1 min")
+        var done = session("c", .done)
+        #expect(LockClaudeContent.status(done, now: now) == "Terminé ✓")
+        done.testsPassed = false
+        #expect(LockClaudeContent.status(done, now: now) == "Terminé ✓ · tests ✗")
+        done.failure = .init(id: "x", kind: .limit)
+        #expect(LockClaudeContent.status(done, now: now) == "Limite atteinte")
+    }
+
     @Test func showsActiveAndRecentlyFinishedSessions() {
         let sessions = [
             session("wait", .waiting), session("work", .working), session("done", .done, ago: 60),
