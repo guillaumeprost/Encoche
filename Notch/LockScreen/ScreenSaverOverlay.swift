@@ -44,6 +44,9 @@ final class ScreenSaverOverlay {
                     .environment(\.colorScheme, .dark))
             window.setFrame(screen.frame, display: true)
             window.orderFrontRegardless()
+            // Sur macOS 26, l'économiseur s'affiche sous la protection de l'écran verrouillé :
+            // une fenêtre ordinaire resterait cachée dessous.
+            LockScreenSpace.shared?.add(window)
             windows.append(window)
         }
     }

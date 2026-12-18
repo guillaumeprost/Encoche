@@ -96,6 +96,29 @@ struct ClaudeScreenSaverTests {
         #expect(!ClaudeKeepAwake.isActive([session("a", .waiting, ago: 3600)], now: now))
         #expect(!ClaudeKeepAwake.isActive([session("a", .done), session("b", .idle)], now: now))
     }
+
+    @MainActor @Test func readsTheScreenSaverDelay() {
+        #expect(ClaudeKeepAwake.saverDelay(nil) == 1200)
+        #expect(ClaudeKeepAwake.saverDelay(NSNumber(value: 300)) == 300)
+        #expect(ClaudeKeepAwake.saverDelay("600") == 600)
+        #expect(ClaudeKeepAwake.saverDelay(NSNumber(value: 0)) == nil)
+    }
+
+    @MainActor @Test func startsTheScreenSaverThatTheAssertionBlocks() {
+        func start(
+            holding: Bool = true, idle: TimeInterval = 1300, delay: TimeInterval? = 1200, running: Bool = false,
+            started: Bool = false
+        ) -> Bool {
+            ClaudeKeepAwake.shouldStartSaver(
+                holding: holding, idle: idle, delay: delay, saverRunning: running, alreadyStarted: started)
+        }
+        #expect(start())
+        #expect(!start(holding: false))
+        #expect(!start(idle: 600))
+        #expect(!start(delay: nil))
+        #expect(!start(running: true))
+        #expect(!start(started: true))
+    }
 }
 
 struct VPNTunnelKeyTests {
