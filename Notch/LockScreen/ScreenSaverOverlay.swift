@@ -11,12 +11,14 @@ final class ScreenSaverOverlay {
 
     init(services: AppServices) {
         self.services = services
-        let center = DistributedNotificationCenter.default()
-        center.addObserver(forName: .init("com.apple.screensaver.didstart"), object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.show() }
-        }
-        center.addObserver(forName: .init("com.apple.screensaver.didstop"), object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.hide() }
+        observe()
+    }
+
+    private func observe() {
+        withObservationTracking {
+            if services.userPresence.screenSaverRunning { show() } else { hide() }
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.observe() }
         }
     }
 

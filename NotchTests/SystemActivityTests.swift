@@ -125,26 +125,53 @@ struct ClaudeScreenSaverTests {
         #expect(ClaudeScreenSaverContent.mood([], workingMood: nil, celebrating: false, now: now) == .sleeping)
     }
 
-    @MainActor @Test func keepsTheMacAwakeOnlyWhileClaudeNeedsIt() {
-        #expect(ClaudeKeepAwake.isActive([session("a", .working, ago: 7200)], now: now))
-        #expect(ClaudeKeepAwake.isActive([session("a", .waiting, ago: 60)], now: now))
-        #expect(!ClaudeKeepAwake.isActive([session("a", .waiting, ago: 3600)], now: now))
-        #expect(!ClaudeKeepAwake.isActive([session("a", .done), session("b", .idle)], now: now))
+    @Test func keepsTheMacAwakeOnlyWhileClaudeNeedsIt() {
+        #expect(ClaudePower.isActive([session("a", .working, ago: 7200)], now: now))
+        #expect(ClaudePower.isActive([session("a", .waiting, ago: 60)], now: now))
+        #expect(!ClaudePower.isActive([session("a", .waiting, ago: 3600)], now: now))
+        #expect(!ClaudePower.isActive([session("a", .done), session("b", .idle)], now: now))
     }
 
-    @MainActor @Test func readsTheScreenSaverDelay() {
-        #expect(ClaudeKeepAwake.saverDelay(nil) == 1200)
-        #expect(ClaudeKeepAwake.saverDelay(NSNumber(value: 300)) == 300)
-        #expect(ClaudeKeepAwake.saverDelay("600") == 600)
-        #expect(ClaudeKeepAwake.saverDelay(NSNumber(value: 0)) == nil)
+    @Test func plansWhatToHold() {
+        func plan(
+            recent: Bool = false, expecting: Bool = false, keepAwake: Bool = true, onBattery: Bool = false,
+            onMains: Bool = true
+        ) -> ClaudePower.Plan {
+            ClaudePower.plan(
+                recent: recent, expecting: expecting, options: .init(keepAwake: keepAwake, onBattery: onBattery),
+                onMains: onMains)
+        }
+        #expect(plan() == .init())
+        #expect(plan(recent: true) == .init(holdDisplay: true))
+        #expect(plan(recent: true, keepAwake: false) == .init())
+        #expect(plan(recent: true, onMains: false) == .init())
+        #expect(plan(recent: true, onBattery: true, onMains: false) == .init(holdDisplay: true))
+        // Une reprise attend : le Mac reste éveillé, même sans écran allumé.
+        #expect(plan(expecting: true, keepAwake: false) == .init(holdSystem: true))
+        #expect(plan(expecting: true, onMains: false) == .init(blockedByBattery: true))
     }
 
-    @MainActor @Test func startsTheScreenSaverThatTheAssertionBlocks() {
+    @Test func youAreAwayWheneverTheMacIsNotInUse() {
+        #expect(!UserPresence.isAway(saver: false, locked: false, displayAsleep: false, idle: false))
+        #expect(UserPresence.isAway(saver: true, locked: false, displayAsleep: false, idle: false))
+        #expect(UserPresence.isAway(saver: false, locked: true, displayAsleep: false, idle: false))
+        #expect(UserPresence.isAway(saver: false, locked: false, displayAsleep: true, idle: false))
+        #expect(UserPresence.isAway(saver: false, locked: false, displayAsleep: false, idle: true))
+    }
+
+    @Test func readsTheScreenSaverDelay() {
+        #expect(ClaudePower.saverDelay(nil) == 1200)
+        #expect(ClaudePower.saverDelay(NSNumber(value: 300)) == 300)
+        #expect(ClaudePower.saverDelay("600") == 600)
+        #expect(ClaudePower.saverDelay(NSNumber(value: 0)) == nil)
+    }
+
+    @Test func startsTheScreenSaverThatTheAssertionBlocks() {
         func start(
             holding: Bool = true, idle: TimeInterval = 1300, delay: TimeInterval? = 1200, running: Bool = false,
             started: Bool = false
         ) -> Bool {
-            ClaudeKeepAwake.shouldStartSaver(
+            ClaudePower.shouldStartSaver(
                 holding: holding, idle: idle, delay: delay, saverRunning: running, alreadyStarted: started)
         }
         #expect(start())

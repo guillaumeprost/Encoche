@@ -1,9 +1,10 @@
 import AppKit
 import Observation
 
-/// Ce que fait Claude Code pendant que tu n'es pas devant le Mac (économiseur d'écran ou écran
-/// verrouillé) : une notification sur ton téléphone et un son quand une session t'attend ou
-/// termine, puis un résumé dans l'encoche à ton retour. Retient aussi les sessions coupées par
+/// Ce que fait Claude Code pendant que tu n'es pas devant le Mac (économiseur d'écran, écran
+/// verrouillé ou éteint, ou 10 minutes sans y toucher : voir `UserPresence`) : une notification
+/// sur ton téléphone et un son quand une session t'attend ou termine, puis un résumé dans
+/// l'encoche à ton retour. Retient aussi les sessions coupées par
 /// la mise en veille du Mac, pour te les montrer au réveil.
 @Observable
 @MainActor
@@ -25,70 +26,40 @@ final class ClaudeAway {
     @ObservationIgnored private let settings: AppSettings
     @ObservationIgnored private let alerts: AlertCenter
     @ObservationIgnored private let phone: ClaudePhone
-    @ObservationIgnored private var screenSaverRunning = false
-    @ObservationIgnored private var screenLocked = false
+    @ObservationIgnored private let presence: UserPresence
     /// État de chaque session à la dernière observation, pour repérer les changements.
     @ObservationIgnored private var lastStates: [String: ClaudeCodeSession.State] = [:]
     /// Sessions qui travaillaient quand le Mac s'est endormi, et l'heure de l'endormissement.
     @ObservationIgnored private var sleptAt: Date?
     @ObservationIgnored private var interrupted: [String] = []
 
-    init(claudeCode: ClaudeCodeMonitor, settings: AppSettings, alerts: AlertCenter, phone: ClaudePhone) {
+    init(
+        claudeCode: ClaudeCodeMonitor, settings: AppSettings, alerts: AlertCenter, phone: ClaudePhone,
+        presence: UserPresence
+    ) {
         self.phone = phone
         self.claudeCode = claudeCode
         self.settings = settings
         self.alerts = alerts
-        let distributed = DistributedNotificationCenter.default()
-        let pairs: [(String, @MainActor (ClaudeAway) -> Void)] = [
-            (
-                "com.apple.screensaver.didstart",
-                {
-                    $0.screenSaverRunning = true
-                    $0.presenceChanged()
-                }
-            ),
-            (
-                "com.apple.screensaver.didstop",
-                {
-                    $0.screenSaverRunning = false
-                    $0.presenceChanged()
-                }
-            ),
-            (
-                "com.apple.screenIsLocked",
-                {
-                    $0.screenLocked = true
-                    $0.presenceChanged()
-                }
-            ),
-            (
-                "com.apple.screenIsUnlocked",
-                {
-                    $0.screenLocked = false
-                    $0.presenceChanged()
-                }
-            ),
-        ]
-        for (name, action) in pairs {
-            distributed.addObserver(forName: .init(name), object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { if let self { action(self) } }
-            }
-        }
-        let workspace = NSWorkspace.shared.notificationCenter
-        workspace.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.willSleep() }
-        }
-        workspace.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.didWake() }
-        }
+        self.presence = presence
+        presence.onSleep { [weak self] in self?.willSleep() }
+        presence.onWake { [weak self] in self?.didWake() }
         lastStates = Dictionary(uniqueKeysWithValues: claudeCode.sessions.map { ($0.id, $0.state) })
+        observePresence()
         observe()
     }
 
     // MARK: - Présence
 
-    private func presenceChanged() {
-        let away = screenSaverRunning || screenLocked
+    private func observePresence() {
+        withObservationTracking {
+            presenceChanged(presence.isAway)
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.observePresence() }
+        }
+    }
+
+    private func presenceChanged(_ away: Bool) {
         guard away != isAway else { return }
         isAway = away
         phone.isAway = away

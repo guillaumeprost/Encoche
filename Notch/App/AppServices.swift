@@ -42,6 +42,10 @@ struct AppServices {
     let claudeQuota: ClaudeQuota
     let claudeNight: ClaudeNight
     let claudePhone: ClaudePhone
+    /// Es-tu devant le Mac ? (économiseur, verrouillage, écran éteint, inactivité, veille)
+    let userPresence: UserPresence
+    /// Écran allumé, Mac éveillé ou endormi, selon ce que fait Claude Code.
+    let claudePower: ClaudePower
     let claudeJournal: ClaudeJournal
     let claudeBriefing: ClaudeBriefing
     let launchAtLogin: LaunchAtLogin
@@ -159,6 +163,11 @@ struct AppServices {
         claudeQuota.watch { claudeMonitor.hasRecentActivity }
         claudeNight = ClaudeNight(claudeCode: claudeCode, quota: claudeQuota, settings: settings, alerts: alerts)
         claudePhone = ClaudePhone(claudeCode: claudeCode, settings: settings)
+        let listens = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil
+        userPresence = UserPresence(listens: listens)
+        claudePower = ClaudePower(
+            claudeCode: claudeCode, night: claudeNight, settings: settings, battery: battery, presence: userPresence,
+            alerts: alerts, runs: listens)
         let phone = claudePhone
         Task { await phone.loadTokens() }
         claudeJournal = ClaudeJournal(claudeCode: claudeCode, settings: settings, alerts: alerts)
@@ -309,6 +318,7 @@ extension View {
             .environment(services.claudeQuota)
             .environment(services.claudeNight)
             .environment(services.claudePhone)
+            .environment(services.claudePower)
             .environment(services.claudeJournal)
             .environment(services.launchAtLogin)
             .environment(services.systemNotifications)

@@ -84,11 +84,11 @@ struct ClaudeTab: View {
 
 /// Endort le Mac une fois que Claude a tout terminé.
 private struct ClaudeSleepButton: View {
-    @Environment(ClaudeNight.self) private var night
+    @Environment(ClaudePower.self) private var power
     @Environment(ClaudeCodeMonitor.self) private var monitor
 
     var body: some View {
-        let on = night.sleepsWhenDone
+        let on = power.sleepsWhenDone
         LiveLineToggle(
             symbol: "moon.zzz",
             isOn: on,
@@ -96,7 +96,7 @@ private struct ClaudeSleepButton: View {
             isAvailable: monitor.hooksInstalled,
             help: on ? String(localized: "Ne plus endormir le Mac") : String(localized: "Endormir le Mac quand Claude a tout terminé")
         ) {
-            night.sleepsWhenDone.toggle()
+            power.sleepsWhenDone.toggle()
         }
     }
 }
