@@ -1,9 +1,9 @@
 import AppKit
 import SwiftUI
 
-/// Ce que fait Claude Code, en plein écran par-dessus l'économiseur d'écran : la mascotte en
+/// Ce que fait Claude Code, en plein écran à la place de l'économiseur d'écran : la mascotte en
 /// grand, et une carte par session (tâche en cours, plan coché en direct, temps écoulé).
-/// Sans activité de Claude, la fenêtre reste transparente et laisse voir l'économiseur.
+/// Sans activité de Claude, la mascotte dort au-dessus des dernières sessions terminées.
 @MainActor
 final class ScreenSaverOverlay {
     private let services: AppServices
@@ -67,6 +67,15 @@ enum ClaudeScreenSaverContent {
     static let recentDone: TimeInterval = 15 * 60
     static let maxSessions = 3
 
+    /// Sans activité, les sessions finies depuis moins longtemps restent en souvenir.
+    static let restingWindow: TimeInterval = 12 * 3600
+
+    /// Les dernières sessions terminées, les plus récentes d'abord.
+    static func resting(_ sessions: [ClaudeCodeSession], now: Date = Date()) -> [ClaudeCodeSession] {
+        let done = sessions.filter { $0.state == .done && now.timeIntervalSince($0.updatedAt) < restingWindow }
+        return Array(done.sorted { $0.updatedAt > $1.updatedAt }.prefix(maxSessions))
+    }
+
     static func sessions(_ sorted: [ClaudeCodeSession], now: Date = Date()) -> [ClaudeCodeSession] {
         let shown = sorted.filter { session in
             switch session.state {
@@ -80,6 +89,7 @@ enum ClaudeScreenSaverContent {
 
     /// « Claude travaille », « Claude t'attend »…, selon la session la plus urgente.
     static func headline(_ sessions: [ClaudeCodeSession]) -> String {
+        if sessions.isEmpty { return "Claude se repose" }
         let waiting = sessions.filter { $0.state == .waiting }.count
         let working = sessions.filter { $0.state == .working }.count
         if waiting > 1 { return "\(waiting) sessions t'attendent" }
@@ -99,6 +109,7 @@ enum ClaudeScreenSaverContent {
         if sessions.contains(where: { $0.state == .waiting }) { return .waiting }
         if let workingMood { return workingMood }
         if celebrating { return .celebrating }
+        if sessions.isEmpty { return .sleeping }
         let lastDone = sessions.map(\.updatedAt).max() ?? now
         let quiet = now.timeIntervalSince(lastDone)
         if quiet < 60, sessions.contains(where: { $0.testsPassed == false }) { return .worried }
@@ -126,15 +137,13 @@ struct ClaudeScreenSaverScene: View {
             let night = settings.screenSaverNightDim && ClaudeScreenSaverContent.isNight(context.date)
             let waiting = sessions.contains { $0.state == .waiting }
             ZStack {
-                if !sessions.isEmpty {
-                    Color.black.opacity(night ? 1 : 0.94)
-                        .transition(.opacity)
-                    if waiting { glow(at: context.date, night: night).transition(.opacity) }
-                    content(sessions, now: context.date)
-                        .opacity(night ? 0.45 : 1)
-                        .offset(drift(at: context.date))
-                        .transition(.opacity)
-                }
+                // Opaque : la scène remplace l'économiseur de macOS.
+                Color.black
+                if waiting { glow(at: context.date, night: night).transition(.opacity) }
+                content(sessions, now: context.date)
+                    .opacity(night ? 0.45 : 1)
+                    .offset(drift(at: context.date))
+                    .transition(.opacity)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .animation(.smooth(duration: 0.8), value: sessions.isEmpty)
@@ -170,8 +179,10 @@ struct ClaudeScreenSaverScene: View {
                 .foregroundStyle(sessions.contains { $0.state == .waiting } ? Color.claude : .white)
 
             if !compact {
+                // Rien en cours : les dernières sessions terminées, en souvenir.
+                let cards = sessions.isEmpty ? ClaudeScreenSaverContent.resting(monitor.sessions, now: now) : sessions
                 HStack(alignment: .top, spacing: 20) {
-                    ForEach(sessions) { session in
+                    ForEach(cards) { session in
                         ScreenSaverSessionCard(session: session, mood: cardMood(session), now: now)
                             .transition(.opacity.combined(with: .scale(scale: 0.95)))
                     }

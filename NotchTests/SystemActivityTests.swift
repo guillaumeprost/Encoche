@@ -113,6 +113,16 @@ struct ClaudeScreenSaverTests {
         #expect(ClaudeScreenSaverContent.headline([session("a", .working), session("b", .waiting)]) == "Claude t'attend")
         #expect(ClaudeScreenSaverContent.headline([session("a", .working), session("b", .working)]) == "Claude travaille sur 2 sessions")
         #expect(ClaudeScreenSaverContent.headline([session("a", .done)]) == "Claude a terminé")
+        #expect(ClaudeScreenSaverContent.headline([]) == "Claude se repose")
+    }
+
+    @Test func restingSceneRemembersTheLastFinishedSessions() {
+        let sessions = [
+            session("old", .done, ago: 13 * 3600), session("a", .done, ago: 3600), session("work", .working),
+            session("b", .done, ago: 600), session("idle", .idle),
+        ]
+        #expect(ClaudeScreenSaverContent.resting(sessions, now: now).map(\.id) == ["b", "a"])
+        #expect(ClaudeScreenSaverContent.mood([], workingMood: nil, celebrating: false, now: now) == .sleeping)
     }
 
     @MainActor @Test func keepsTheMacAwakeOnlyWhileClaudeNeedsIt() {

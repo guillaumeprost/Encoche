@@ -46,7 +46,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             isExpecting: { night.needsMac })
         away = ClaudeAway(
             claudeCode: services.claudeCode, settings: services.settings, alerts: services.alerts, phone: services.claudePhone)
-        watch = ClaudeWatch(
-            claudeCode: services.claudeCode, settings: services.settings, alerts: services.alerts, phone: services.claudePhone)
+        watch = ClaudeWatch(claudeCode: services.claudeCode, settings: services.settings, alerts: services.alerts)
     }
 }

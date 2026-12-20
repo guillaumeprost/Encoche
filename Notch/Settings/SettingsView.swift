@@ -115,7 +115,6 @@ struct SettingsView: View {
                     Toggle("Prévenir des sessions coupées par la veille", isOn: $settings.sleepWarning)
                     Toggle("Reprendre après la limite d'utilisation", isOn: $settings.resumeAfterQuota)
                     Toggle("Alerte si deux sessions modifient le même fichier", isOn: $settings.conflictAlerts)
-                    Toggle("Alerte si Claude ne fait plus rien depuis 10 min", isOn: $settings.silenceAlerts)
                     Toggle("Journal en fin de journée", isOn: $settings.claudeJournal)
                     Stepper("À partir de \(settings.claudeJournalHour) h", value: $settings.claudeJournalHour, in: 12...23)
                         .disabled(!settings.claudeJournal)
@@ -125,7 +124,8 @@ struct SettingsView: View {
                 } footer: {
                     Text(
                         "Le Mac ne se met pas en veille (Claude serait mis en pause) et l'économiseur montre son travail : "
-                            + "tâche en cours, plan, temps écoulé. L'écran peut s'éteindre 3 minutes après la fin. "
+                            + "tâche en cours, plan, temps écoulé. Le reste du temps, il remplace l'économiseur de macOS "
+                            + "(mascotte endormie, dernières sessions). L'écran peut s'éteindre 3 minutes après la fin. "
                             + "Fermer l'écran du MacBook le met quand même en veille."
                     )
                 }

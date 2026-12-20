@@ -224,11 +224,6 @@ final class AppSettings {
         didSet { UserDefaults.standard.set(conflictAlerts, forKey: "conflictAlerts") }
     }
 
-    /// Alerte quand une session Claude au travail ne fait plus rien depuis 10 minutes.
-    var silenceAlerts: Bool = UserDefaults.standard.object(forKey: "silenceAlerts") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(silenceAlerts, forKey: "silenceAlerts") }
-    }
-
     /// Journal de Claude dans l'encoche en fin de journée.
     var claudeJournal: Bool = UserDefaults.standard.object(forKey: "claudeJournal") as? Bool ?? true {
         didSet { UserDefaults.standard.set(claudeJournal, forKey: "claudeJournal") }

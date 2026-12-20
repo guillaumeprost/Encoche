@@ -210,11 +210,6 @@ struct ClaudeWatchTests {
         a.state = .done
         #expect(ClaudeWatch.conflicts([a, b]).isEmpty)
     }
-
-    @Test func findsSilentSessions() {
-        let sessions = [session("a", .working, ago: 700), session("b", .working, ago: 60), session("c", .waiting, ago: 900)]
-        #expect(ClaudeWatch.silent(sessions).map(\.id) == ["a"])
-    }
 }
 
 @MainActor
