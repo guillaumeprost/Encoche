@@ -33,6 +33,8 @@ final class WhatsApp {
         var chatID: String?
         /// Numéro de l'expéditeur (« +33… »), quand WhatsApp le donne.
         var phone: String?
+        /// Photo, vidéo ou vocal joint, trouvé dans la base de WhatsApp.
+        var media: AlertMedia?
         /// Catégorie : `message`, `incoming-reaction`, `incoming-voice-call`, `missed-call`…
         var category: String?
 
@@ -121,6 +123,7 @@ final class WhatsApp {
         /// Dernier message reçu dans la minute et demie (`nil` : aucun, ou sans texte).
         var recentText: String?
         var recentSender: String?
+        var recentMedia: AlertMedia?
         var hasRecent = false
     }
 
@@ -148,7 +151,7 @@ final class WhatsApp {
         let sender = isGroup && title == group ? (isSummary ? session?.recentSender : nil) : title
         return Message(
             sender: sender, group: group, text: isSummary ? (session?.recentText ?? body) : body,
-            chatID: session?.chatID, phone: isGroup ? nil : session?.phone)
+            chatID: session?.chatID, phone: isGroup ? nil : session?.phone, media: session?.recentMedia)
     }
 
     /// La conversation, si elle est sûre : seule à ce nom, ou seule à avoir reçu un message à l'instant.
@@ -175,8 +178,11 @@ final class WhatsApp {
             let recent = SQLiteReader.rows(
                 in: chatDatabaseURL,
                 """
-                SELECT m.ZTEXT, COALESCE(g.ZCONTACTNAME, g.ZFIRSTNAME) FROM ZWAMESSAGE m
+                SELECT m.ZTEXT, COALESCE(g.ZCONTACTNAME, g.ZFIRSTNAME), m.ZMESSAGETYPE, mi.ZMEDIALOCALPATH,
+                    mi.ZMOVIEDURATION
+                FROM ZWAMESSAGE m
                 LEFT JOIN ZWAGROUPMEMBER g ON g.Z_PK = m.ZGROUPMEMBER
+                LEFT JOIN ZWAMEDIAITEM mi ON mi.ZMESSAGE = m.Z_PK
                 WHERE m.ZCHATSESSION = ? AND m.ZISFROMME = 0 AND m.ZMESSAGEDATE BETWEEN ? AND ?
                 ORDER BY m.ZMESSAGEDATE DESC LIMIT 1
                 """, [key, now - 90, now + 5])
@@ -184,9 +190,34 @@ final class WhatsApp {
                 session.hasRecent = true
                 session.recentText = last[0].map(clean).flatMap { $0.isEmpty ? nil : $0 }
                 session.recentSender = last[1].map(clean).flatMap { $0.isEmpty ? nil : $0 }
+                session.recentMedia = media(type: last[2], path: last[3], duration: last[4])
             }
             return session
         }
+    }
+
+    /// Photo, vidéo ou vocal du dernier message reçu dans cette conversation (moins d'1 min 30).
+    nonisolated static func recentMedia(chatID: String, at date: Date = Date()) -> AlertMedia? {
+        let now = date.timeIntervalSinceReferenceDate
+        let rows = SQLiteReader.rows(
+            in: chatDatabaseURL,
+            """
+            SELECT m.ZMESSAGETYPE, mi.ZMEDIALOCALPATH, mi.ZMOVIEDURATION FROM ZWAMESSAGE m
+            JOIN ZWACHATSESSION s ON s.Z_PK = m.ZCHATSESSION
+            LEFT JOIN ZWAMEDIAITEM mi ON mi.ZMESSAGE = m.Z_PK
+            WHERE s.ZCONTACTJID = ? AND m.ZISFROMME = 0 AND m.ZMESSAGEDATE BETWEEN ? AND ?
+            ORDER BY m.ZMESSAGEDATE DESC LIMIT 1
+            """, [chatID, now - 90, now + 5])
+        guard let row = rows.first else { return nil }
+        return media(type: row[0], path: row[1], duration: row[2])
+    }
+
+    /// Média d'un message : types 1 (photo), 2 (vidéo) et 3 (vocal) de WhatsApp.
+    nonisolated static func media(type: String?, path: String?, duration: String?) -> AlertMedia? {
+        let kinds: [String: AlertMedia.Kind] = ["1": .photo, "2": .video, "3": .voice]
+        guard let path else { return nil }
+        let file = chatDatabaseURL.deletingLastPathComponent().appendingPathComponent("Message").appendingPathComponent(path)
+        return AlertMedia.make(kind: type.flatMap { kinds[$0] }, path: file.path, duration: duration.flatMap(Double.init))
     }
 
     /// « 33612345678@s.whatsapp.net » → « +33612345678 » (les `…@lid` ne contiennent pas de numéro).

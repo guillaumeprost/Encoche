@@ -324,6 +324,7 @@ private struct WhatsAppSettingsSection: View {
         Section {
             Toggle("Non lus WhatsApp dans l'encoche ouverte", isOn: $settings.showWhatsAppChip)
             Toggle("Non lus Messages dans l'encoche ouverte", isOn: $settings.showMessagesChip)
+            Toggle("Transcrire les vocaux (sur le Mac, rien n'est envoyé)", isOn: $settings.transcribeVoiceNotes)
             ForEach(settings.whatsAppQuickReplies, id: \.self) { reply in
                 LabeledContent {
                     Button {

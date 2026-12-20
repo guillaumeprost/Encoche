@@ -258,6 +258,7 @@ final class SystemNotificationWatcher {
         alert.canMuteThread = message.isGroup
         alert.avatar = AlertAvatar(
             name: message.sender, isGroup: message.isGroup, handle: message.phone, whatsAppID: message.chatID)
+        alert.media = message.media ?? message.chatID.flatMap { WhatsApp.recentMedia(chatID: $0) }
         if let phone {
             let name = message.sender ?? "WhatsApp"
             alert.reply = NotchAlert.Reply(
@@ -297,9 +298,12 @@ final class SystemNotificationWatcher {
     func iMessageAlert(
         title: String?, subtitle: String?, body: String?, thread: String? = nil, isSummary: Bool = false
     ) -> NotchAlert? {
+        // Photo ou vocal : la notification dit « Pièce jointe » ou « Message audio », que la base
+        // ne contient pas ; l'expéditeur, confirmé par Contacts, désigne alors la conversation.
         let chat =
             isSummary
-            ? IMessage.findSummarizedChat(sender: title) : IMessage.findChat(thread: thread, text: body)
+            ? IMessage.findSummarizedChat(sender: title)
+            : IMessage.findChat(thread: thread, text: body) ?? IMessage.findSummarizedChat(sender: title, withMedia: true)
         guard let iMessage,
             let message = IMessage.message(
                 title: title, subtitle: subtitle, body: isSummary ? chat?.text ?? body : body, chat: chat)
@@ -323,6 +327,7 @@ final class SystemNotificationWatcher {
         alert.avatar = AlertAvatar(
             name: message.sender, isGroup: message.isGroup, handle: message.chat?.sender ?? message.contact,
             messagesChatID: message.chat?.guid)
+        alert.media = message.chat?.media
         if let chat = message.chat {
             let name = message.isGroup ? message.title : (message.bannerTitle ?? message.title)
             alert.reply = NotchAlert.Reply(

@@ -130,6 +130,11 @@ final class AppSettings {
         didSet { UserDefaults.standard.set(showWhatsAppChip, forKey: "showWhatsAppChip") }
     }
 
+    /// Vocaux de WhatsApp et Messages transcrits sur le Mac, affichés à la place de « Message vocal ».
+    var transcribeVoiceNotes: Bool = UserDefaults.standard.object(forKey: "transcribeVoiceNotes") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(transcribeVoiceNotes, forKey: "transcribeVoiceNotes") }
+    }
+
     /// Messages non lus de Messages (iMessage, SMS) dans l'encoche ouverte.
     var showMessagesChip: Bool = UserDefaults.standard.object(forKey: "showMessagesChip") as? Bool ?? true {
         didSet { UserDefaults.standard.set(showMessagesChip, forKey: "showMessagesChip") }

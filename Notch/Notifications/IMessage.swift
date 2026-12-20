@@ -34,6 +34,8 @@ final class IMessage {
         var text: String?
         /// Réaction à un message (« Loved “…” »), pas un message.
         var isReaction = false
+        /// Photo, vidéo ou vocal joint au message.
+        var media: AlertMedia?
     }
 
     nonisolated static let chatDatabaseURL = FileManager.default.homeDirectoryForCurrentUser
@@ -48,9 +50,9 @@ final class IMessage {
 
     /// Conversation d'un message que macOS n'a montré que résumé : le dernier reçu dans la minute,
     /// si Contacts confirme que son expéditeur porte bien ce nom.
-    static func findSummarizedChat(sender: String?, at date: Date = Date()) -> Chat? {
+    static func findSummarizedChat(sender: String?, at date: Date = Date(), withMedia: Bool = false) -> Chat? {
         guard let sender = sender.map(WhatsApp.clean), !sender.isEmpty else { return nil }
-        let recent = recentIncoming(at: date, within: 60).filter { !$0.isReaction }
+        let recent = recentIncoming(at: date, within: 60).filter { !$0.isReaction && (!withMedia || $0.media != nil) }
         return recent.first { chat in chat.sender.map { ContactPhotos.names(for: $0).contains(sender) } ?? false }
     }
 
@@ -112,11 +114,14 @@ final class IMessage {
         }
         defer { sqlite3_close(db) }
         let sql = """
-            SELECT c.guid, c.chat_identifier, c.display_name, c.style, h.id, m.text, m.associated_message_type
+            SELECT c.guid, c.chat_identifier, c.display_name, c.style, h.id, m.text, m.associated_message_type,
+                a.filename, a.mime_type, a.uti, m.is_audio_message
             FROM message m
             JOIN chat_message_join j ON j.message_id = m.ROWID
             JOIN chat c ON c.ROWID = j.chat_id
             LEFT JOIN handle h ON h.ROWID = m.handle_id
+            LEFT JOIN attachment a ON a.ROWID = (
+                SELECT attachment_id FROM message_attachment_join WHERE message_id = m.ROWID LIMIT 1)
             WHERE m.is_from_me = 0 AND m.date BETWEEN ? AND ?
             ORDER BY m.date DESC LIMIT 30
             """
@@ -143,7 +148,11 @@ final class IMessage {
                     // 43 : groupe, 45 : conversation à deux.
                     isGroup: sqlite3_column_int(statement, 3) == 43 || guid.contains(";+;"),
                     sender: string(4), text: string(5),
-                    isReaction: (2000..<4000).contains(sqlite3_column_int(statement, 6))
+                    isReaction: (2000..<4000).contains(sqlite3_column_int(statement, 6)),
+                    media: AlertMedia.make(
+                        kind: AlertMedia.kind(
+                            mime: string(8), uti: string(9), isAudioMessage: sqlite3_column_int(statement, 10) == 1),
+                        path: string(7))
                 ))
         }
         return chats

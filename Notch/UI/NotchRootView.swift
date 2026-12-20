@@ -193,6 +193,7 @@ struct NotchRootView: View {
         .animation(spring, value: vm.showsAlert)
         .animation(spring, value: vm.alertExpanded)
         .animation(spring, value: vm.alertReplyHeight)
+        .animation(spring, value: vm.alertMediaHeight)
         .animation(spring, value: vm.showsHUD)
         .onChange(of: hud.current, initial: true) { vm.showsHUD = hud.current != nil }
         .onChange(of: liveLine, initial: true) { vm.showsLiveLine = liveLine != nil }
@@ -211,6 +212,7 @@ struct NotchRootView: View {
         .onChange(of: alerts.current?.id, initial: true) { updateAlert() }
         .onChange(of: alerts.isHovered) { updateAlert() }
         .onChange(of: alerts.isEditing) { updateAlert() }
+        .onChange(of: VoiceNotes.shared.transcripts.count) { updateAlert() }
         .onChange(of: vm.isPrimaryScreen) { updateAlert() }
         .onChange(of: settings.notificationsOnPrimaryScreenOnly) { updateAlert() }
         .animation(spring, value: showsActivity)
@@ -237,7 +239,12 @@ struct NotchRootView: View {
         vm.showsAlert = allowed && alerts.current != nil
         vm.alertHasButtons = alerts.current?.buttons.isEmpty == false
         // Texte coupé à deux lignes : le survol le déplie.
-        vm.alertExpanded = alerts.isHovered && (alerts.current?.body?.count ?? 0) > 80
+        let media = alerts.current?.media
+        let transcript = media.flatMap { $0.kind == .voice ? VoiceNotes.shared.transcripts[$0.url] : nil }
+        vm.alertExpanded = alerts.isHovered && ((transcript ?? alerts.current?.body)?.count ?? 0) > 80
+        vm.alertMediaHeight = media?.kind == .voice ? NotchViewModel.alertVoiceHeight : 0
+        // Le vocal d'une notification partie ne continue pas tout seul.
+        if let playing = VoiceNotes.shared.current, playing != media?.url { VoiceNotes.shared.stop() }
         if let reply = alerts.current?.reply, alerts.isHovered || alerts.isEditing {
             vm.alertReplyHeight =
                 NotchViewModel.alertReplyFieldHeight + (reply.suggestions.isEmpty ? 0 : NotchViewModel.alertSuggestionsHeight)

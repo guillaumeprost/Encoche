@@ -22,6 +22,8 @@ final class NotchViewModel {
     var alertExpanded = false
     /// Hauteur du champ de réponse (et des réponses rapides) de la notification, 0 s'il est masqué.
     var alertReplyHeight: CGFloat = 0
+    /// Lecteur d'un vocal sous la notification.
+    var alertMediaHeight: CGFloat = 0
     /// Un indicateur (volume, luminosité, batterie) est affiché sous l'encoche repliée.
     var showsHUD = false
     /// Ligne en direct sous l'encoche repliée : paroles (karaoké) ou ce que fait Claude.
@@ -90,6 +92,7 @@ final class NotchViewModel {
     static let alertExpandedExtraHeight: CGFloat = 46
     static let alertReplyFieldHeight: CGFloat = 37
     static let alertSuggestionsHeight: CGFloat = 30
+    static let alertVoiceHeight: CGFloat = 35
     static let hudHeight: CGFloat = 26
     static let liveLineHeight: CGFloat = 26
     /// Plus large que l'activité seule, pour que les phrases tiennent.
@@ -120,7 +123,7 @@ final class NotchViewModel {
             height =
                 notchSize.height + Self.alertContentHeight + (alertHasButtons ? Self.alertButtonsHeight : 0)
                 + (alertExpanded ? Self.alertExpandedExtraHeight : 0)
-                + alertReplyHeight
+                + alertReplyHeight + alertMediaHeight
         } else if showsHUD {
             bodyWidth = notchSize.width + 2 * activitySlotWidth
             height = notchSize.height + Self.hudHeight

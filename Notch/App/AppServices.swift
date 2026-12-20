@@ -231,6 +231,9 @@ struct AppServices {
             return true
         }
         bannerSuppressor.start()
+        // Un vocal en cours de lecture garde sa notification affichée.
+        VoiceNotes.shared.onPlayingChange = { alertCenter.setEditing($0) }
+        VoiceNotes.shared.isTranscriptionEnabled = { settings.transcribeVoiceNotes }
     }
 }
 

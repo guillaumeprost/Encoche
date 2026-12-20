@@ -52,6 +52,8 @@ struct NotchAlert: Identifiable {
     var aliasTitle: String?
     /// Texte sous lequel elle arrive avec ce titre.
     var aliasBody: String?
+    /// Photo, vidéo ou vocal joint au message.
+    var media: AlertMedia?
     /// Conversation d'origine (ex. `whatsapp:<identifiant>`) : les messages suivants de la même
     /// conversation s'empilent dans cette notification au lieu de défiler un par un.
     var threadKey: String?
