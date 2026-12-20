@@ -29,16 +29,16 @@ enum NotchTab: String, CaseIterable {
 
     var label: String {
         switch self {
-        case .home: "Accueil"
-        case .calendar: "Calendrier"
-        case .reminders: "Rappels"
-        case .clickUp: "ClickUp"
-        case .music: "Musique"
-        case .house: "Raccourcis"
-        case .shelf: "Étagère"
-        case .clipboard: "Presse-papier"
-        case .notifications: "Notifications"
-        case .claude: "Claude"
+        case .home: String(localized: "Accueil")
+        case .calendar: String(localized: "Calendrier")
+        case .reminders: String(localized: "Rappels")
+        case .clickUp: String(localized: "ClickUp")
+        case .music: String(localized: "Musique")
+        case .house: String(localized: "Raccourcis")
+        case .shelf: String(localized: "Étagère")
+        case .clipboard: String(localized: "Presse-papier")
+        case .notifications: String(localized: "Notifications")
+        case .claude: String(localized: "Claude")
         }
     }
 }
@@ -155,21 +155,21 @@ struct TopBar: View {
                     .transition(.opacity)
             }
             if settings.tab == .clipboard, !clipboard.items.isEmpty {
-                IconButton(symbol: "trash", help: "Vider l'historique (les épinglés sont conservés)") {
+                IconButton(symbol: "trash", help: String(localized: "Vider l'historique (les épinglés sont conservés)")) {
                     withAnimation(.snappy) { clipboard.clearUnpinned() }
                 }
                 .transition(.opacity)
             }
             if settings.tab == .shelf, !shelf.items.isEmpty {
-                IconButton(symbol: "airplayaudio", help: "Tout envoyer par AirDrop") { shelf.airDrop(shelf.items) }
+                IconButton(symbol: "airplayaudio", help: String(localized: "Tout envoyer par AirDrop")) { shelf.airDrop(shelf.items) }
                     .transition(.opacity)
-                IconButton(symbol: "trash", help: "Vider l'étagère (les fichiers ne sont pas supprimés)") {
+                IconButton(symbol: "trash", help: String(localized: "Vider l'étagère (les fichiers ne sont pas supprimés)")) {
                     withAnimation(.snappy) { shelf.removeAll() }
                 }
                 .transition(.opacity)
             }
             if settings.tab == .notifications, !alerts.history.isEmpty {
-                IconButton(symbol: "trash", help: "Effacer l'historique") {
+                IconButton(symbol: "trash", help: String(localized: "Effacer l'historique")) {
                     withAnimation(.snappy) { alerts.clearHistory() }
                 }
                 .transition(.opacity)

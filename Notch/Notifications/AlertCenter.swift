@@ -39,8 +39,8 @@ struct NotchAlert: Identifiable {
     let icon: Icon
     /// Nom de l'app ou du module d'origine.
     let source: String
-    let title: String
-    let body: String?
+    var title: String
+    var body: String?
     var date = Date()
     var action: Action?
     /// Une notification avec des boutons attend une réponse : elle reste affichée.
@@ -71,6 +71,19 @@ struct NotchAlert: Identifiable {
     var expires = false
 
     var isPersistent: Bool { !buttons.isEmpty && !expires }
+
+    /// Version montrée pendant un partage d'écran : l'app d'origine seulement, sans expéditeur,
+    /// texte, photo ni champ de réponse. Les boutons restent (une demande de Claude attend).
+    var redacted: NotchAlert {
+        var copy = self
+        copy.title = String(localized: "Notification masquée")
+        copy.body = String(localized: "Écran partagé : ouvre l'encoche pour la lire.")
+        copy.media = nil
+        copy.avatar = nil
+        copy.reply = nil
+        copy.pulses = false
+        return copy
+    }
 }
 
 /// File d'attente des notifications : une seule affichée à la fois, environ 5 secondes,
@@ -86,6 +99,12 @@ final class AlertCenter {
     private static let maxAge: TimeInterval = 60
 
     private(set) var current: NotchAlert?
+
+    /// Écran partagé ou enregistré : la notification affichée masque son contenu.
+    var hidesContent = false
+
+    /// La notification telle qu'elle s'affiche sous l'encoche (masquée pendant un partage d'écran).
+    var displayed: NotchAlert? { hidesContent ? current?.redacted : current }
     /// Notifications reçues, plus récentes d'abord. En mémoire seulement : rien n'est écrit sur le disque.
     private(set) var history: [NotchAlert] = []
     private(set) var unreadCount = 0

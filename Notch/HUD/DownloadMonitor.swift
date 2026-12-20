@@ -87,11 +87,11 @@ final class DownloadMonitor {
         }
         let known = active.filter { !$0.progress.isIndeterminate && $0.progress.totalUnitCount > 0 }
         fraction = known.isEmpty ? nil : known.map(\.progress.fractionCompleted).reduce(0, +) / Double(known.count)
-        currentName = active.count == 1 ? active.first?.name : "\(active.count) téléchargements"
+        currentName = active.count == 1 ? active.first?.name : String(localized: "\(active.count) téléchargements")
     }
 
     private nonisolated static func displayName(of progress: Progress) -> String {
-        guard let url = progress.fileURL ?? progress.userInfo[.fileURLKey] as? URL else { return "Fichier" }
+        guard let url = progress.fileURL ?? progress.userInfo[.fileURLKey] as? URL else { return String(localized: "Fichier") }
         // Safari télécharge dans « fichier.zip.download », Chrome dans « .crdownload ».
         var name = url.lastPathComponent
         for suffix in [".download", ".crdownload", ".part"] where name.hasSuffix(suffix) {

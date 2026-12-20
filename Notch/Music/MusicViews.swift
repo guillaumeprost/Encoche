@@ -30,7 +30,7 @@ struct CollapsedMusicView: View {
             }
         }
         .animation(.snappy, value: ads.state)
-        .help(ads.state == .skippable ? "Passer la pub YouTube" : "")
+        .help(ads.state == .skippable ? String(localized: "Passer la pub YouTube") : "")
     }
 }
 
@@ -48,7 +48,7 @@ private struct CollapsedAdSkip: View {
                 .background(Capsule().fill(.yellow))
                 .symbolEffect(.pulse, options: .repeating)
         case .playing(let seconds):
-            Text(seconds.map { "\($0)s" } ?? "Pub")
+            Text(seconds.map { "\($0)s" } ?? String(localized: "Pub"))
                 .font(.system(size: 10, weight: .bold).monospacedDigit())
                 .foregroundStyle(.yellow)
                 .lineLimit(1)
@@ -365,8 +365,12 @@ private struct KaraokeButton: View {
             isOn: on,
             isAvailable: available,
             help: available
-                ? (on ? "Désactiver le mode karaoké" : "Mode karaoké : les paroles sous l'encoche")
-                : "Pas de paroles synchronisées pour ce morceau (mode karaoké \(on ? "activé" : "désactivé"))"
+                ? (on
+                    ? String(localized: "Désactiver le mode karaoké")
+                    : String(localized: "Mode karaoké : les paroles sous l'encoche"))
+                : on
+                    ? String(localized: "Pas de paroles synchronisées pour ce morceau (mode karaoké activé)")
+                    : String(localized: "Pas de paroles synchronisées pour ce morceau (mode karaoké désactivé)")
         ) {
             settings.karaoke.toggle()
         }
@@ -467,7 +471,7 @@ private struct LyricsView: View {
         case .idle, .loading:
             ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
         case .unavailable:
-            placeholder("Pas de paroles pour ce morceau", symbol: "quote.bubble")
+            placeholder(String(localized: "Pas de paroles pour ce morceau"), symbol: "quote.bubble")
         case .loaded:
             TimelineView(.periodic(from: .now, by: 0.25)) { context in
                 let current = extras.currentLineID(at: music.position(at: context.date))
@@ -526,10 +530,10 @@ private struct QueueView: View {
             VStack(spacing: 8) {
                 placeholder(
                     music.source == .spotify
-                        ? "Album introuvable dans le catalogue d'Apple"
+                        ? String(localized: "Album introuvable dans le catalogue d'Apple")
                         : extras.musicPanelClosed
-                            ? "Ouvre la file d'attente dans Musique pour la voir ici"
-                            : "Pas de playlist en cours, et album introuvable dans le catalogue d'Apple",
+                            ? String(localized: "Ouvre la file d'attente dans Musique pour la voir ici")
+                            : String(localized: "Pas de playlist en cours, et album introuvable dans le catalogue d'Apple"),
                     symbol: "list.bullet"
                 )
                 if extras.musicPanelClosed {
@@ -541,12 +545,12 @@ private struct QueueView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .loaded:
             if extras.queue.isEmpty {
-                placeholder("Plus rien après ce morceau", symbol: "list.bullet")
+                placeholder(String(localized: "Plus rien après ce morceau"), symbol: "list.bullet")
             } else {
                 ScrollView(.vertical) {
                     VStack(alignment: .leading, spacing: 2) {
                         if let title = extras.queueTitle {
-                            Text(extras.queueIsAlbum ? "Suite de l'album · \(title)" : title)
+                            Text(extras.queueIsAlbum ? String(localized: "Suite de l'album · \(title)") : title)
                                 .font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(.primary.opacity(0.45))
                                 .padding(.bottom, 2)
@@ -621,7 +625,7 @@ struct MiniMusicControls: View {
                     .frame(width: 18, height: 18)
             }
             .buttonStyle(.plain)
-            .help(music.track.map { "\($0.title) · \($0.artist)" } ?? "Musique")
+            .help(music.track.map { "\($0.title) · \($0.artist)" } ?? String(localized: "Musique"))
             .padding(.trailing, 2)
             MiniButton(symbol: music.isPlaying ? "pause.fill" : "play.fill") { music.playPause() }
             MiniButton(symbol: "forward.fill") { music.next() }
@@ -691,7 +695,7 @@ private struct VideoPlayerView: View {
                                 .font(.system(size: 12))
                                 .foregroundStyle(.primary.opacity(0.4))
                                 .lineLimit(1)
-                                .help(appName.map { "Dans \($0)" } ?? host)
+                                .help(appName.map { String(localized: "Dans \($0)") } ?? host)
                             } else if let app = appName {
                                 Text("· \(app)")
                                     .font(.system(size: 12))
@@ -794,14 +798,14 @@ private struct AdSkipButton: View {
         .buttonStyle(.plain)
         .disabled(state != .skippable)
         .onHover { hovering = $0 }
-        .help(state == .skippable ? "Passer la pub YouTube" : "Pub YouTube en cours")
+        .help(state == .skippable ? String(localized: "Passer la pub YouTube") : String(localized: "Pub YouTube en cours"))
     }
 
     private var title: String {
         switch state {
-        case .skippable: "Passer la pub"
-        case .playing(let seconds?): "Pub · \(seconds) s"
-        case .playing(nil): "Pub"
+        case .skippable: String(localized: "Passer la pub")
+        case .playing(let seconds?): String(localized: "Pub · \(seconds) s")
+        case .playing(nil): String(localized: "Pub")
         }
     }
 }

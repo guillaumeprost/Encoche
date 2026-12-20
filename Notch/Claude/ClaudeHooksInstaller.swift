@@ -13,7 +13,7 @@ enum ClaudeHooksInstaller {
         case unreadableSettings
 
         var errorDescription: String? {
-            "~/.claude/settings.json n'est pas un JSON valide : corrige-le avant d'installer les hooks."
+            String(localized: "~/.claude/settings.json n'est pas un JSON valide : corrige-le avant d'installer les hooks.")
         }
     }
 

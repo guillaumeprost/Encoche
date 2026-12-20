@@ -139,10 +139,10 @@ final class ClickUpController {
         var id: String { rawValue }
         var label: String {
             switch self {
-            case .todo: "À faire"
-            case .activity: "Activité"
-            case .chat: "Chat"
-            case .notifications: "Notifs"
+            case .todo: String(localized: "À faire")
+            case .activity: String(localized: "Activité")
+            case .chat: String(localized: "Chat")
+            case .notifications: String(localized: "Notifs", comment: "Section des notifications ClickUp (abrégé)")
             }
         }
     }
@@ -208,10 +208,10 @@ final class ClickUpController {
         var id: Self { self }
         var label: String {
             switch self {
-            case .today: "Aujourd'hui"
-            case .tomorrow: "Demain"
-            case .nextMonday: "Lundi prochain"
-            case .none: "Retirer l'échéance"
+            case .today: String(localized: "Aujourd'hui")
+            case .tomorrow: String(localized: "Demain")
+            case .nextMonday: String(localized: "Lundi prochain")
+            case .none: String(localized: "Retirer l'échéance")
             }
         }
         var symbol: String {
@@ -440,17 +440,18 @@ final class ClickUpController {
     /// Une action refusée : on le dit, avec la raison donnée par ClickUp.
     func report(_ action: String, _ error: Error) {
         NSLog("[Encoche] ClickUp \(action) failed: \(error.localizedDescription)")
-        show("\(action) : \(Self.describe(error))", isError: true)
+        show(String(localized: "\(action) : \(Self.describe(error))", comment: "Action refusée : raison"), isError: true)
     }
 
     nonisolated static func describe(_ error: Error) -> String {
         switch error as? ClickUpError {
-        case .unauthorized: return "jeton refusé par ClickUp"
-        case .noDoneStatus: return "la liste n'a pas de statut « terminé »"
+        case .unauthorized: return String(localized: "jeton refusé par ClickUp")
+        case .noDoneStatus: return String(localized: "la liste n'a pas de statut « terminé »")
         case .api(let message): return message
         case nil:
             let code = (error as? URLError)?.code
-            return code == .notConnectedToInternet || code == .networkConnectionLost ? "hors ligne" : "ClickUp injoignable"
+            return code == .notConnectedToInternet || code == .networkConnectionLost
+                ? String(localized: "hors ligne") : String(localized: "ClickUp injoignable")
         }
     }
 
@@ -487,10 +488,10 @@ final class ClickUpController {
                 await loadStatuses(lists: Set(tasks.map(\.listID)))
                 await loadComments(for: Array(mostRecent.prefix(10)))
             } catch ClickUpError.unauthorized {
-                state = .failed("Jeton refusé par ClickUp")
+                state = .failed(String(localized: "Jeton refusé par ClickUp"))
             } catch {
                 // Hors ligne un instant : on garde la liste affichée.
-                if tasks.isEmpty { state = .failed("ClickUp injoignable") }
+                if tasks.isEmpty { state = .failed(String(localized: "ClickUp injoignable")) }
                 NSLog("[Encoche] ClickUp refresh failed: \(error.localizedDescription)")
             }
         }
@@ -642,13 +643,13 @@ final class ClickUpController {
                 lists = found
                 cache.lists = .init(value: found, savedAt: Date())
                 cache.save()
-                if force { show(found.count == 1 ? "1 liste" : "\(found.count) listes") }
+                if force { show(found.count == 1 ? String(localized: "1 liste") : String(localized: "\(found.count) listes")) }
                 // Liste choisie supprimée depuis : on l'oublie.
                 if let target = targetList, !found.isEmpty, !found.contains(where: { $0.id == target.id }) {
                     targetList = nil
                 }
             } catch {
-                report("Listes non lues", error)
+                report(String(localized: "Listes non lues"), error)
             }
         }
     }
@@ -685,11 +686,13 @@ final class ClickUpController {
         let draft = ClickUpQuickAdd.parse(text, now: Date(), lists: lists)
         guard !draft.name.isEmpty, !isCreating else { return false }
         if let unknown = draft.unknownList {
-            show("Aucune liste ne s'appelle « \(unknown) » (nouvelle liste ? Actualise-les dans le menu des listes)", isError: true)
+            show(
+                String(localized: "Aucune liste ne s'appelle « \(unknown) » (nouvelle liste ? Actualise-les dans le menu des listes)"),
+                isError: true)
             return false
         }
         guard let list = draft.list ?? targetList else {
-            show("Choisis une liste à gauche du champ, ou tape « #liste »", isError: true)
+            show(String(localized: "Choisis une liste à gauche du champ, ou tape « #liste »"), isError: true)
             return false
         }
         isCreating = true
@@ -711,12 +714,12 @@ final class ClickUpController {
                 highlight(task.id)
                 // Pas pour aujourd'hui : elle ne s'affiche pas, on confirme qu'elle existe.
                 if !tasks.contains(where: { $0.id == task.id }) {
-                    show("Créée · \(draft.summary(now: Date()))")
+                    show(String(localized: "Créée · \(draft.summary(now: Date()))"))
                 }
             }
             return true
         } catch {
-            report("Tâche non créée", error)
+            report(String(localized: "Tâche non créée"), error)
             return false
         }
     }
@@ -757,7 +760,7 @@ final class ClickUpController {
 
     private func postDueAlert(_ task: ClickUpTask, alerts: AlertCenter) {
         let minutes = Int(((task.due?.timeIntervalSinceNow ?? 0) / 60).rounded())
-        let when = minutes > 0 ? "Échéance dans \(minutes) min" : "Échéance maintenant"
+        let when = minutes > 0 ? String(localized: "Échéance dans \(minutes) min") : String(localized: "Échéance maintenant")
         var alert = NotchAlert(
             icon: .app(bundleID: Self.bundleID),
             source: "ClickUp",
@@ -766,8 +769,9 @@ final class ClickUpController {
             action: .run { [weak self] in self?.open(task) }
         )
         alert.buttons = [
-            .init(label: "Ouvrir", role: .normal) { [weak self] in self?.open(task) },
-            .init(label: "Terminée", role: .primary) { [weak self] in
+            .init(label: String(localized: "Ouvrir"), role: .normal) { [weak self] in self?.open(task) },
+            .init(label: String(localized: "Terminée", comment: "Bouton : marquer la tâche comme terminée"), role: .primary) {
+                [weak self] in
                 guard let self, let current = self.tasks.first(where: { $0.id == task.id }), !current.isCompleted
                 else { return }
                 self.toggle(current)
@@ -797,7 +801,7 @@ final class ClickUpController {
             } catch {
                 if let index = tasks.firstIndex(where: { $0.id == task.id }) { tasks[index].isCompleted = !completing }
                 forgetStatuses(task.listID)
-                report(completing ? "Tâche non terminée" : "Statut non rendu", error)
+                report(completing ? String(localized: "Tâche non terminée") : String(localized: "Statut non rendu"), error)
             }
         }
     }
@@ -830,7 +834,7 @@ final class ClickUpController {
                 if let index = openTasks.firstIndex(where: { $0.id == task.id }) { openTasks[index] = task }
                 replaceLocally(task)
                 forgetStatuses(task.listID)
-                report("Statut non changé", error)
+                report(String(localized: "Statut non changé"), error)
             }
         }
     }
@@ -898,12 +902,12 @@ final class ClickUpController {
                     let draft = ClickUpDraft(
                         name: task.name, due: due, hasTime: moved.hasTime, priority: nil, list: nil, unknownList: nil,
                         hasOptions: true)
-                    show("Reportée · \(draft.summary(now: Date()))")
+                    show(String(localized: "Reportée · \(draft.summary(now: Date()))"))
                 }
             } catch {
                 if let open = openTasks.firstIndex(where: { $0.id == task.id }) { openTasks[open] = task }
                 replaceLocally(task)
-                report("Échéance non changée", error)
+                report(String(localized: "Échéance non changée"), error)
             }
         }
     }
@@ -973,7 +977,7 @@ final class ClickUpController {
                 }
             } catch {
                 if self.tracking == new { self.tracking = previous }
-                self.report("Chrono non lancé", error)
+                self.report(String(localized: "Chrono non lancé"), error)
             }
         }
     }
@@ -989,7 +993,7 @@ final class ClickUpController {
                 _ = try await self.request("team/\(current.teamID)/time_entries/stop", method: "POST")
             } catch {
                 if self.tracking == nil { self.tracking = current }
-                self.report("Chrono non arrêté", error)
+                self.report(String(localized: "Chrono non arrêté"), error)
             }
         }
     }
@@ -1094,9 +1098,9 @@ final class ClickUpController {
                 ask.ask(
                     ClaudePrompts.taskSummary(
                         task, description: details.description,
-                        comments: details.comments.map { "\($0.author) : \($0.text)" }))
+                        comments: details.comments.map { String(localized: "\($0.author) : \($0.text)", comment: "Auteur : commentaire") }))
             } catch {
-                report("Tâche non lue", error)
+                report(String(localized: "Tâche non lue"), error)
             }
         }
     }
@@ -1110,12 +1114,12 @@ final class ClickUpController {
                 let prompt = ClaudePrompts.taskSession(task, description: details.description, url: details.url)
                 switch await claudeCode.startSession(in: cwd, prompt: prompt) {
                 case .sent(let app), .pasted(let app):
-                    show("Session Claude Code lancée dans \(app)")
+                    show(String(localized: "Session Claude Code lancée dans \(app)"))
                 case .failed(let message):
-                    show("Session non lancée : \(message)", isError: true)
+                    show(String(localized: "Session non lancée : \(message)"), isError: true)
                 }
             } catch {
-                report("Tâche non lue", error)
+                report(String(localized: "Tâche non lue"), error)
             }
         }
     }
@@ -1131,7 +1135,7 @@ final class ClickUpController {
                 let items = Self.subtaskLines(answer)
                 guard breakdown?.task.id == task.id else { return }
                 if items.isEmpty {
-                    breakdown?.phase = .failed("Claude n'a pas proposé de sous-tâches.")
+                    breakdown?.phase = .failed(String(localized: "Claude n'a pas proposé de sous-tâches."))
                 } else {
                     breakdown?.items = items
                     breakdown?.selected = Set(items.indices)
@@ -1166,13 +1170,13 @@ final class ClickUpController {
                     _ = try await request("list/\(current.task.listID)/task", method: "POST", body: body)
                     created += 1
                 } catch {
-                    report("Sous-tâche non créée", error)
+                    report(String(localized: "Sous-tâche non créée"), error)
                     break
                 }
             }
             breakdown = nil
             if created > 0 {
-                show(created == 1 ? "1 sous-tâche créée" : "\(created) sous-tâches créées")
+                show(created == 1 ? String(localized: "1 sous-tâche créée") : String(localized: "\(created) sous-tâches créées"))
                 refresh()
             }
         }
@@ -1201,7 +1205,7 @@ final class ClickUpController {
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         if code == 401 { throw ClickUpError.unauthorized }
         guard (200..<300).contains(code) else {
-            throw ClickUpError.api(Self.errorMessage(data) ?? "erreur \(code)")
+            throw ClickUpError.api(Self.errorMessage(data) ?? String(localized: "erreur \(code)"))
         }
         guard !data.isEmpty else { return [:] }
         return try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
@@ -1219,7 +1223,7 @@ final class ClickUpController {
         }
         return ClickUpTask(
             id: id,
-            name: name.isEmpty ? "Sans titre" : name,
+            name: name.isEmpty ? String(localized: "Sans titre") : name,
             status: status?["status"] as? String ?? "",
             statusType: status?["type"] as? String ?? "open",
             statusColor: Color(hex: status?["color"] as? String) ?? .gray,
@@ -1250,7 +1254,7 @@ final class ClickUpController {
         guard let json, let task = json["task"] as? [String: Any], let id = task["id"] as? String else { return nil }
         let start = (json["start"] as? String).flatMap(Double.init) ?? (json["start"] as? Double)
         return ClickUpTracking(
-            taskID: id, taskName: task["name"] as? String ?? "Tâche", teamID: team,
+            taskID: id, taskName: task["name"] as? String ?? String(localized: "Tâche"), teamID: team,
             start: start.map { Date(timeIntervalSince1970: $0 / 1000) } ?? Date())
     }
 
@@ -1267,7 +1271,7 @@ final class ClickUpController {
         }
         return ClickUpComment(
             id: id, text: text,
-            author: user?["username"] as? String ?? user?["email"] as? String ?? "Quelqu'un",
+            author: user?["username"] as? String ?? user?["email"] as? String ?? String(localized: "Quelqu'un"),
             authorID: user?["id"] as? Int,
             date: (json["date"] as? String).flatMap(Double.init).map { Date(timeIntervalSince1970: $0 / 1000) },
             mentionsMe: mentions)

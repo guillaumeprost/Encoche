@@ -244,7 +244,7 @@ struct VoiceNoteRow: View {
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .help(playing ? "Mettre en pause" : "Écouter")
+            .help(playing ? String(localized: "Mettre en pause") : String(localized: "Écouter"))
 
             WaveformBar(seed: media.url.lastPathComponent, progress: isCurrent ? notes.progress : 0, tint: tint)
                 .frame(height: 18)
@@ -285,9 +285,9 @@ private struct WaveformBar: View {
     }
 
     private static func levels(_ seed: String) -> [CGFloat] {
-        var state = seed.unicodeScalars.reduce(UInt64(1469598103934665603)) { ($0 ^ UInt64($1.value)) &* 1099511628211 }
+        var state = seed.unicodeScalars.reduce(UInt64(1_469_598_103_934_665_603)) { ($0 ^ UInt64($1.value)) &* 1_099_511_628_211 }
         return (0..<32).map { index in
-            state = state &* 6364136223846793005 &+ 1442695040888963407
+            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
             let noise = CGFloat((state >> 33) % 1000) / 1000
             let envelope = sin(CGFloat(index) / 31 * .pi) * 0.5 + 0.5
             return 0.25 + 0.75 * noise * envelope

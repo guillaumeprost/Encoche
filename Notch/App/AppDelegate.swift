@@ -37,6 +37,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let settingsWindow = SettingsWindowController(services: services)
         services.settings.openSettings = { settingsWindow.show() }
         self.settingsWindow = settingsWindow
+        // Après le branchement des réglages : la notification « ne répond plus » les ouvre.
+        // Un peu plus tard : la base des notifications a eu le temps d'être ouverte.
+        let health = services.health
+        Task {
+            try? await Task.sleep(for: .seconds(5))
+            health.runAtLaunch()
+        }
         screenManager = NotchScreenManager(services: services)
         lockScreen = LockScreenController(services: services)
         screenSaver = ScreenSaverOverlay(services: services)

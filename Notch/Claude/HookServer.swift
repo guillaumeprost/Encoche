@@ -15,11 +15,11 @@ final class HookReply {
     }
 
     /// Envoie le JSON de décision (ou rien : Claude Code poursuit alors son flux normal).
-    func send(_ body: Data?) {
+    func send(status: String = "200 OK", _ body: Data?) {
         guard !isDone else { return }
         isDone = true
         let payload = body ?? Data()
-        var response = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+        var response = "HTTP/1.1 \(status)\r\nContent-Type: application/json\r\n"
         response += "Content-Length: \(payload.count)\r\nConnection: close\r\n\r\n"
         connection.send(
             content: Data(response.utf8) + payload,
@@ -51,22 +51,30 @@ final class HookReply {
 ///
 /// - `POST /claude-code` : événement simple, réponse immédiate.
 /// - `POST /claude-code/permission` : demande de permission, réponse quand tu as décidé.
+/// - `POST /activity` : activité en direct d'un autre programme (voir `ExternalActivities`).
+///
+/// Une requête qui porte un en-tête `Origin` vient d'une page web (le navigateur l'ajoute à
+/// tout POST) : refusée, pour qu'un site ouvert ne puisse rien envoyer à l'encoche.
 @MainActor
 final class HookServer {
     nonisolated static let port: UInt16 = 47823
     nonisolated static let path = "/claude-code"
     nonisolated static let permissionPath = "/claude-code/permission"
+    nonisolated static let activityPath = "/activity"
 
     private var listener: NWListener?
     private let onEvent: ([String: Any]) -> Void
     private let onPermission: ([String: Any], HookReply) -> Void
+    private let onActivity: ([String: Any]) -> String?
 
     init(
         onEvent: @escaping ([String: Any]) -> Void,
-        onPermission: @escaping ([String: Any], HookReply) -> Void
+        onPermission: @escaping ([String: Any], HookReply) -> Void,
+        onActivity: @escaping ([String: Any]) -> String? = { _ in nil }
     ) {
         self.onEvent = onEvent
         self.onPermission = onPermission
+        self.onActivity = onActivity
     }
 
     func start() {
@@ -116,17 +124,28 @@ final class HookServer {
         let reply = HookReply(connection: connection)
         if let pid = headers[Self.pidHeader.lowercased()].flatMap(Int32.init) { json?["_claude_pid"] = pid }
 
-        guard let json else {
-            reply.send(nil)
+        guard headers["origin"] == nil else {
+            reply.send(status: "403 Forbidden", nil)
             return
         }
-        if path == Self.permissionPath {
+        guard let json else {
+            reply.send(path == Self.activityPath ? Self.errorBody(String(localized: "JSON invalide")) : nil)
+            return
+        }
+        if path == Self.activityPath {
+            let error = onActivity(json)
+            reply.send(status: error == nil ? "200 OK" : "400 Bad Request", error.map(Self.errorBody) ?? Data("{\"ok\":true}".utf8))
+        } else if path == Self.permissionPath {
             reply.watchForClose()
             onPermission(json, reply)
         } else {
             onEvent(json)
             reply.send(nil)
         }
+    }
+
+    private static func errorBody(_ message: String) -> Data {
+        (try? JSONSerialization.data(withJSONObject: ["error": message])) ?? Data()
     }
 
     /// En-tête ajouté par nos hooks : PID du processus Claude Code (pour retrouver son app).

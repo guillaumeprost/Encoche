@@ -262,7 +262,7 @@ final class SystemNotificationWatcher {
         if let phone {
             let name = message.sender ?? "WhatsApp"
             alert.reply = NotchAlert.Reply(
-                placeholder: "Répondre à \(name)…", suggestions: settings.whatsAppQuickReplies
+                placeholder: String(localized: "Répondre à \(name)…"), suggestions: settings.whatsAppQuickReplies
             ) { [weak whatsApp] text in
                 switch await whatsApp?.reply(text, phone: phone) {
                 case .sent: .sent
@@ -331,7 +331,7 @@ final class SystemNotificationWatcher {
         if let chat = message.chat {
             let name = message.isGroup ? message.title : (message.bannerTitle ?? message.title)
             alert.reply = NotchAlert.Reply(
-                placeholder: "Répondre à \(name)…", suggestions: settings.whatsAppQuickReplies
+                placeholder: String(localized: "Répondre à \(name)…"), suggestions: settings.whatsAppQuickReplies
             ) { [weak iMessage] text in
                 await iMessage?.reply(text, to: chat) == true ? .sent : .failed
             }
@@ -356,8 +356,8 @@ final class SystemNotificationWatcher {
             NotchAlert(
                 icon: .symbol("bell.badge.fill", .red),
                 source: "Encoche",
-                title: "Afficher tes notifications ici ?",
-                body: "Clique pour autoriser Encoche dans « Accès complet au disque ».",
+                title: String(localized: "Afficher tes notifications ici ?"),
+                body: String(localized: "Clique pour autoriser Encoche dans « Accès complet au disque »."),
                 action: .run { [weak self] in self?.openPrivacySettings() }
             ))
     }

@@ -41,6 +41,9 @@ struct ClaudeCodeSession: Identifiable, Equatable {
         var resetsAt: Date?
     }
 
+    /// Outil en cours (entre PreToolUse et PostToolUse) : change l'animation du personnage.
+    var currentTool: String?
+
     /// Dernières actions de la demande en cours (« Lit AppSettings.swift »…), la plus récente en dernier.
     var activity: [String] = []
 
@@ -94,13 +97,13 @@ struct ClaudeCodeSession: Identifiable, Equatable {
         var parts: [String] = []
         if !editedFiles.isEmpty {
             let count = editedFiles.count
-            parts.append(count == 1 ? "1 fichier" : "\(count) fichiers")
+            parts.append(count == 1 ? String(localized: "1 fichier") : String(localized: "\(count) fichiers"))
             // Court : il tient à droite du titre de la notification.
             if linesAdded + linesRemoved > 0 {
                 parts.append(linesRemoved > 0 ? "+\(linesAdded) −\(linesRemoved)" : "+\(linesAdded)")
             }
         }
-        if let testsPassed { parts.append(testsPassed ? "tests ✓" : "tests ✗") }
+        if let testsPassed { parts.append(testsPassed ? String(localized: "tests ✓") : String(localized: "tests ✗")) }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
@@ -129,9 +132,11 @@ struct ClaudeCodeSession: Identifiable, Equatable {
     static func elapsed(since start: Date, now: Date = Date()) -> String {
         let seconds = max(Int(now.timeIntervalSince(start)), 0)
         switch seconds {
-        case ..<60: return "\(seconds) s"
-        case ..<3600: return "\(seconds / 60) min"
-        default: return String(format: "%d h %02d", seconds / 3600, (seconds % 3600) / 60)
+        case ..<60: return String(localized: "\(seconds) s", comment: "Durée en secondes")
+        case ..<3600: return String(localized: "\(seconds / 60) min", comment: "Durée en minutes")
+        default:
+            return String(
+                format: String(localized: "%d h %02d", comment: "Durée : heures et minutes"), seconds / 3600, (seconds % 3600) / 60)
         }
     }
 

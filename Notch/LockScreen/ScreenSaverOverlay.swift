@@ -89,16 +89,16 @@ enum ClaudeScreenSaverContent {
 
     /// « Claude travaille », « Claude t'attend »…, selon la session la plus urgente.
     static func headline(_ sessions: [ClaudeCodeSession]) -> String {
-        if sessions.isEmpty { return "Claude se repose" }
+        if sessions.isEmpty { return String(localized: "Claude se repose") }
         let waiting = sessions.filter { $0.state == .waiting }.count
         let working = sessions.filter { $0.state == .working }.count
-        if waiting > 1 { return "\(waiting) sessions t'attendent" }
-        if waiting == 1 { return "Claude t'attend" }
-        if working > 1 { return "Claude travaille sur \(working) sessions" }
-        if working == 1 { return "Claude travaille" }
-        if sessions.contains(where: { $0.failure?.kind == .limit }) { return "Claude attend la fin de la limite" }
-        if sessions.contains(where: { $0.failure != nil }) { return "Claude s'est arrêté" }
-        return "Claude a terminé"
+        if waiting > 1 { return String(localized: "\(waiting) sessions t'attendent") }
+        if waiting == 1 { return String(localized: "Claude t'attend") }
+        if working > 1 { return String(localized: "Claude travaille sur \(working) sessions") }
+        if working == 1 { return String(localized: "Claude travaille") }
+        if sessions.contains(where: { $0.failure?.kind == .limit }) { return String(localized: "Claude attend la fin de la limite") }
+        if sessions.contains(where: { $0.failure != nil }) { return String(localized: "Claude s'est arrêté") }
+        return String(localized: "Claude a terminé")
     }
 
     /// Humeur de la grande mascotte : elle t'appelle, travaille, fête la fin, s'inquiète si les
@@ -200,11 +200,11 @@ struct ClaudeScreenSaverScene: View {
     @ViewBuilder
     private var quotaLine: some View {
         let parts = [
-            quota.fiveHour.map { "5 h : \(Int(($0.used * 100).rounded())) %" + reset($0.resetsAt) },
-            quota.week.map { "semaine : \(Int(($0.used * 100).rounded())) %" },
+            quota.fiveHour.map { String(localized: "5 h : \(Int(($0.used * 100).rounded())) %") + reset($0.resetsAt) },
+            quota.week.map { String(localized: "semaine : \(Int(($0.used * 100).rounded())) %") },
         ].compactMap { $0 }
         if !parts.isEmpty {
-            Text("Quota " + parts.joined(separator: " · "))
+            Text("Quota \(parts.joined(separator: " · "))")
                 .font(.system(size: 13, weight: .medium))
                 .monospacedDigit()
                 .foregroundStyle(.white.opacity((quota.fiveHour?.used ?? 0) > 0.8 ? 0.8 : 0.4))
@@ -212,7 +212,7 @@ struct ClaudeScreenSaverScene: View {
     }
 
     private func reset(_ date: Date?) -> String {
-        date.map { " (jusqu'à \($0.formatted(date: .omitted, time: .shortened)))" } ?? ""
+        date.map { String(localized: " (jusqu'à \($0.formatted(date: .omitted, time: .shortened)))") } ?? ""
     }
 
     private func mood(_ sessions: [ClaudeCodeSession], now: Date) -> ClaudeMascot.Mood {
@@ -290,19 +290,24 @@ private struct ScreenSaverSessionCard: View {
 
     private var detail: String {
         switch session.state {
-        case .waiting: session.detail ?? "T'attend"
-        case .done: session.lastMessage.map { String($0.prefix(160)) } ?? "Terminé"
-        default: session.detail ?? "Réfléchit…"
+        case .waiting: session.detail ?? String(localized: "T'attend")
+        case .done: session.lastMessage.map { String($0.prefix(160)) } ?? String(localized: "Terminé")
+        default: session.detail ?? String(localized: "Réfléchit…")
         }
     }
 
     private var status: some View {
         let (label, color): (String, Color) =
             switch session.state {
-            case .waiting: ("En attente", .claude)
-            case .done where session.failure != nil: (session.failure?.kind == .limit ? "Limite atteinte" : "Erreur", .orange)
-            case .done: ("Terminé ✓", .green)
-            default: (session.workStartedAt.map { ClaudeCodeSession.elapsed(since: $0, now: now) } ?? "En cours", .white.opacity(0.7))
+            case .waiting: (String(localized: "En attente"), .claude)
+            case .done where session.failure != nil:
+                (session.failure?.kind == .limit ? String(localized: "Limite atteinte") : String(localized: "Erreur"), .orange)
+            case .done: (String(localized: "Terminé ✓"), .green)
+            default:
+                (
+                    session.workStartedAt.map { ClaudeCodeSession.elapsed(since: $0, now: now) } ?? String(localized: "En cours"),
+                    .white.opacity(0.7)
+                )
             }
         return Text(label)
             .font(.system(size: 12, weight: .semibold))
@@ -373,10 +378,10 @@ private struct ScreenSaverSessionCard: View {
         let agents = session.agents.filter(\.isRunning).count
         let queued = night.prompts(for: session.id).count
         let parts = [
-            agents > 0 ? (agents == 1 ? "1 agent" : "\(agents) agents") : nil,
+            agents > 0 ? (agents == 1 ? String(localized: "1 agent") : String(localized: "\(agents) agents")) : nil,
             session.changeSummary,
-            night.resumes[session.id].map { "reprise \(ClaudeQuota.describe($0.date))" },
-            queued > 0 ? "\(queued) en attente" : nil,
+            night.resumes[session.id].map { String(localized: "reprise \(ClaudeQuota.describe($0.date))") },
+            queued > 0 ? String(localized: "\(queued) en attente") : nil,
         ].compactMap { $0 }
         if !parts.isEmpty {
             Text(parts.joined(separator: " · "))

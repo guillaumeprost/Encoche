@@ -19,10 +19,11 @@ struct ClickUpTab: View {
         switch clickUp.state {
         case .noToken:
             AccessPrompt(
-                symbol: Self.symbol, message: "Relie ClickUp pour voir tes tâches ici", button: "Ouvrir les Réglages",
+                symbol: Self.symbol, message: String(localized: "Relie ClickUp pour voir tes tâches ici"),
+                button: String(localized: "Ouvrir les Réglages"),
                 action: settings.openSettings)
         case .failed(let message) where clickUp.tasks.isEmpty:
-            AccessPrompt(symbol: Self.symbol, message: message, button: "Réessayer") { clickUp.refresh() }
+            AccessPrompt(symbol: Self.symbol, message: message, button: String(localized: "Réessayer")) { clickUp.refresh() }
         default:
             VStack(alignment: .leading, spacing: 10) {
                 if clickUp.schedulingTask != nil {
@@ -146,7 +147,8 @@ private struct ClickUpActivityList: View {
     var body: some View {
         if clickUp.recentTasks.isEmpty {
             EmptyClickUpState(
-                symbol: "clock.arrow.circlepath", text: "Aucune activité cette semaine", loading: clickUp.state == .loading)
+                symbol: "clock.arrow.circlepath", text: String(localized: "Aucune activité cette semaine"),
+                loading: clickUp.state == .loading)
         } else {
             TimelineView(.everyMinute) { context in
                 ScrollView(.vertical) {
@@ -194,7 +196,7 @@ private struct ClickUpActivityRow: View {
                             .foregroundStyle(.primary.opacity(comment.mentionsMe ? 0.85 : 0.6))
                             .lineLimit(2)
                     }
-                    .help(comment.mentionsMe ? "Tu es mentionné" : "Dernier commentaire")
+                    .help(comment.mentionsMe ? String(localized: "Tu es mentionné") : String(localized: "Dernier commentaire"))
                 }
             }
             Spacer(minLength: 8)
@@ -223,7 +225,7 @@ private struct ClickUpNotificationList: View {
 
     var body: some View {
         if notifications.isEmpty {
-            EmptyClickUpState(symbol: "bell.slash", text: "Aucune notification ClickUp", loading: false)
+            EmptyClickUpState(symbol: "bell.slash", text: String(localized: "Aucune notification ClickUp"), loading: false)
         } else {
             ScrollView(.vertical) {
                 LazyVStack(spacing: 4) {
@@ -284,7 +286,9 @@ private struct NewClickUpTaskField: View {
         HStack(spacing: 8) {
             listMenu
             TextField(
-                clickUp.targetList == nil ? "Tâche #liste (demain 14h !urgent)…" : "Nouvelle tâche (demain 14h !urgent #liste)…",
+                clickUp.targetList == nil
+                    ? String(localized: "Tâche #liste (demain 14h !urgent)…")
+                    : String(localized: "Nouvelle tâche (demain 14h !urgent #liste)…"),
                 text: $name
             )
             .textFieldStyle(.plain)
@@ -358,7 +362,7 @@ private struct NewClickUpTaskField: View {
             HStack(spacing: 3) {
                 Image(systemName: "plus")
                     .font(.system(size: 11, weight: .bold))
-                Text(clickUp.targetList?.name ?? "Liste")
+                Text(clickUp.targetList?.name ?? String(localized: "Liste"))
                     .font(.system(size: 12, weight: .semibold))
                     .lineLimit(1)
             }
@@ -459,7 +463,7 @@ private struct ClickUpTaskList: View {
                     Image(systemName: "checkmark.circle")
                         .font(.system(size: large ? 20 : 15))
                         .symbolEffect(.bounce, value: clickUp.tasks.isEmpty)
-                    Text(clickUp.tasks.isEmpty ? "Rien à faire" : "Rien pour aujourd'hui")
+                    Text(clickUp.tasks.isEmpty ? String(localized: "Rien à faire") : String(localized: "Rien pour aujourd'hui"))
                         .font(.system(size: large ? 12 : 11))
                 }
             }
@@ -536,7 +540,8 @@ private struct LateGroupHeader: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .help(clickUp.showsLateTasks ? "Replier les tâches en retard" : "Afficher les tâches en retard")
+        .help(
+            clickUp.showsLateTasks ? String(localized: "Replier les tâches en retard") : String(localized: "Afficher les tâches en retard"))
     }
 }
 
@@ -580,11 +585,11 @@ private struct ClickUpTaskRow: View {
             // Au survol : reporter à demain, le chrono, et le reste du menu.
             if large, hovering, !task.isCompleted {
                 HStack(spacing: 4) {
-                    ClickUpHoverButton(symbol: "sunrise", help: "Reporter à demain", tint: .orange) {
+                    ClickUpHoverButton(symbol: "sunrise", help: String(localized: "Reporter à demain"), tint: .orange) {
                         withAnimation(.snappy) { clickUp.postpone(task, to: .tomorrow) }
                     }
                     if clickUp.tracking?.taskID != task.id {
-                        ClickUpHoverButton(symbol: "stopwatch", help: "Lancer le chrono ClickUp", tint: .clickUp) {
+                        ClickUpHoverButton(symbol: "stopwatch", help: String(localized: "Lancer le chrono ClickUp"), tint: .clickUp) {
                             withAnimation(.snappy) { clickUp.startTracking(task) }
                         }
                     }
@@ -678,7 +683,7 @@ private struct ClickUpTaskRow: View {
         var parts: [String] = []
         if let due = task.due {
             if due < Calendar.current.startOfDay(for: now) {
-                parts.append("En retard · " + due.formatted(.dateTime.day().month(.abbreviated)))
+                parts.append(String(localized: "En retard · \(due.formatted(.dateTime.day().month(.abbreviated)))"))
             } else if task.hasTime {
                 parts.append(due.formatted(date: .omitted, time: .shortened))
             }

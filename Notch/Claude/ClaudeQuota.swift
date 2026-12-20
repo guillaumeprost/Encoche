@@ -88,7 +88,7 @@ final class ClaudeQuota {
             case .success(let limits):
                 fiveHour = limits.fiveHour
                 week = limits.week
-                failure = limits.fiveHour == nil && limits.week == nil ? "Réponse sans quota" : nil
+                failure = limits.fiveHour == nil && limits.week == nil ? String(localized: "Réponse sans quota") : nil
                 updatedAt = Date()
                 retryAt = nil
                 backoff = 300
@@ -101,7 +101,7 @@ final class ClaudeQuota {
                     backoff = min(backoff * 2, 3600)
                     let retry = Date().addingTimeInterval(delay)
                     retryAt = retry
-                    failure = "Anthropic limite les demandes : nouvel essai \(Self.describe(retry))"
+                    failure = String(localized: "Anthropic limite les demandes : nouvel essai \(Self.describe(retry))")
                 }
                 NSLog("[Encoche] Claude quota unavailable: %@", error.message)
             }
@@ -118,7 +118,11 @@ final class ClaudeQuota {
 
     /// Prévient une fois par seuil et par période (le compteur repart à la réinitialisation).
     func checkThresholds() {
-        for (key, title, limit) in [("five_hour", "Quota de 5 heures", fiveHour), ("week", "Quota hebdomadaire", week)] {
+        let limits = [
+            ("five_hour", String(localized: "Quota de 5 heures"), fiveHour),
+            ("week", String(localized: "Quota hebdomadaire"), week),
+        ]
+        for (key, title, limit) in limits {
             guard let limit, let level = Self.level(for: limit.used) else { continue }
             let previous = alerted[key]
             // Même période et seuil déjà signalé (la date de réinitialisation bouge de quelques secondes).
@@ -128,13 +132,13 @@ final class ClaudeQuota {
                 continue
             }
             alerted[key] = (limit.resetsAt, level)
-            var body = "\(Int((limit.used * 100).rounded())) % utilisés"
-            if let reset = limit.resetsAt { body += " · réinitialisation \(Self.describe(reset))" }
+            var body = String(localized: "\(Int((limit.used * 100).rounded())) % utilisés")
+            if let reset = limit.resetsAt { body += " · " + String(localized: "réinitialisation \(Self.describe(reset))") }
             alerts?.post(
                 NotchAlert(
                     icon: .symbol("gauge.with.dots.needle.67percent", level >= 0.95 ? .red : .orange),
                     source: "Claude",
-                    title: "\(title) presque atteint",
+                    title: String(localized: "\(title) presque atteint"),
                     body: body
                 ))
         }
@@ -143,8 +147,8 @@ final class ClaudeQuota {
     /// « à 18:30 » aujourd'hui, « le jeu. 09:00 » sinon.
     nonisolated static func describe(_ reset: Date) -> String {
         Calendar.current.isDateInToday(reset)
-            ? "à \(reset.formatted(date: .omitted, time: .shortened))"
-            : "le \(reset.formatted(.dateTime.weekday(.abbreviated).hour().minute()))"
+            ? String(localized: "à \(reset.formatted(date: .omitted, time: .shortened))")
+            : String(localized: "le \(reset.formatted(.dateTime.weekday(.abbreviated).hour().minute()))")
     }
 
     private func saveCache() {
@@ -184,20 +188,21 @@ final class ClaudeQuota {
         do {
             (data, response) = try await URLSession.shared.data(for: request)
         } catch {
-            return .failure(FetchError(message: "Pas de réponse d'Anthropic (\(error.localizedDescription))"))
+            return .failure(FetchError(message: String(localized: "Pas de réponse d'Anthropic (\(error.localizedDescription))")))
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? -1
         switch status {
         case 200: break
         case 401, 403:
-            return .failure(FetchError(message: "Connexion de Claude Code refusée (\(status)) : elle a sans doute expiré"))
+            return .failure(
+                FetchError(message: String(localized: "Connexion de Claude Code refusée (\(status)) : elle a sans doute expiré")))
         case 429:
             let retryAfter = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After").flatMap(TimeInterval.init)
-            return .failure(FetchError(message: "Trop de demandes (429)", isRateLimited: true, retryAfter: retryAfter))
-        default: return .failure(FetchError(message: "Erreur \(status) d'Anthropic"))
+            return .failure(FetchError(message: String(localized: "Trop de demandes (429)"), isRateLimited: true, retryAfter: retryAfter))
+        default: return .failure(FetchError(message: String(localized: "Erreur \(status) d'Anthropic")))
         }
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return .failure(FetchError(message: "Réponse illisible"))
+            return .failure(FetchError(message: String(localized: "Réponse illisible")))
         }
         return .success((limit(root["five_hour"]), limit(root["seven_day"])))
     }
@@ -227,7 +232,7 @@ final class ClaudeQuota {
             ), output.status == 0
         else {
             NSLog("[Encoche] Claude credentials not readable")
-            return .failure(FetchError(message: "Connexion de Claude Code introuvable dans le trousseau"))
+            return .failure(FetchError(message: String(localized: "Connexion de Claude Code introuvable dans le trousseau")))
         }
         guard
             let root = try? JSONSerialization.jsonObject(with: Data(output.text.trimmingCharacters(in: .whitespacesAndNewlines).utf8))
@@ -236,12 +241,12 @@ final class ClaudeQuota {
             let token = oauth["accessToken"] as? String
         else {
             NSLog("[Encoche] Claude credentials not readable")
-            return .failure(FetchError(message: "Connexion de Claude Code illisible"))
+            return .failure(FetchError(message: String(localized: "Connexion de Claude Code illisible")))
         }
         // Expiration en millisecondes (0 : sans expiration) ; Claude Code la renouvelle quand il s’en sert.
         if let expires = oauth["expiresAt"] as? Double, expires > 0, Date(timeIntervalSince1970: expires / 1000) < Date() {
             let date = Date(timeIntervalSince1970: expires / 1000).formatted(date: .abbreviated, time: .shortened)
-            return .failure(FetchError(message: "Connexion de Claude Code expirée depuis le \(date)"))
+            return .failure(FetchError(message: String(localized: "Connexion de Claude Code expirée depuis le \(date)")))
         }
         return .success(token)
     }
@@ -280,11 +285,12 @@ struct ClaudeQuotaRing: View {
     private var details: String {
         func line(_ title: String, _ limit: ClaudeQuota.Limit?) -> String? {
             guard let limit else { return nil }
-            var text = "\(title) : \(Int((limit.used * 100).rounded())) %"
-            if let reset = limit.resetsAt { text += " · réinitialisation \(ClaudeQuota.describe(reset))" }
+            var text = String(localized: "\(title) : \(Int((limit.used * 100).rounded())) %")
+            if let reset = limit.resetsAt { text += " · " + String(localized: "réinitialisation \(ClaudeQuota.describe(reset))") }
             return text
         }
-        return [line("Hebdomadaire", quota.week), line("5 heures", quota.fiveHour)].compactMap { $0 }.joined(separator: "\n")
+        return [line(String(localized: "Hebdomadaire"), quota.week), line(String(localized: "5 heures"), quota.fiveHour)]
+            .compactMap { $0 }.joined(separator: "\n")
     }
 }
 
@@ -300,8 +306,8 @@ struct ClaudeQuotaPanel: View {
             if quota.fiveHour != nil || quota.week != nil {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(alignment: .top, spacing: 20) {
-                        LimitCard(title: "Session de 5 heures", limit: quota.fiveHour)
-                        LimitCard(title: "Semaine", limit: quota.week)
+                        LimitCard(title: String(localized: "Session de 5 heures"), limit: quota.fiveHour)
+                        LimitCard(title: String(localized: "Semaine"), limit: quota.week)
                     }
                     Spacer(minLength: 0)
                     // Les quotas affichés peuvent dater : depuis quand, et pourquoi pas plus récents.
@@ -331,7 +337,7 @@ struct ClaudeQuotaPanel: View {
                 .frame(width: 1)
                 .padding(.vertical, 4)
             usageColumn
-                .frame(width: 190)
+                .frame(width: 230)
         }
         .overlay(alignment: .topTrailing) {
             Button(action: close) {
@@ -358,43 +364,28 @@ struct ClaudeQuotaPanel: View {
             let minutes = Int(now.timeIntervalSince(updated) / 60)
             parts.append(
                 minutes < 1
-                    ? "Mis à jour à l'instant"
+                    ? String(localized: "Mis à jour à l'instant")
                     : minutes < 60
-                        ? "Mis à jour il y a \(minutes) min"
-                        : "Mis à jour à \(updated.formatted(date: .omitted, time: .shortened))")
+                        ? String(localized: "Mis à jour il y a \(minutes) min")
+                        : String(localized: "Mis à jour à \(updated.formatted(date: .omitted, time: .shortened))"))
         }
         if let failure = quota.failure { parts.append(failure) }
         return parts.joined(separator: " · ")
     }
 
-    /// Tokens consommés (lus dans les transcriptions de Claude Code), et les plus gros projets.
+    /// Tokens consommés (lus dans les transcriptions de Claude Code), et leur historique sur 30 jours.
     private var usageColumn: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Tokens")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.secondary)
             HStack(alignment: .firstTextBaseline, spacing: 14) {
-                stat(usage.today.total, "aujourd'hui")
-                stat(usage.week.total, "7 jours")
+                stat(usage.today.total, String(localized: "aujourd'hui"))
+                stat(usage.week.total, String(localized: "7 jours"))
+                stat(usage.month.total, String(localized: "30 jours"))
             }
-            let projects = usage.weekByProject.prefix(3).filter { $0.totals.total > 0 }
-            if !projects.isEmpty, usage.week.total > 0 {
-                VStack(alignment: .leading, spacing: 5) {
-                    ForEach(projects, id: \.name) { project in
-                        let share = Double(project.totals.total) / Double(usage.week.total)
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack {
-                                Text(project.name).lineLimit(1).truncationMode(.middle)
-                                Spacer(minLength: 4)
-                                Text("\(Int((share * 100).rounded())) %")
-                                    .monospacedDigit()
-                                    .foregroundStyle(.secondary)
-                            }
-                            .font(.system(size: 10.5, weight: .medium))
-                            Bar(fraction: share, tint: .primary.opacity(0.45), height: 3)
-                        }
-                    }
-                }
+            if usage.isLoaded, usage.month.total > 0 {
+                UsageHistoryChart()
             }
         }
     }
@@ -461,8 +452,12 @@ struct ClaudeQuotaPanel: View {
             let hours = seconds % 86_400 / 3_600
             let minutes = seconds % 3_600 / 60
             let remaining =
-                days > 0 ? "\(days) j \(hours) h" : hours > 0 ? "\(hours) h \(String(format: "%02d", minutes))" : "\(max(minutes, 1)) min"
-            return "Repart à zéro \(ClaudeQuota.describe(reset)) · dans \(remaining)"
+                days > 0
+                ? String(localized: "\(days) j \(hours) h")
+                : hours > 0
+                    ? String(localized: "\(hours) h \(String(format: "%02d", minutes))")
+                    : String(localized: "\(max(minutes, 1)) min")
+            return String(localized: "Repart à zéro \(ClaudeQuota.describe(reset)) · dans \(remaining)")
         }
     }
 

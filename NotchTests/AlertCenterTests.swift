@@ -29,6 +29,23 @@ struct AlertCenterTests {
         #expect(center.unreadCount == 0)
     }
 
+    @Test func screenSharingHidesTheContentButKeepsTheButtons() {
+        let center = AlertCenter(historyURL: nil)
+        var message = withButton("Marie")
+        message.body = "Le code de la porte est 4521"
+        message.avatar = nil
+        message.reply = .init(placeholder: "Répondre", send: { _ in .sent })
+        center.post(message)
+        #expect(center.displayed?.title == "Marie")
+        center.hidesContent = true
+        #expect(center.displayed?.title == "Notification masquée")
+        #expect(center.displayed?.body?.contains("4521") == false)
+        #expect(center.displayed?.reply == nil)
+        #expect(center.displayed?.buttons.count == 1)
+        // L'historique garde le vrai contenu, à lire une fois le partage fini.
+        #expect(center.current?.body == "Le code de la porte est 4521")
+    }
+
     @Test func nextAlertShowsAfterTheNotchFolds() async throws {
         let center = AlertCenter(historyURL: nil)
         center.post(alert("A"))

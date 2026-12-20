@@ -48,6 +48,11 @@ struct AppServices {
     let systemNotifications: SystemNotificationWatcher
     let bannerSuppressor: BannerSuppressor
     let focusGuard: FocusGuard
+    let screenShare: ScreenShareMonitor
+    let external: ExternalActivities
+    let health: SystemHealth
+    let prWatch: ClaudePRWatch
+    let updater: Updater
 
     init() {
         settings = AppSettings()
@@ -118,6 +123,11 @@ struct AppServices {
         screenshots = ScreenshotWatcher()
         home = HomeShortcuts()
         claudeCode = ClaudeCodeMonitor()
+        // Activités envoyées par d'autres programmes sur le serveur local (`POST /activity`).
+        external = ExternalActivities()
+        external.alerts = alerts
+        let externalActivities = external
+        claudeCode.onActivity = { externalActivities.handle($0) }
         presence = AppPresence(music: music, claudeCode: claudeCode, clickUp: clickUp)
         claudeCode.alerts = alerts
         timer.alerts = alerts
@@ -152,6 +162,7 @@ struct AppServices {
         let phone = claudePhone
         Task { await phone.loadTokens() }
         claudeJournal = ClaudeJournal(claudeCode: claudeCode, settings: settings, alerts: alerts)
+        prWatch = ClaudePRWatch(claudeCode: claudeCode, settings: settings, alerts: alerts)
         let claudeAsk = ask
         calendar.onPrepare = { claudeAsk.ask(ClaudePrompts.meeting($0)) }
         let calendarController = calendar
@@ -234,6 +245,28 @@ struct AppServices {
         // Un vocal en cours de lecture garde sa notification affichée.
         VoiceNotes.shared.onPlayingChange = { alertCenter.setEditing($0) }
         VoiceNotes.shared.isTranscriptionEnabled = { settings.transcribeVoiceNotes }
+
+        // Écran partagé : les notifications masquent leur contenu (expéditeur, texte, photo).
+        screenShare = ScreenShareMonitor()
+        let shareMonitor = screenShare
+        let updateHiding: @MainActor @Sendable () -> Void = {
+            alertCenter.hidesContent = settings.hideNotificationsWhileSharing && shareMonitor.isSharing
+        }
+        screenShare.onChange = { _ in updateHiding() }
+        settings.onHideWhileSharingChange = updateHiding
+        updateHiding()
+
+        // Mécanismes non documentés de macOS : prévient une fois si l'un cesse de répondre.
+        health = SystemHealth()
+        health.alerts = alerts
+        health.notificationAccess = { watcher.access }
+        health.openSettings = { settings.openSettings() }
+
+        // Nouvelle version sur GitHub : proposée une fois par jour au plus.
+        updater = Updater()
+        updater.alerts = alerts
+        updater.isEnabled = { settings.checkForUpdates }
+        updater.start()
     }
 }
 
@@ -280,5 +313,10 @@ extension View {
             .environment(services.launchAtLogin)
             .environment(services.systemNotifications)
             .environment(services.focusGuard)
+            .environment(services.screenShare)
+            .environment(services.external)
+            .environment(services.health)
+            .environment(services.prWatch)
+            .environment(services.updater)
     }
 }

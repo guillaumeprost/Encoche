@@ -46,7 +46,8 @@ struct AlertBannerView: View {
                         .buttonStyle(.plain)
                         .help(
                             alerts.requestsWaiting == 1
-                                ? "1 autre demande : voir la suivante" : "\(alerts.requestsWaiting) autres demandes : voir la suivante")
+                                ? String(localized: "1 autre demande : voir la suivante")
+                                : String(localized: "\(alerts.requestsWaiting) autres demandes : voir la suivante"))
                     }
                     Spacer(minLength: 0)
                     ForEach(alert.buttons) { button in
@@ -72,7 +73,7 @@ struct AlertBannerView: View {
         guard let media = alert.media, media.kind == .voice,
             let transcript = VoiceNotes.shared.transcript(for: media.url)
         else { return alert.body }
-        let quoted = "« \(transcript) »"
+        let quoted = String(localized: "« \(transcript) »", comment: "Transcription d'un message vocal, entre guillemets")
         if let avatar = alert.avatar, avatar.isGroup, let name = avatar.name { return "\(name) : \(quoted)" }
         return quoted
     }
@@ -297,7 +298,7 @@ private struct AlertReplyField: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.green)
                 .symbolEffect(.bounce, value: outcome)
-            Text(outcome == .sent ? "Envoyé" : "Prêt à envoyer dans WhatsApp")
+            Text(outcome == .sent ? String(localized: "Envoyé") : String(localized: "Prêt à envoyer dans WhatsApp"))
                 .font(.system(size: 12, weight: .semibold))
         }
     }

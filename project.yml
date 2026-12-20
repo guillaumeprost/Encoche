@@ -10,6 +10,10 @@ settings:
     # Swift 6 : le compilateur vérifie l'accès concurrent aux données (fil principal, tâches).
     SWIFT_VERSION: "6.0"
     SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+    # Textes de l'interface en français (langue source), traduits en anglais dans
+    # Notch/Localizable.xcstrings ; les littéraux SwiftUI et String(localized:) y sont extraits.
+    SWIFT_EMIT_LOC_STRINGS: YES
+    LOCALIZATION_PREFERS_STRING_CATALOGS: YES
     MACOSX_DEPLOYMENT_TARGET: "26.0"
 targets:
   # « À l'écoute » de macOS (YouTube dans le navigateur, Deezer…) : voir Vendor/MediaRemoteAdapter.
@@ -77,6 +81,10 @@ targets:
         ENABLE_APP_SANDBOX: NO
     scheme:
       testTargets: [NotchTests]
+      # Les tests vérifient des textes français : ils tournent en français, quelle que soit
+      # la langue du Mac (la CI GitHub est en anglais).
+      language: fr
+      region: FR
   # Tests unitaires de la logique (sans interface) : ./scripts/test.sh
   NotchTests:
     type: bundle.unit-test

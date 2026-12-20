@@ -17,9 +17,9 @@ final class AppSettings {
         var id: String { rawValue }
         var label: String {
             switch self {
-            case .black: return "Noir"
-            case .darkGlass: return "Verre noir"
-            case .glass: return "Liquid Glass"
+            case .black: return String(localized: "Noir")
+            case .darkGlass: return String(localized: "Verre noir")
+            case .glass: return String(localized: "Liquid Glass")
             }
         }
     }
@@ -39,6 +39,17 @@ final class AppSettings {
     var mirrorSystemNotifications: Bool = UserDefaults.standard.object(forKey: "mirrorSystemNotifications") as? Bool ?? true {
         didSet { UserDefaults.standard.set(mirrorSystemNotifications, forKey: "mirrorSystemNotifications") }
     }
+
+    /// Écran partagé ou enregistré : les notifications n'affichent que l'app d'origine.
+    var hideNotificationsWhileSharing: Bool =
+        UserDefaults.standard.object(forKey: "hideNotificationsWhileSharing") as? Bool ?? true
+    {
+        didSet {
+            UserDefaults.standard.set(hideNotificationsWhileSharing, forKey: "hideNotificationsWhileSharing")
+            onHideWhileSharingChange?()
+        }
+    }
+    @ObservationIgnored var onHideWhileSharingChange: (@MainActor () -> Void)?
 
     /// Masquer les bannières de macOS : les notifications n'apparaissent que dans l'encoche.
     var hideSystemBanners: Bool = UserDefaults.standard.object(forKey: "hideSystemBanners") as? Bool ?? true {
@@ -63,6 +74,21 @@ final class AppSettings {
 
     var showDownloadActivity: Bool = UserDefaults.standard.object(forKey: "showDownloadActivity") as? Bool ?? true {
         didSet { UserDefaults.standard.set(showDownloadActivity, forKey: "showDownloadActivity") }
+    }
+
+    /// Activités envoyées par d'autres programmes sur `POST /activity` (build, tests, déploiement…).
+    var showExternalActivity: Bool = UserDefaults.standard.object(forKey: "showExternalActivity") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showExternalActivity, forKey: "showExternalActivity") }
+    }
+
+    /// Gestes au trackpad sur l'encoche : morceau suivant ou précédent, volume.
+    var trackpadGestures: Bool = UserDefaults.standard.object(forKey: "trackpadGestures") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(trackpadGestures, forKey: "trackpadGestures") }
+    }
+
+    /// Chercher chaque jour une nouvelle version d'Encoche sur GitHub.
+    var checkForUpdates: Bool = UserDefaults.standard.object(forKey: "checkForUpdates") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(checkForUpdates, forKey: "checkForUpdates") }
     }
 
     var showMeetingActivity: Bool = UserDefaults.standard.object(forKey: "showMeetingActivity") as? Bool ?? true {
@@ -118,7 +144,9 @@ final class AppSettings {
     }
 
     /// Réponses toutes faites (WhatsApp et Messages), envoyées d'un clic sous un message.
-    static let defaultQuickReplies = ["👍", "J'arrive", "Je te rappelle", "Merci !"]
+    static let defaultQuickReplies = [
+        "👍", String(localized: "J'arrive"), String(localized: "Je te rappelle"), String(localized: "Merci !"),
+    ]
     var whatsAppQuickReplies: [String] =
         UserDefaults.standard.stringArray(forKey: "whatsAppQuickReplies") ?? AppSettings.defaultQuickReplies
     {
@@ -220,6 +248,11 @@ final class AppSettings {
     }
 
     /// Alerte quand deux sessions Claude modifient le même fichier.
+    /// Suivre la PR des sessions Claude Code (CI, commentaires, fusion) avec la commande `gh`.
+    var claudePRWatch: Bool = UserDefaults.standard.object(forKey: "claudePRWatch") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(claudePRWatch, forKey: "claudePRWatch") }
+    }
+
     var conflictAlerts: Bool = UserDefaults.standard.object(forKey: "conflictAlerts") as? Bool ?? true {
         didSet { UserDefaults.standard.set(conflictAlerts, forKey: "conflictAlerts") }
     }

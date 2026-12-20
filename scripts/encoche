@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# Envoie une activité en direct à l'encoche (serveur local d'Encoche, 127.0.0.1:47823).
+#
+#   encoche run "Build iOS" -- xcodebuild …     # affiche l'activité le temps de la commande
+#   encoche start build "Build iOS" --symbol hammer.fill --color orange
+#   encoche progress build 0.42 [détail]
+#   encoche done build [détail]                  # ✓ et une notification
+#   encoche fail build [détail]                  # ✗ et une notification
+#   encoche end build                            # retire l'activité sans rien dire
+#
+# Copie-le dans ton PATH : cp scripts/encoche /usr/local/bin/ (ou ~/bin).
+# Sans Encoche lancée, il ne fait rien et ne bloque jamais la commande.
+set -uo pipefail
+
+URL="http://127.0.0.1:47823/activity"
+
+json_string() {
+  local s=$1
+  s=${s//\\/\\\\}
+  s=${s//\"/\\\"}
+  s=${s//$'\n'/ }
+  s=${s//$'\r'/ }
+  s=${s//$'\t'/ }
+  printf '"%s"' "$s"
+}
+
+send() {
+  curl -s -m 2 -o /dev/null -X POST -H "Content-Type: application/json" --data-binary "$1" "$URL" 2>/dev/null || true
+}
+
+# Champs optionnels : --symbol, --color, --detail, --url, --progress, --ttl
+options() {
+  local out=""
+  while [[ $# -gt 0 ]]; do
+    case $1 in
+      --symbol | --color | --detail | --url) out+=",\"${1#--}\":$(json_string "${2:-}")"; shift 2 ;;
+      --progress | --ttl) out+=",\"${1#--}\":${2:-0}"; shift 2 ;;
+      *) shift ;;
+    esac
+  done
+  printf '%s' "$out"
+}
+
+usage() {
+  sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+  exit 64
+}
+
+command=${1:-}
+[[ -z $command ]] && usage
+shift
+
+case $command in
+  start)
+    [[ $# -lt 2 ]] && usage
+    id=$1 title=$2
+    shift 2
+    send "{\"id\":$(json_string "$id"),\"title\":$(json_string "$title"),\"state\":\"running\"$(options "$@")}"
+    ;;
+  progress)
+    [[ $# -lt 2 ]] && usage
+    detail=""
+    [[ -n ${3:-} ]] && detail=",\"detail\":$(json_string "$3")"
+    send "{\"id\":$(json_string "$1"),\"progress\":$2$detail}"
+    ;;
+  done | fail)
+    [[ $# -lt 1 ]] && usage
+    state=done
+    [[ $command == fail ]] && state=failed
+    detail=""
+    [[ -n ${2:-} ]] && detail=",\"detail\":$(json_string "$2")"
+    send "{\"id\":$(json_string "$1"),\"state\":\"$state\"$detail}"
+    ;;
+  end)
+    [[ $# -lt 1 ]] && usage
+    send "{\"id\":$(json_string "$1"),\"state\":\"end\"}"
+    ;;
+  run)
+    [[ $# -lt 3 || $2 != "--" ]] && usage
+    title=$1
+    shift 2
+    id="run-$$"
+    send "{\"id\":\"$id\",\"title\":$(json_string "$title"),\"symbol\":\"terminal.fill\",\"detail\":$(json_string "$*"),\"ttl\":86400}"
+    "$@"
+    status=$?
+    if [[ $status -eq 0 ]]; then
+      send "{\"id\":\"$id\",\"state\":\"done\"}"
+    else
+      send "{\"id\":\"$id\",\"state\":\"failed\",\"detail\":\"Code de sortie $status\"}"
+    fi
+    exit $status
+    ;;
+  *) usage ;;
+esac

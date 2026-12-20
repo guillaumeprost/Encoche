@@ -198,7 +198,7 @@ final class IMessage {
         if group != nil, let sender {
             if let text = body { shown = text.hasPrefix(sender) ? text : "\(sender) : \(text)" } else { shown = sender }
         }
-        return Message(title: group ?? titl ?? "Groupe", body: shown, bannerTitle: titl, sender: sender, chat: chat)
+        return Message(title: group ?? titl ?? String(localized: "Groupe"), body: shown, bannerTitle: titl, sender: sender, chat: chat)
     }
 
     /// « À vous et Léa Martin » → « Vous et Léa Martin ».
@@ -259,7 +259,9 @@ struct IMessageChip: View {
     var body: some View {
         UnreadAppChip(
             bundleID: IMessage.bundleID, count: messages.unread, tint: .blue, symbol: "message.fill",
-            help: messages.unread == 1 ? "1 message non lu dans Messages" : "\(messages.unread) messages non lus dans Messages",
+            help: messages.unread == 1
+                ? String(localized: "1 message non lu dans Messages")
+                : String(localized: "\(messages.unread) messages non lus dans Messages"),
             compact: compact
         ) { messages.open() }
     }

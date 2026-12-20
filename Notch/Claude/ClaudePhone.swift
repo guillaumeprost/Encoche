@@ -21,9 +21,9 @@ final class ClaudePhone {
 
         var label: String {
             switch self {
-            case .unknown: "Pas encore vérifié"
-            case .protected: "Sujet protégé : tu peux répondre depuis le téléphone"
-            case .open: "Sujet lisible par tous : réponses à distance désactivées"
+            case .unknown: String(localized: "Pas encore vérifié")
+            case .protected: String(localized: "Sujet protégé : tu peux répondre depuis le téléphone")
+            case .open: String(localized: "Sujet lisible par tous : réponses à distance désactivées")
             case .failed(let reason): reason
             }
         }
@@ -119,7 +119,7 @@ final class ClaudePhone {
             guard let command = ClickUpKeychain.addCommand(value, service: kind.service),
                 await ProcessRunner.run("/usr/bin/security", ["-i"], input: Data(command.utf8))?.status == 0
             else {
-                protection = .failed("Le jeton n'a pas pu être enregistré dans le trousseau")
+                protection = .failed(String(localized: "Le jeton n'a pas pu être enregistré dans le trousseau"))
                 return
             }
             store(value, as: kind)
@@ -198,26 +198,32 @@ final class ClaudePhone {
     }
 
     private func checkProtection() async -> Protection {
-        guard let topicURL, let replyURL else { return .failed("Sujet ou serveur invalide") }
-        guard token != nil else { return .failed("Ajoute un jeton d'accès ntfy") }
-        guard Self.isSecure(topicURL) else { return .failed("Le serveur doit être en https") }
+        guard let topicURL, let replyURL else { return .failed(String(localized: "Sujet ou serveur invalide")) }
+        guard token != nil else { return .failed(String(localized: "Ajoute un jeton d'accès ntfy")) }
+        guard Self.isSecure(topicURL) else { return .failed(String(localized: "Le serveur doit être en https")) }
         for url in [topicURL, replyURL] {
-            guard let anonymous = await status(url, token: nil) else { return .failed("Le serveur ntfy ne répond pas") }
+            guard let anonymous = await status(url, token: nil) else { return .failed(String(localized: "Le serveur ntfy ne répond pas")) }
             if anonymous == 200 { return .open }
-            guard anonymous == 401 || anonymous == 403 else { return .failed("Réponse inattendue du serveur (\(anonymous))") }
+            guard anonymous == 401 || anonymous == 403 else {
+                return .failed(String(localized: "Réponse inattendue du serveur (\(anonymous))"))
+            }
             guard await status(url, token: token) == 200 else {
-                return .failed("Le jeton n'a pas accès à « \(url.lastPathComponent) »")
+                return .failed(String(localized: "Le jeton n'a pas accès à « \(url.lastPathComponent) »"))
             }
             // Ce jeton part dans les notifications : il ne doit rien pouvoir lire.
             if let replyToken {
-                guard let reading = await status(url, token: replyToken) else { return .failed("Le serveur ntfy ne répond pas") }
+                guard let reading = await status(url, token: replyToken) else {
+                    return .failed(String(localized: "Le serveur ntfy ne répond pas"))
+                }
                 guard reading == 401 || reading == 403 else {
-                    return .failed("Le jeton de réponse doit être en écriture seule, sur « \(replyURL.lastPathComponent) »")
+                    let name = replyURL.lastPathComponent
+                    return .failed(String(localized: "Le jeton de réponse doit être en écriture seule, sur « \(name) »"))
                 }
             }
         }
         guard await canReply(to: replyURL) else {
-            return .failed("Le téléphone ne peut pas écrire sur « \(replyURL.lastPathComponent) » : vérifie le jeton de réponse")
+            let name = replyURL.lastPathComponent
+            return .failed(String(localized: "Le téléphone ne peut pas écrire sur « \(name) » : vérifie le jeton de réponse"))
         }
         return .protected
     }
@@ -274,7 +280,8 @@ final class ClaudePhone {
         var actions: [[String: Any]] = []
         if remote, let replyURL {
             let allowed = preview.isComplete && Self.canAllow(tool: permission.toolName, input: permission.input, cwd: cwd)
-            let choices: [(String, PendingPermission.Decision)] = (allowed ? [("Autoriser", .allow)] : []) + [("Refuser", .deny)]
+            let choices: [(String, PendingPermission.Decision)] =
+                (allowed ? [(String(localized: "Autoriser"), .allow)] : []) + [(String(localized: "Refuser"), .deny)]
             for (label, decision) in choices {
                 let code = Self.randomCode()
                 pending[code] = Pending(permission: permission, decision: decision)
@@ -287,7 +294,7 @@ final class ClaudePhone {
             listen()
         }
         push(
-            title: "\(permission.projectName) demande : \(permission.toolName)", body: preview.text, urgent: true,
+            title: String(localized: "\(permission.projectName) demande : \(permission.toolName)"), body: preview.text, urgent: true,
             actions: actions)
     }
 
@@ -308,18 +315,19 @@ final class ClaudePhone {
             case "Read": break
             case "NotebookEdit":
                 let mode = input["edit_mode"] as? String ?? "replace"
-                lines.append("Cellule \(input["cell_id"] as? String ?? "?") : \(mode)")
+                let cell = input["cell_id"] as? String ?? "?"
+                lines.append(String(localized: "Cellule \(cell) : \(mode)"))
                 if let source = input["new_source"] as? String {
                     lines += source.components(separatedBy: "\n").map { "+ " + $0 }
                 } else {
                     isComplete = mode == "delete"
                 }
             default:
-                if input["replace_all"] as? Bool == true { lines.append("Partout dans le fichier :") }
+                if input["replace_all"] as? Bool == true { lines.append(String(localized: "Partout dans le fichier :")) }
                 if let diff = ClaudeActivity.diff(tool: permission.toolName, input: input, limit: .max) {
                     lines += diff.map { ($0.kind == .removed ? "− " : "+ ") + $0.text }
                 } else if permission.toolName == "Write", input["content"] as? String == "" {
-                    lines.append("Fichier vide")
+                    lines.append(String(localized: "Fichier vide"))
                 } else {
                     isComplete = false
                 }
@@ -338,7 +346,7 @@ final class ClaudePhone {
             if size > previewLimit { break }
             short.append(character)
         }
-        return (short + "\n… Trop long pour être autorisé d'ici.", false)
+        return (short + "\n… " + String(localized: "Trop long pour être autorisé d'ici."), false)
     }
 
     /// « Sources/a.swift » dans le projet, le chemin complet ailleurs.

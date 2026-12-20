@@ -42,6 +42,8 @@ final class ClaudeCodeMonitor {
     var alerts: AlertCenter?
     /// Affiche une session dans l'encoche (onglet Claude), branché par l'app.
     @ObservationIgnored var openInNotch: @MainActor (String) -> Void = { _ in }
+    /// Activité en direct d'un autre programme (`POST /activity`), branché par l'app.
+    @ObservationIgnored var onActivity: (@MainActor ([String: Any]) -> String?)?
     private var cleanupTimer: Timer?
 
     /// L'app de la session (terminal, app Claude) est au premier plan : pas besoin de notification.
@@ -55,7 +57,12 @@ final class ClaudeCodeMonitor {
         guard listens else { return }
         let server = HookServer(
             onEvent: { [weak self] event in self?.handle(event) },
-            onPermission: { [weak self] event, reply in self?.handlePermission(event, reply: reply) }
+            onPermission: { [weak self] event, reply in self?.handlePermission(event, reply: reply) },
+            onActivity: { [weak self] json in
+                // `nil` du gestionnaire veut dire « accepté » : ne pas le confondre avec son absence.
+                guard let handle = self?.onActivity else { return String(localized: "Encoche n'est pas prête") }
+                return handle(json)
+            }
         )
         server.start()
         self.server = server
@@ -126,7 +133,8 @@ final class ClaudeCodeMonitor {
     func mood(of session: ClaudeCodeSession) -> ClaudeMascot.Mood {
         if session.id == worriedSessionID, session.state == .working { return .worried }
         switch session.state {
-        case .working: return .working
+        case .working:
+            return .working(tool: session.currentTool, compacting: session.detail == ClaudeActivity.compacting)
         case .waiting: return .waiting
         case .done: return session.id == celebratingSessionID ? .celebrating : .idle
         case .idle: return .idle
@@ -222,8 +230,8 @@ final class ClaudeCodeMonitor {
     /// Envoie un message à la session : tapé dans son terminal, écrit dans sa conversation de
     /// l'app Claude (ou, pour un choix, clic sur son bouton), sinon collé dans son app.
     func reply(_ text: String, to sessionID: String, asChoice: Bool = false) async -> ClaudeReply.Outcome {
-        guard let session = sessions.first(where: { $0.id == sessionID }) else { return .failed("Session introuvable") }
-        guard session.state != .inactive, let pid = session.pid else { return .failed("Session fermée") }
+        guard let session = sessions.first(where: { $0.id == sessionID }) else { return .failed(String(localized: "Session introuvable")) }
+        guard session.state != .inactive, let pid = session.pid else { return .failed(String(localized: "Session fermée")) }
         return await ClaudeReply.send(text, toProcess: pid, sessionTitle: session.title, asChoice: asChoice)
     }
 
@@ -231,10 +239,10 @@ final class ClaudeCodeMonitor {
     /// `afterLimit` : Claude Code peut afficher son menu de limite atteinte, refermé d'abord (Échap)
     /// pour ne rien y choisir.
     func sendUnattended(_ text: String, to sessionID: String, afterLimit: Bool = false) async -> ClaudeReply.Outcome {
-        guard let session = sessions.first(where: { $0.id == sessionID }) else { return .failed("Session introuvable") }
-        guard session.state != .inactive, let pid = session.pid else { return .failed("Session fermée") }
+        guard let session = sessions.first(where: { $0.id == sessionID }) else { return .failed(String(localized: "Session introuvable")) }
+        guard session.state != .inactive, let pid = session.pid else { return .failed(String(localized: "Session fermée")) }
         if afterLimit, !ClaudeReply.isInClaudeApp(pid) {
-            guard case .sent = await ClaudeReply.interrupt(process: pid) else { return .failed("Session inaccessible") }
+            guard case .sent = await ClaudeReply.interrupt(process: pid) else { return .failed(String(localized: "Session inaccessible")) }
             try? await Task.sleep(for: .milliseconds(600))
         }
         return await ClaudeReply.send(text, toProcess: pid, sessionTitle: session.title, onlyIfCertain: true)
@@ -257,14 +265,14 @@ final class ClaudeCodeMonitor {
     /// Interrompt ce que fait la session (comme Échap dans Claude Code).
     func interrupt(_ sessionID: String) async -> ClaudeReply.Outcome {
         guard let session = sessions.first(where: { $0.id == sessionID }), let pid = session.pid else {
-            return .failed("Session introuvable")
+            return .failed(String(localized: "Session introuvable"))
         }
         resolvePermissions(of: sessionID)
         let outcome = await ClaudeReply.interrupt(process: pid, sessionTitle: session.title)
         if case .sent = outcome {
             update(sessionID) {
                 $0.state = .idle
-                $0.detail = "Interrompue"
+                $0.detail = String(localized: "Interrompue")
                 $0.workStartedAt = nil
             }
         }
@@ -278,8 +286,8 @@ final class ClaudeCodeMonitor {
 
     /// Ajoute des fichiers au message en cours de la session (sans l'envoyer).
     func attach(_ urls: [URL], to sessionID: String) async -> ClaudeReply.Outcome {
-        guard let session = sessions.first(where: { $0.id == sessionID }) else { return .failed("Session introuvable") }
-        guard session.state != .inactive, let pid = session.pid else { return .failed("Session fermée") }
+        guard let session = sessions.first(where: { $0.id == sessionID }) else { return .failed(String(localized: "Session introuvable")) }
+        guard session.state != .inactive, let pid = session.pid else { return .failed(String(localized: "Session fermée")) }
         let outcome = await ClaudeReply.attach(urls, toProcess: pid, sessionTitle: session.title, cliID: sessionID)
         reportAttach(outcome, count: urls.count, to: session)
         return outcome
@@ -287,19 +295,19 @@ final class ClaudeCodeMonitor {
 
     /// Dit où sont allés les fichiers (l'encoche est souvent déjà refermée).
     private func reportAttach(_ outcome: ClaudeReply.Outcome, count: Int, to session: ClaudeCodeSession) {
-        let what = count == 1 ? "Fichier ajouté" : "\(count) fichiers ajoutés"
+        let what = count == 1 ? String(localized: "Fichier ajouté") : String(localized: "\(count) fichiers ajoutés")
         switch outcome {
         case .pasted(let app), .sent(let app):
             alerts?.post(
                 NotchAlert(
                     icon: .symbol("paperclip", .claude), source: "Claude Code",
                     title: "\(what) · \(session.title ?? session.projectName)",
-                    body: "Complète ton message dans \(app), puis envoie-le."))
+                    body: String(localized: "Complète ton message dans \(app), puis envoie-le.")))
         case .failed(let reason):
             alerts?.post(
                 NotchAlert(
                     icon: .symbol("exclamationmark.triangle.fill", .orange), source: "Claude Code",
-                    title: "Fichier non envoyé", body: reason))
+                    title: String(localized: "Fichier non envoyé"), body: reason))
         }
     }
 
@@ -318,7 +326,7 @@ final class ClaudeCodeMonitor {
         case .allowAlways:
             output = ["behavior": "allow", "updatedPermissions": permission.alwaysRules]
         case .deny:
-            output = ["behavior": "deny", "message": "Refusé depuis Encoche."]
+            output = ["behavior": "deny", "message": String(localized: "Refusé depuis Encoche.")]
         case .answer(let label):
             let session = sessions.first { $0.id == permission.sessionID }
             if let pid = session?.pid, ClaudeReply.isInClaudeApp(pid) {
@@ -339,7 +347,7 @@ final class ClaudeCodeMonitor {
                 output?["updatedPermissions"] = [["type": "setMode", "mode": "acceptEdits", "destination": "session"]]
             }
         case .refinePlan:
-            output = ["behavior": "deny", "message": "Pas encore : continue d'affiner le plan avant de commencer."]
+            output = ["behavior": "deny", "message": String(localized: "Pas encore : continue d'affiner le plan avant de commencer.")]
         }
 
         let body = output.flatMap {
@@ -374,7 +382,7 @@ final class ClaudeCodeMonitor {
             return
         }
 
-        let tool = event["tool_name"] as? String ?? "Outil"
+        let tool = event["tool_name"] as? String ?? String(localized: "Outil")
         let input = event["tool_input"] as? [String: Any] ?? [:]
         let permission = PendingPermission(
             sessionID: sessionID,
@@ -575,6 +583,7 @@ final class ClaudeCodeMonitor {
             upsert(id, cwd: cwd) { session in
                 session.state = .working
                 session.detail = nil
+                session.currentTool = nil
                 session.workStartedAt = Date()
                 session.prompt = prompt?.isEmpty == false ? prompt : session.prompt
                 session.agents = []
@@ -601,6 +610,7 @@ final class ClaudeCodeMonitor {
             upsert(id, cwd: cwd) { session in
                 session.state = isWaiting ? .waiting : .working
                 session.failure = nil
+                session.currentTool = tool
                 if session.workStartedAt == nil { session.workStartedAt = Date() }
                 let description = ClaudeActivity.describe(tool: tool, input: input)
                 if !isWaiting { session.detail = description }
@@ -628,6 +638,7 @@ final class ClaudeCodeMonitor {
             let isWaiting = permission(for: id) != nil
             upsert(id, cwd: cwd) { session in
                 session.state = isWaiting ? .waiting : .working
+                if session.currentTool == tool { session.currentTool = nil }
                 if tool == "Bash", ClaudeActivity.isTestCommand(input["command"] as? String ?? "") {
                     session.testsPassed = !failed
                 }
@@ -681,6 +692,7 @@ final class ClaudeCodeMonitor {
             upsert(id, cwd: cwd) { session in
                 session.state = .done
                 session.detail = nil
+                session.currentTool = nil
                 session.workStartedAt = nil
                 if let reply = event["last_assistant_message"] as? String, !reply.isEmpty { session.lastMessage = reply }
                 for index in session.agents.indices { session.agents[index].isRunning = false }
@@ -763,8 +775,8 @@ final class ClaudeCodeMonitor {
                     NotchAlert(
                         icon: .symbol("doc.on.clipboard.fill", .claude),
                         source: "Claude Code",
-                        title: "« \(option) » collé dans \(app)",
-                        body: "Appuie sur Entrée pour l'envoyer."
+                        title: String(localized: "« \(option) » collé dans \(app)"),
+                        body: String(localized: "Appuie sur Entrée pour l'envoyer.")
                     ))
             } else if case .failed(let reason) = outcome {
                 alerts?.post(
@@ -828,15 +840,15 @@ final class ClaudeCodeMonitor {
         var alert = NotchAlert(
             icon: .symbol("gauge.with.dots.needle.100percent", .orange),
             source: "Claude Code",
-            title: "Contexte à \(Int((fraction * 100).rounded())) % · \(session.title ?? session.projectName)",
-            body: "Claude va bientôt résumer la conversation. /compact le fait tout de suite.",
+            title: String(localized: "Contexte à \(Int((fraction * 100).rounded())) % · \(session.title ?? session.projectName)"),
+            body: String(localized: "Claude va bientôt résumer la conversation. /compact le fait tout de suite."),
             action: .run { [weak self] in self?.focus(id) }
         )
         // Session au repos : la compaction peut partir tout de suite.
         if session.state != .working {
             alert.buttons = [
-                .init(label: "Plus tard", role: .normal) {},
-                .init(label: "Compacter", role: .primary) { [weak self] in
+                .init(label: String(localized: "Plus tard"), role: .normal) {},
+                .init(label: String(localized: "Compacter"), role: .primary) { [weak self] in
                     Task { _ = await self?.reply("/compact", to: id) }
                 },
             ]
@@ -893,7 +905,7 @@ final class ClaudeCodeMonitor {
                 case .interrupted where silence > Self.quietAfter:
                     update(id) { session in
                         session.state = .idle
-                        session.detail = "Interrompue"
+                        session.detail = String(localized: "Interrompue")
                         session.workStartedAt = nil
                         for index in session.agents.indices { session.agents[index].isRunning = false }
                     }

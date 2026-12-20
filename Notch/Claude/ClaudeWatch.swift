@@ -53,10 +53,13 @@ final class ClaudeWatch {
             let names = new.map { URL(fileURLWithPath: $0).lastPathComponent }
             var alert = NotchAlert(
                 icon: .symbol("arrow.triangle.merge", .orange), source: "Claude Code",
-                title: names.count == 1 ? "Deux sessions modifient \(names[0])" : "Deux sessions modifient \(names.count) fichiers",
-                body: "« \(name(a)) » et « \(name(b)) »" + (names.count > 1 ? " : \(names.prefix(4).joined(separator: ", "))" : ""),
+                title: names.count == 1
+                    ? String(localized: "Deux sessions modifient \(names[0])")
+                    : String(localized: "Deux sessions modifient \(names.count) fichiers"),
+                body: String(localized: "« \(name(a)) » et « \(name(b)) »")
+                    + (names.count > 1 ? " : \(names.prefix(4).joined(separator: ", "))" : ""),
                 action: .run { [weak self] in self?.claudeCode.focus(a.id) })
-            alert.buttons = [.init(label: "OK", role: .normal) {}] + openButtons([a, b])
+            alert.buttons = [.init(label: String(localized: "OK"), role: .normal) {}] + openButtons([a, b])
             alerts.post(alert)
         }
     }

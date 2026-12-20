@@ -143,7 +143,7 @@ enum LockSound: String, CaseIterable, Identifiable {
     case morse = "Morse"
 
     var id: String { rawValue }
-    var label: String { self == .none ? "Aucun" : rawValue }
+    var label: String { self == .none ? String(localized: "Aucun") : rawValue }
 
     func play() {
         guard self != .none else { return }

@@ -80,7 +80,9 @@ final class MeetingController {
 
     /// Icône, couleur et bulle d'aide du bouton caméra.
     static func cameraButton(isOn: Bool, app: String) -> (symbol: String, help: String) {
-        isOn ? ("video.fill", "Couper la caméra (\(app))") : ("video.slash.fill", "Activer la caméra (\(app))")
+        isOn
+            ? ("video.fill", String(localized: "Couper la caméra (\(app))"))
+            : ("video.slash.fill", String(localized: "Activer la caméra (\(app))"))
     }
 
     init() {
@@ -421,15 +423,15 @@ struct MeetingControls: View {
                     tint: meeting.isMuted ? .red : .primary,
                     filled: meeting.isMuted,
                     showsLevel: !meeting.isMuted && settings.micLevelMeter,
-                    help: meeting.isMuted ? "Réactiver le micro" : "Couper le micro"
+                    help: meeting.isMuted ? String(localized: "Réactiver le micro") : String(localized: "Couper le micro")
                 ) { meeting.toggleMute() }
                 // Retrouver la visio : l'onglet Meet, ou la fenêtre de Zoom ou Teams.
                 MeetingButton(
                     symbol: "macwindow.on.rectangle", icon: meeting.callIcon, tint: .primary, filled: false,
                     help: meeting.app.map { app in
-                        if case .meet = app { return "Afficher l'onglet Meet" }
-                        return "Afficher la fenêtre \(app.name)"
-                    } ?? "Retrouver la visio"
+                        if case .meet = app { return String(localized: "Afficher l'onglet Meet") }
+                        return String(localized: "Afficher la fenêtre \(app.name)")
+                    } ?? String(localized: "Retrouver la visio")
                 ) { meeting.focusCall() }
                 if let app = meeting.app {
                     let camera = MeetingController.cameraButton(isOn: meeting.isCameraOn, app: app.name)
@@ -437,7 +439,10 @@ struct MeetingControls: View {
                         symbol: camera.symbol, tint: meeting.isCameraOn ? .primary : .red, filled: !meeting.isCameraOn,
                         help: camera.help
                     ) { meeting.toggleCamera() }
-                    MeetingButton(symbol: "phone.down.fill", tint: .red, filled: true, help: "Quitter l'appel (\(app.name))") {
+                    MeetingButton(
+                        symbol: "phone.down.fill", tint: .red, filled: true,
+                        help: String(localized: "Quitter l'appel (\(app.name))")
+                    ) {
                         meeting.leave()
                     }
                 }
@@ -493,7 +498,7 @@ struct MicrophoneHUDView: View {
                 .foregroundStyle(meeting.isMuted ? .red : .green)
                 .contentTransition(.symbolEffect(.replace))
                 .frame(width: 18)
-            Text(meeting.isMuted ? "Micro coupé" : "Micro ouvert")
+            Text(meeting.isMuted ? String(localized: "Micro coupé") : String(localized: "Micro ouvert"))
                 .font(.system(size: 11, weight: .semibold))
                 .lineLimit(1)
             Spacer(minLength: 4)
@@ -556,7 +561,9 @@ struct CollapsedCallTimerView: View {
     }
 
     private var help: String {
-        let mute = meeting.isMuted ? "Clic à gauche : réactiver le micro" : "Clic à gauche : couper le micro"
-        return [meeting.app?.name, mute, "clic à droite : afficher la visio"].compactMap { $0 }.joined(separator: " · ")
+        let mute =
+            meeting.isMuted
+            ? String(localized: "Clic à gauche : réactiver le micro") : String(localized: "Clic à gauche : couper le micro")
+        return [meeting.app?.name, mute, String(localized: "clic à droite : afficher la visio")].compactMap { $0 }.joined(separator: " · ")
     }
 }

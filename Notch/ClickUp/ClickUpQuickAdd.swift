@@ -24,20 +24,20 @@ struct ClickUpDraft: Equatable {
             let days = calendar.dateComponents([.day], from: today, to: dayStart).day ?? 0
             let day =
                 switch days {
-                case 0: "Aujourd'hui"
-                case 1: "Demain"
+                case 0: String(localized: "Aujourd'hui")
+                case 1: String(localized: "Demain")
                 case 2...6: due.formatted(.dateTime.weekday(.wide)).capitalized
                 default: due.formatted(.dateTime.day().month(.abbreviated))
                 }
             parts.append(hasTime ? "\(day) \(due.formatted(date: .omitted, time: .shortened))" : day)
         } else {
-            parts.append("Sans échéance")
+            parts.append(String(localized: "Sans échéance"))
         }
         if let priority { parts.append(ClickUpQuickAdd.priorityName(priority)) }
         if let list {
             parts.append(list.name)
         } else if let unknownList {
-            parts.append("Liste « \(unknownList) » introuvable")
+            parts.append(String(localized: "Liste « \(unknownList) » introuvable"))
         }
         return parts.joined(separator: " · ")
     }
@@ -47,10 +47,10 @@ struct ClickUpDraft: Equatable {
 enum ClickUpQuickAdd {
     static func priorityName(_ priority: Int) -> String {
         switch priority {
-        case 1: "Urgente"
-        case 2: "Haute"
-        case 3: "Normale"
-        default: "Basse"
+        case 1: String(localized: "Urgente", comment: "Priorité ClickUp")
+        case 2: String(localized: "Haute", comment: "Priorité ClickUp")
+        case 3: String(localized: "Normale", comment: "Priorité ClickUp")
+        default: String(localized: "Basse", comment: "Priorité ClickUp")
         }
     }
 

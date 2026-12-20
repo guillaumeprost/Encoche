@@ -31,8 +31,8 @@ final class ClaudeNight {
 
         var label: String {
             switch self {
-            case .question: "Claude te pose une question"
-            case .error: "Claude s'est arrêté sur une erreur"
+            case .question: String(localized: "Claude te pose une question")
+            case .error: String(localized: "Claude s'est arrêté sur une erreur")
             case .unreachable(let reason): reason
             }
         }
@@ -108,7 +108,7 @@ final class ClaudeNight {
         self.alerts = alerts
         self.storage = storage
         send = { [weak claudeCode] text, id, afterLimit in
-            await claudeCode?.sendUnattended(text, to: id, afterLimit: afterLimit) ?? .failed("Session introuvable")
+            await claudeCode?.sendUnattended(text, to: id, afterLimit: afterLimit) ?? .failed(String(localized: "Session introuvable"))
         }
         if let storage, let data = try? Data(contentsOf: storage),
             let saved = try? JSONDecoder().decode([Prompt].self, from: data)
@@ -166,7 +166,7 @@ final class ClaudeNight {
         switch session.state {
         // Interrompue à la main ou tout juste ouverte : c'est à toi de reprendre.
         case .working, .waiting, .idle: return .wait
-        case .inactive: return .hold(.unreachable("Session fermée"))
+        case .inactive: return .hold(.unreachable(String(localized: "Session fermée")))
         case .done: break
         }
         guard doneFor >= settleDelay else { return .wait }
@@ -226,7 +226,7 @@ final class ClaudeNight {
 
         for (id, sentAt) in awaitingStart where now.timeIntervalSince(sentAt) > 60 {
             awaitingStart[id] = nil
-            hold(id, .unreachable("Claude n'a pas démarré après l'envoi"))
+            hold(id, .unreachable(String(localized: "Claude n'a pas démarré après l'envoi")))
         }
 
         for (id, resume) in resumes where now >= resume.date {
@@ -287,11 +287,13 @@ final class ClaudeNight {
             return true
         case .pasted(let app):
             // Déjà écrit dans le champ : le renvoyer le doublerait.
-            hold(id, .unreachable("Collé dans \(app), à valider avec Entrée"))
+            hold(id, .unreachable(String(localized: "Collé dans \(app), à valider avec Entrée")))
             return true
         case .failed(let reason):
             if retryAt[id] == nil {
-                post(id, title: "Envoi impossible pour l'instant", body: "\(reason). Encoche réessaie toutes les 2 minutes.")
+                post(
+                    id, title: String(localized: "Envoi impossible pour l'instant"),
+                    body: String(localized: "\(reason). Encoche réessaie toutes les 2 minutes."))
             }
             retryAt[id] = now.addingTimeInterval(Self.retryDelay)
             failedAttempts[id, default: 0] += 1
@@ -301,7 +303,7 @@ final class ClaudeNight {
                 retryAt[id] = nil
                 if resumes[id] != nil {
                     cancelResume(id)
-                    post(id, title: "Reprise abandonnée", body: reason)
+                    post(id, title: String(localized: "Reprise abandonnée"), body: reason)
                 }
                 hold(id, .unreachable(reason))
             }
@@ -314,12 +316,13 @@ final class ClaudeNight {
         holds[id] = reason
         let count = prompts(for: id).count
         guard count > 0 else { return }
+        let waiting = count == 1 ? String(localized: "1 demande attend") : String(localized: "\(count) demandes attendent")
         post(
-            id, title: "File d'attente en pause",
-            body: "\(reason.label). \(count == 1 ? "1 demande attend" : "\(count) demandes attendent").",
+            id, title: String(localized: "File d'attente en pause"),
+            body: "\(reason.label). \(waiting).",
             buttons: [
-                .init(label: "Envoyer quand même", role: .normal) { [weak self] in self?.sendNow(id) },
-                .init(label: "Ouvrir", role: .primary) { [weak self] in self?.claudeCode.focus(id) },
+                .init(label: String(localized: "Envoyer quand même"), role: .normal) { [weak self] in self?.sendNow(id) },
+                .init(label: String(localized: "Ouvrir"), role: .primary) { [weak self] in self?.claudeCode.focus(id) },
             ])
     }
 
@@ -329,16 +332,18 @@ final class ClaudeNight {
         else { return }
         guard let date = Self.resumeDate(failure, fiveHour: quota.fiveHour, week: quota.week, now: now) else {
             handledFailures.insert(failure.id)
-            post(session.id, title: "Limite atteinte", body: "Elle dure trop longtemps pour une reprise automatique.")
+            post(
+                session.id, title: String(localized: "Limite atteinte"),
+                body: String(localized: "Elle dure trop longtemps pour une reprise automatique."))
             return
         }
         resumes[session.id] = Resume(failureID: failure.id, date: date)
         let id = session.id
         post(
-            id, title: "Limite atteinte", body: "Claude reprendra \(ClaudeQuota.describe(date)).",
+            id, title: String(localized: "Limite atteinte"), body: String(localized: "Claude reprendra \(ClaudeQuota.describe(date))."),
             buttons: [
-                .init(label: "Annuler", role: .normal) { [weak self] in self?.cancelResume(id) },
-                .init(label: "OK", role: .primary) {},
+                .init(label: String(localized: "Annuler"), role: .normal) { [weak self] in self?.cancelResume(id) },
+                .init(label: String(localized: "OK"), role: .primary) {},
             ])
     }
 

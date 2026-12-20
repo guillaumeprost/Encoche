@@ -21,6 +21,7 @@ struct NotchRootView: View {
     @Environment(ClickUpController.self) private var clickUp
     @Environment(FocusGuard.self) private var focusGuard
     @Environment(AppPresence.self) private var presence
+    @Environment(ExternalActivities.self) private var external
     /// Apparence du Mac (clair / sombre).
     @Environment(\.colorScheme) private var systemColorScheme
 
@@ -103,7 +104,7 @@ struct NotchRootView: View {
                     .frame(width: vm.notchSize.width + 2 * vm.activitySlotWidth + 2 * vm.topRadius)
                     .frame(height: vm.showsHUD || vm.showsAlert ? vm.notchSize.height : vm.activityHeight)
 
-                    if vm.showsAlert, let alert = alerts.current {
+                    if vm.showsAlert, let alert = alerts.displayed {
                         AlertBannerView(alert: alert)
                             .padding(.horizontal, 16 + vm.topRadius)
                             .padding(.top, 6)
@@ -212,6 +213,7 @@ struct NotchRootView: View {
         .onChange(of: alerts.current?.id, initial: true) { updateAlert() }
         .onChange(of: alerts.isHovered) { updateAlert() }
         .onChange(of: alerts.isEditing) { updateAlert() }
+        .onChange(of: alerts.hidesContent) { updateAlert() }
         .onChange(of: VoiceNotes.shared.transcripts.count) { updateAlert() }
         .onChange(of: vm.isPrimaryScreen) { updateAlert() }
         .onChange(of: settings.notificationsOnPrimaryScreenOnly) { updateAlert() }
@@ -236,16 +238,16 @@ struct NotchRootView: View {
     /// Affiche la notification en cours, sur l'écran principal seulement si c'est réglé ainsi.
     private func updateAlert() {
         let allowed = vm.isPrimaryScreen || !settings.notificationsOnPrimaryScreenOnly
-        vm.showsAlert = allowed && alerts.current != nil
-        vm.alertHasButtons = alerts.current?.buttons.isEmpty == false
+        vm.showsAlert = allowed && alerts.displayed != nil
+        vm.alertHasButtons = alerts.displayed?.buttons.isEmpty == false
         // Texte coupé à deux lignes : le survol le déplie.
-        let media = alerts.current?.media
+        let media = alerts.displayed?.media
         let transcript = media.flatMap { $0.kind == .voice ? VoiceNotes.shared.transcripts[$0.url] : nil }
-        vm.alertExpanded = alerts.isHovered && ((transcript ?? alerts.current?.body)?.count ?? 0) > 80
+        vm.alertExpanded = alerts.isHovered && ((transcript ?? alerts.displayed?.body)?.count ?? 0) > 80
         vm.alertMediaHeight = media?.kind == .voice ? NotchViewModel.alertVoiceHeight : 0
         // Le vocal d'une notification partie ne continue pas tout seul.
         if let playing = VoiceNotes.shared.current, playing != media?.url { VoiceNotes.shared.stop() }
-        if let reply = alerts.current?.reply, alerts.isHovered || alerts.isEditing {
+        if let reply = alerts.displayed?.reply, alerts.isHovered || alerts.isEditing {
             vm.alertReplyHeight =
                 NotchViewModel.alertReplyFieldHeight + (reply.suggestions.isEmpty ? 0 : NotchViewModel.alertSuggestionsHeight)
         } else {
@@ -284,7 +286,7 @@ struct NotchRootView: View {
     private var activities: [LiveActivity] {
         LiveActivity.active(
             settings: settings, claudeCode: claudeCode, privacy: privacy, downloads: downloads, music: music,
-            calendar: calendar, timer: timer, focus: focus, calls: calls
+            calendar: calendar, timer: timer, focus: focus, calls: calls, external: external
         )
     }
 
@@ -307,6 +309,7 @@ struct NotchRootView: View {
         case .timer: CollapsedTimerView(slotWidth: vm.activitySlotWidth)
         case .focus: CollapsedFocusView(slotWidth: vm.activitySlotWidth)
         case .download: CollapsedDownloadView(slotWidth: vm.activitySlotWidth)
+        case .external: CollapsedExternalView(slotWidth: vm.activitySlotWidth)
         case .claudeWorking: CollapsedClaudeWorkingView(slotWidth: vm.activitySlotWidth)
         case .music: CollapsedMusicView(slotWidth: vm.activitySlotWidth)
         }

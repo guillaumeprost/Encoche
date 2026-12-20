@@ -370,7 +370,9 @@ struct WhatsAppChip: View {
     var body: some View {
         UnreadAppChip(
             bundleID: WhatsApp.bundleID, count: whatsApp.unread, tint: .green, symbol: "message.fill",
-            help: whatsApp.unread == 1 ? "1 message WhatsApp non lu" : "\(whatsApp.unread) messages WhatsApp non lus",
+            help: whatsApp.unread == 1
+                ? String(localized: "1 message WhatsApp non lu")
+                : String(localized: "\(whatsApp.unread) messages WhatsApp non lus"),
             compact: compact
         ) { whatsApp.open() }
     }

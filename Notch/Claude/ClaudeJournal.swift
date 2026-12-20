@@ -100,13 +100,17 @@ final class ClaudeJournal {
         let lines = projects.filter { $0.value.finished > 0 }
             .sorted { ($0.value.seconds, $1.key) > ($1.value.seconds, $0.key) }
             .map { name, entry in
-                var parts = [entry.finished == 1 ? "1 demande" : "\(entry.finished) demandes"]
-                if !entry.files.isEmpty { parts.append(entry.files.count == 1 ? "1 fichier" : "\(entry.files.count) fichiers") }
+                var parts = [entry.finished == 1 ? String(localized: "1 demande") : String(localized: "\(entry.finished) demandes")]
+                if !entry.files.isEmpty {
+                    parts.append(
+                        entry.files.count == 1 ? String(localized: "1 fichier") : String(localized: "\(entry.files.count) fichiers"))
+                }
                 if entry.added + entry.removed > 0 { parts.append("+\(entry.added) −\(entry.removed)") }
                 parts.append(duration(entry.seconds))
                 return "\(name) : \(parts.joined(separator: " · "))"
             }
-        return ("Journal : \(finished == 1 ? "1 demande terminée" : "\(finished) demandes terminées") en \(duration(total))", lines)
+        let done = finished == 1 ? String(localized: "1 demande terminée") : String(localized: "\(finished) demandes terminées")
+        return (String(localized: "Journal : \(done) en \(duration(total))"), lines)
     }
 
     nonisolated static func duration(_ seconds: TimeInterval) -> String {
@@ -130,7 +134,7 @@ final class ClaudeJournal {
         alerts.post(
             NotchAlert(
                 icon: .symbol("book.closed.fill", .claude), source: "Claude Code",
-                title: summary?.title ?? "Journal : rien de terminé aujourd'hui",
+                title: summary?.title ?? String(localized: "Journal : rien de terminé aujourd'hui"),
                 body: summary?.lines.joined(separator: "\n")))
     }
 

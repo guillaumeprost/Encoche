@@ -1,3 +1,4 @@
+import Charts
 import Foundation
 import Observation
 import SwiftUI
@@ -44,9 +45,25 @@ final class ClaudeUsage {
     /// Sur 7 jours, les plus gros consommateurs d'abord.
     private(set) var weekByProject: [(name: String, totals: Totals)] = []
     private(set) var weekByModel: [(name: String, totals: Totals)] = []
+    /// Sur 30 jours : total, plus gros projets, et consommation de chaque jour (du plus ancien
+    /// à aujourd'hui, jours vides compris).
+    private(set) var month = Totals()
+    private(set) var monthByProject: [(name: String, totals: Totals)] = []
+    private(set) var history: [DayPoint] = []
     private(set) var isLoaded = false
-    /// Tokens consommés par session, par chemin de sa transcription (sessions des 8 derniers jours).
+    /// Tokens consommés par session, par chemin de sa transcription (sessions des 31 derniers jours).
     private(set) var sessionTotals: [String: Totals] = [:]
+
+    /// Une journée de l'historique : tokens par projet.
+    struct DayPoint: Identifiable, Equatable, Sendable {
+        let date: Date
+        let byProject: [String: Int]
+        var id: Date { date }
+        var total: Int { byProject.values.reduce(0, +) }
+    }
+
+    /// Jours de l'historique affiché.
+    nonisolated static let historyDays = 30
 
     @ObservationIgnored private let scanner = Scanner()
     @ObservationIgnored private var isRefreshing = false
@@ -66,6 +83,11 @@ final class ClaudeUsage {
             week = lastWeek.map(\.totals).reduce(Totals(), +)
             weekByProject = Self.ranked(lastWeek.map(\.byProject))
             weekByModel = Self.ranked(lastWeek.map(\.byModel))
+            let monthStart = calendar.date(byAdding: .day, value: -(Self.historyDays - 1), to: startOfToday) ?? startOfToday
+            let lastMonth = days.filter { $0.key >= monthStart }.values
+            month = lastMonth.map(\.totals).reduce(Totals(), +)
+            monthByProject = Self.ranked(lastMonth.map(\.byProject))
+            history = Self.history(days, endingOn: startOfToday, calendar: calendar)
             isLoaded = true
             isRefreshing = false
         }
@@ -74,7 +96,8 @@ final class ClaudeUsage {
     /// « 12,3 M », « 845 k ».
     nonisolated static func format(_ tokens: Int) -> String {
         switch tokens {
-        case 1_000_000...: return String(format: "%.1f M", Double(tokens) / 1_000_000).replacingOccurrences(of: ".", with: ",")
+        // Virgule ou point décimal selon la langue du Mac.
+        case 1_000_000...: return String(format: "%.1f M", locale: .current, Double(tokens) / 1_000_000)
         case 1_000...: return "\(tokens / 1_000) k"
         default: return "\(tokens)"
         }
@@ -86,6 +109,15 @@ final class ClaudeUsage {
             result.merge(part, uniquingKeysWith: +)
         }
         return merged.map { (name: $0.key, totals: $0.value) }.sorted { $0.totals.total > $1.totals.total }
+    }
+
+    /// Les `historyDays` derniers jours jusqu'à `today`, jours sans activité compris.
+    nonisolated static func history(_ days: [Date: Day], endingOn today: Date, calendar: Calendar) -> [DayPoint] {
+        (0..<historyDays).reversed().compactMap { offset in
+            guard let date = calendar.date(byAdding: .day, value: -offset, to: today) else { return nil }
+            let projects = days[date]?.byProject.mapValues(\.total) ?? [:]
+            return DayPoint(date: date, byProject: projects)
+        }
     }
 
     /// « claude-opus-4-5-20251101 » → « Opus 4.5 » ; `nil` pour les réponses sans modèle réel.
@@ -120,7 +152,7 @@ final class ClaudeUsage {
         func scan() -> (days: [Date: Day], files: [String: Totals]) {
             let fm = FileManager.default
             let root = fm.homeDirectoryForCurrentUser.appendingPathComponent(".claude/projects")
-            let since = Date().addingTimeInterval(-8 * 86_400)
+            let since = Date().addingTimeInterval(-Double(ClaudeUsage.historyDays + 1) * 86_400)
             let keys: [URLResourceKey] = [.contentModificationDateKey, .fileSizeKey]
             guard let enumerator = fm.enumerator(at: root, includingPropertiesForKeys: keys) else { return (days, files) }
 
@@ -135,7 +167,7 @@ final class ClaudeUsage {
                 guard size > offset else { continue }
                 offsets[url.path] = offset + read(url, from: offset)
             }
-            // On ne garde que la dernière semaine.
+            // On ne garde que le dernier mois.
             let oldest = Calendar.current.startOfDay(for: since)
             days = days.filter { $0.key >= oldest }
             seenMessages = seenMessages.filter { $0.value >= oldest }
@@ -192,8 +224,11 @@ struct ClaudeUsageLabel: View {
     var body: some View {
         // Se raccourcit quand la place manque : jour et semaine, puis le jour seul, puis l'icône.
         ViewThatFits(in: .horizontal) {
-            label(usage.isLoaded ? "\(ClaudeUsage.format(usage.today.total)) auj. · \(ClaudeUsage.format(usage.week.total)) 7 j" : "…")
-            label(usage.isLoaded ? "\(ClaudeUsage.format(usage.today.total)) auj." : "…")
+            label(
+                usage.isLoaded
+                    ? String(localized: "\(ClaudeUsage.format(usage.today.total)) auj. · \(ClaudeUsage.format(usage.week.total)) 7 j")
+                    : "…")
+            label(usage.isLoaded ? String(localized: "\(ClaudeUsage.format(usage.today.total)) auj.") : "…")
             label(nil)
         }
         .font(.system(size: 10.5, weight: .medium).monospacedDigit())
@@ -221,9 +256,11 @@ struct ClaudeUsageLabel: View {
 
     private var details: String {
         func line(_ title: String, _ totals: ClaudeUsage.Totals) -> String {
-            "\(title) : \(ClaudeUsage.format(totals.total)) tokens — "
-                + "\(ClaudeUsage.format(totals.output)) écrits, \(ClaudeUsage.format(totals.input + totals.cacheWrite)) lus, "
-                + "\(ClaudeUsage.format(totals.cacheRead)) relus en cache"
+            let total = ClaudeUsage.format(totals.total)
+            let written = ClaudeUsage.format(totals.output)
+            let read = ClaudeUsage.format(totals.input + totals.cacheWrite)
+            let cached = ClaudeUsage.format(totals.cacheRead)
+            return String(localized: "\(title) : \(total) tokens — \(written) écrits, \(read) lus, \(cached) relus en cache")
         }
         func top(_ title: String, _ list: [(name: String, totals: ClaudeUsage.Totals)]) -> String? {
             let shown = list.prefix(5).filter { $0.totals.total > 0 }
@@ -235,8 +272,103 @@ struct ClaudeUsageLabel: View {
             return ([title] + lines).joined(separator: "\n")
         }
         return [
-            line("Aujourd'hui", usage.today), line("7 derniers jours", usage.week),
-            top("\nPar projet (7 j)", usage.weekByProject), top("\nPar modèle (7 j)", usage.weekByModel),
+            line(String(localized: "Aujourd'hui"), usage.today), line(String(localized: "7 derniers jours"), usage.week),
+            top("\n" + String(localized: "Par projet (7 j)"), usage.weekByProject),
+            top("\n" + String(localized: "Par modèle (7 j)"), usage.weekByModel),
         ].compactMap { $0 }.joined(separator: "\n")
+    }
+}
+
+/// Consommation des 30 derniers jours, une barre par jour, empilée par projet (les trois plus
+/// gros, puis le reste). Au survol, le détail du jour remplace le total du mois.
+struct UsageHistoryChart: View {
+    @Environment(ClaudeUsage.self) private var usage
+    @State private var hovered: Date?
+
+    private static let others = String(localized: "Autres")
+    private static let palette: [Color] = [.claude, .blue, .teal, .gray.opacity(0.6)]
+
+    private var projects: [String] {
+        usage.monthByProject.prefix(3).filter { $0.totals.total > 0 }.map(\.name)
+    }
+
+    private struct Segment: Identifiable {
+        let date: Date
+        let project: String
+        let tokens: Int
+        var id: String { "\(date.timeIntervalSinceReferenceDate)-\(project)" }
+    }
+
+    private var segments: [Segment] {
+        let top = projects
+        return usage.history.flatMap { day -> [Segment] in
+            var list = top.compactMap { name in day.byProject[name].map { Segment(date: day.date, project: name, tokens: $0) } }
+            let rest = day.byProject.filter { !top.contains($0.key) }.values.reduce(0, +)
+            if rest > 0 { list.append(Segment(date: day.date, project: Self.others, tokens: rest)) }
+            return list
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(caption)
+                .font(.system(size: 10, weight: .medium).monospacedDigit())
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .contentTransition(.numericText())
+            Chart(segments) { segment in
+                BarMark(
+                    x: .value("Jour", segment.date, unit: .day),
+                    y: .value("Tokens", segment.tokens)
+                )
+                .foregroundStyle(by: .value("Projet", segment.project))
+                .opacity(hovered == nil || Calendar.current.isDate(segment.date, inSameDayAs: hovered!) ? 1 : 0.35)
+            }
+            .chartForegroundStyleScale(domain: projects + [Self.others], range: Array(Self.palette.prefix(projects.count + 1)))
+            .chartLegend(.hidden)
+            .chartXAxis(.hidden)
+            .chartYAxis(.hidden)
+            .chartOverlay { proxy in
+                GeometryReader { geometry in
+                    Rectangle().fill(.clear).contentShape(Rectangle())
+                        .onContinuousHover { phase in
+                            switch phase {
+                            case .active(let location):
+                                guard let frame = proxy.plotFrame else { return }
+                                let x = location.x - geometry[frame].origin.x
+                                hovered = (proxy.value(atX: x) as Date?).map { Calendar.current.startOfDay(for: $0) }
+                            case .ended:
+                                hovered = nil
+                            }
+                        }
+                }
+            }
+            .frame(height: 44)
+            legend
+        }
+    }
+
+    private var legend: some View {
+        HStack(spacing: 8) {
+            ForEach(Array((projects + [Self.others]).enumerated()), id: \.offset) { index, name in
+                HStack(spacing: 3) {
+                    Circle().fill(Self.palette[min(index, Self.palette.count - 1)]).frame(width: 5, height: 5)
+                    Text(name).lineLimit(1).truncationMode(.tail)
+                }
+            }
+        }
+        .font(.system(size: 9))
+        .foregroundStyle(.secondary)
+    }
+
+    private var caption: String {
+        if let hovered, let day = usage.history.first(where: { Calendar.current.isDate($0.date, inSameDayAs: hovered) }) {
+            let top = day.byProject.max { $0.value < $1.value }
+            return hovered.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)) + " · "
+                + ClaudeUsage.format(day.total) + (top.map { " · \($0.key)" } ?? "")
+        }
+        let active = usage.history.filter { $0.total > 0 }
+        let average = active.isEmpty ? 0 : usage.month.total / active.count
+        return String(localized: "30 j : \(ClaudeUsage.format(usage.month.total)) · \(ClaudeUsage.format(average))/jour actif")
     }
 }

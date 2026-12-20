@@ -16,10 +16,10 @@ enum ClaudePrompts {
 
         var title: String {
             switch self {
-            case .explain: "Expliquer"
-            case .translate: "Traduire"
-            case .fix: "Corriger"
-            case .debug: "Pourquoi ça plante ?"
+            case .explain: String(localized: "Expliquer")
+            case .translate: String(localized: "Traduire")
+            case .fix: String(localized: "Corriger")
+            case .debug: String(localized: "Pourquoi ça plante ?")
             }
         }
 
@@ -34,6 +34,27 @@ enum ClaudePrompts {
     }
 
     /// Le texte ressemble à une erreur, une trace de plantage ou une sortie de compilateur.
+    /// Message envoyé à une session dont la PR a une CI en échec (une seule ligne : il est tapé
+    /// dans son terminal).
+    static func fixCI(number: Int, failing: [String]) -> String {
+        let checks = failing.isEmpty ? "" : " (\(failing.prefix(5).joined(separator: ", ")))"
+        return String(
+            localized: """
+                La CI de la PR #\(number) échoue\(checks). Lis les journaux avec `gh pr checks \(number)` et \
+                `gh run view --log-failed`, corrige la cause, puis pousse le correctif.
+                """)
+    }
+
+    /// Message envoyé à une session quand sa PR reçoit un commentaire ou une relecture.
+    static func addressReview(number: Int) -> String {
+        String(
+            localized: """
+                La PR #\(number) a reçu des commentaires de relecture. Lis-les avec `gh pr view \(number) --comments` \
+                (et `gh api repos/{owner}/{repo}/pulls/\(number)/comments` pour ceux sur le code), \
+                traite ce qui est justifié, réponds à ce qui ne l'est pas, puis pousse.
+                """)
+    }
+
     static func looksLikeError(_ text: String) -> Bool {
         let markers = [
             "error:", "error[", "exception", "traceback (most recent call last)", "fatal error", "panic:",
@@ -54,55 +75,63 @@ enum ClaudePrompts {
         let preview = shorten(text, 40)
         switch action {
         case .explain:
-            return Request(label: "Expliquer « \(preview) »", prompt: "Explique simplement ce texte, en quelques phrases :\n\n\(excerpt)")
+            return Request(
+                label: String(localized: "Expliquer « \(preview) »"),
+                prompt: String(localized: "Explique simplement ce texte, en quelques phrases :\n\n\(excerpt)"))
         case .translate:
             return Request(
-                label: "Traduire « \(preview) »",
-                prompt: """
-                    Traduis ce texte. S'il est en français, traduis-le en anglais ; sinon, en français. \
-                    Donne seulement la traduction :
+                label: String(localized: "Traduire « \(preview) »"),
+                prompt: String(
+                    localized: """
+                        Traduis ce texte. S'il est en français, traduis-le en anglais ; sinon, en français. \
+                        Donne seulement la traduction :
 
-                    \(excerpt)
-                    """)
+                        \(excerpt)
+                        """))
         case .fix:
             return Request(
-                label: "Corriger « \(preview) »",
-                prompt: """
-                    Corrige l'orthographe, la grammaire et la ponctuation de ce texte sans changer son sens ni \
-                    sa langue. Donne seulement le texte corrigé :
+                label: String(localized: "Corriger « \(preview) »"),
+                prompt: String(
+                    localized: """
+                        Corrige l'orthographe, la grammaire et la ponctuation de ce texte sans changer son sens ni \
+                        sa langue. Donne seulement le texte corrigé :
 
-                    \(excerpt)
-                    """)
+                        \(excerpt)
+                        """))
         case .debug:
             return Request(
-                label: "Pourquoi ça plante ? « \(preview) »",
-                prompt: """
-                    Voici une erreur que je viens de copier. Dis-moi en une phrase ce qui se passe, la cause la plus \
-                    probable, puis comment la corriger :
+                label: String(localized: "Pourquoi ça plante ? « \(preview) »"),
+                prompt: String(
+                    localized: """
+                        Voici une erreur que je viens de copier. Dis-moi en une phrase ce qui se passe, la cause la plus \
+                        probable, puis comment la corriger :
 
-                    \(excerpt)
-                    """)
+                        \(excerpt)
+                        """))
         }
     }
 
     /// Une image (capture, image copiée) : la décrire et en tirer l'essentiel.
     static func image(_ url: URL) -> Request {
         Request(
-            label: "Décrire \(url.lastPathComponent)",
-            prompt: """
-                Lis l'image \(url.path). Dis en quelques phrases ce qu'elle montre ; s'il y a du texte, une \
-                erreur ou des données, donne l'essentiel.
-                """,
+            label: String(localized: "Décrire \(url.lastPathComponent)"),
+            prompt: String(
+                localized: """
+                    Lis l'image \(url.path). Dis en quelques phrases ce qu'elle montre ; s'il y a du texte, une \
+                    erreur ou des données, donne l'essentiel.
+                    """),
             files: [url])
     }
 
     /// Un ou plusieurs fichiers : les résumer.
     static func files(_ urls: [URL]) -> Request {
         let list = urls.prefix(5).map { "- \($0.path)" }.joined(separator: "\n")
-        let label = urls.count == 1 ? "Résumer \(urls[0].lastPathComponent)" : "Résumer \(urls.count) fichiers"
+        let label =
+            urls.count == 1
+            ? String(localized: "Résumer \(urls[0].lastPathComponent)") : String(localized: "Résumer \(urls.count) fichiers")
         return Request(
             label: label,
-            prompt: "Lis ces fichiers et résume en quelques points ce qu'ils contiennent :\n\(list)",
+            prompt: String(localized: "Lis ces fichiers et résume en quelques points ce qu'ils contiennent :\n\(list)"),
             files: Array(urls.prefix(5)))
     }
 
@@ -128,13 +157,14 @@ enum ClaudePrompts {
             return "- \(time) · \(line.source) · \(line.title)" + (line.body.map { " : \(shorten($0, 200))" } ?? "")
         }.joined(separator: "\n")
         return Request(
-            label: "Résumer \(min(lines.count, 40)) notifications",
-            prompt: """
-                Voici mes dernières notifications. Résume en quelques points ce qui s'est passé, en commençant \
-                par ce qui demande une action de ma part. Regroupe par app quand c'est utile :
+            label: String(localized: "Résumer \(min(lines.count, 40)) notifications"),
+            prompt: String(
+                localized: """
+                    Voici mes dernières notifications. Résume en quelques points ce qui s'est passé, en commençant \
+                    par ce qui demande une action de ma part. Regroupe par app quand c'est utile :
 
-                \(text)
-                """)
+                    \(text)
+                    """))
     }
 
     // MARK: - Réunions
@@ -149,18 +179,27 @@ enum ClaudePrompts {
     }
 
     static func meeting(_ meeting: Meeting) -> Request {
-        var details = ["Titre : \(meeting.title)", "Horaire : \(timeRange(meeting.start, meeting.end))"]
-        if let location = meeting.location, !location.isEmpty { details.append("Lieu : \(location)") }
-        if !meeting.attendees.isEmpty { details.append("Participants : \(meeting.attendees.prefix(15).joined(separator: ", "))") }
-        if let notes = meeting.notes, !notes.isEmpty { details.append("Description :\n\(String(notes.prefix(4000)))") }
+        var details = [
+            String(localized: "Titre : \(meeting.title)"),
+            String(localized: "Horaire : \(timeRange(meeting.start, meeting.end))"),
+        ]
+        if let location = meeting.location, !location.isEmpty { details.append(String(localized: "Lieu : \(location)")) }
+        if !meeting.attendees.isEmpty {
+            let attendees = meeting.attendees.prefix(15).joined(separator: ", ")
+            details.append(String(localized: "Participants : \(attendees)"))
+        }
+        if let notes = meeting.notes, !notes.isEmpty {
+            details.append(String(localized: "Description :\n\(String(notes.prefix(4000)))"))
+        }
         return Request(
-            label: "Préparer « \(shorten(meeting.title, 40)) »",
-            prompt: """
-                J'ai cette réunion bientôt. Aide-moi à la préparer : son objet probable, 3 points à avoir en tête \
-                et 2 ou 3 questions utiles à poser. Reste court.
+            label: String(localized: "Préparer « \(shorten(meeting.title, 40)) »"),
+            prompt: String(
+                localized: """
+                    J'ai cette réunion bientôt. Aide-moi à la préparer : son objet probable, 3 points à avoir en tête \
+                    et 2 ou 3 questions utiles à poser. Reste court.
 
-                \(details.joined(separator: "\n"))
-                """)
+                    \(details.joined(separator: "\n"))
+                    """))
     }
 
     // MARK: - Briefing du matin
@@ -176,32 +215,40 @@ enum ClaudePrompts {
     static func briefing(_ day: Briefing, date: Date) -> Request {
         var sections: [String] = []
         if !day.events.isEmpty {
-            sections.append(
-                "Agenda :\n" + day.events.map { "- \(timeRange($0.start, $0.end)) · \($0.title)" }.joined(separator: "\n"))
+            let events = day.events.map { "- \(timeRange($0.start, $0.end)) · \($0.title)" }.joined(separator: "\n")
+            sections.append(String(localized: "Agenda :") + "\n" + events)
         }
-        if !day.tasks.isEmpty { sections.append("Tâches ClickUp :\n" + day.tasks.map { "- \($0)" }.joined(separator: "\n")) }
-        if !day.reminders.isEmpty { sections.append("Rappels :\n" + day.reminders.map { "- \($0)" }.joined(separator: "\n")) }
+        if !day.tasks.isEmpty {
+            sections.append(String(localized: "Tâches ClickUp :") + "\n" + day.tasks.map { "- \($0)" }.joined(separator: "\n"))
+        }
+        if !day.reminders.isEmpty {
+            sections.append(String(localized: "Rappels :") + "\n" + day.reminders.map { "- \($0)" }.joined(separator: "\n"))
+        }
         let today = date.formatted(.dateTime.weekday(.wide).day().month(.wide))
         return Request(
-            label: "Briefing du \(today)",
-            prompt: """
-                Nous sommes le \(today). Fais-moi un briefing de ma journée en 4 à 6 lignes : ce qui est \
-                important, l'ordre conseillé, les créneaux libres pour travailler au calme, et ce qui est en \
-                retard. Ton direct et encourageant.
+            label: String(localized: "Briefing du \(today)"),
+            prompt: String(
+                localized: """
+                    Nous sommes le \(today). Fais-moi un briefing de ma journée en 4 à 6 lignes : ce qui est \
+                    important, l'ordre conseillé, les créneaux libres pour travailler au calme, et ce qui est en \
+                    retard. Ton direct et encourageant.
 
-                \(sections.joined(separator: "\n\n"))
-                """)
+                    \(sections.joined(separator: "\n\n"))
+                    """))
     }
 
     /// « Revoir la maquette (en retard) · Design ».
     static func taskLine(_ task: ClickUpTask, now: Date = Date()) -> String {
         var state: String?
         if task.isOverdue(now: now) {
-            state = "en retard"
+            state = String(localized: "en retard")
         } else if let due = task.due, Calendar.current.isDate(due, inSameDayAs: now) {
-            state = task.hasTime ? "aujourd'hui à \(due.formatted(date: .omitted, time: .shortened))" : "aujourd'hui"
+            state =
+                task.hasTime
+                ? String(localized: "aujourd'hui à \(due.formatted(date: .omitted, time: .shortened))")
+                : String(localized: "aujourd'hui")
         } else if task.isInProgress {
-            state = "en cours"
+            state = String(localized: "en cours")
         }
         return task.name + (state.map { " (\($0))" } ?? "") + " · \(task.listName)"
     }
@@ -209,52 +256,60 @@ enum ClaudePrompts {
     // MARK: - Tâches ClickUp
 
     static func taskSummary(_ task: ClickUpTask, description: String, comments: [String]) -> Request {
-        var details = ["Tâche : \(task.name)", "Statut : \(task.status)", "Liste : \(task.listName)"]
+        var details = [
+            String(localized: "Tâche : \(task.name)"), String(localized: "Statut : \(task.status)"),
+            String(localized: "Liste : \(task.listName)"),
+        ]
         if let due = task.due {
-            details.append("Échéance : \(due.formatted(date: .abbreviated, time: task.hasTime ? .shortened : .omitted))")
+            let date = due.formatted(date: .abbreviated, time: task.hasTime ? .shortened : .omitted)
+            details.append(String(localized: "Échéance : \(date)"))
         }
-        if !description.isEmpty { details.append("Description :\n\(String(description.prefix(6000)))") }
+        if !description.isEmpty { details.append(String(localized: "Description :\n\(String(description.prefix(6000)))")) }
         if !comments.isEmpty {
-            details.append("Derniers commentaires :\n" + comments.suffix(10).map { "- \(String($0.prefix(600)))" }.joined(separator: "\n"))
+            let recent = comments.suffix(10).map { "- \(String($0.prefix(600)))" }.joined(separator: "\n")
+            details.append(String(localized: "Derniers commentaires :") + "\n" + recent)
         }
         return Request(
-            label: "Résumer « \(shorten(task.name, 40)) »",
-            prompt: """
-                Résume cette tâche ClickUp en quelques lignes : ce qu'il faut faire, où elle en est d'après \
-                les commentaires, et la prochaine action concrète. Reste court.
+            label: String(localized: "Résumer « \(shorten(task.name, 40)) »"),
+            prompt: String(
+                localized: """
+                    Résume cette tâche ClickUp en quelques lignes : ce qu'il faut faire, où elle en est d'après \
+                    les commentaires, et la prochaine action concrète. Reste court.
 
-                \(details.joined(separator: "\n"))
-                """)
+                    \(details.joined(separator: "\n"))
+                    """))
     }
 
     /// Consigne d'une session Claude Code lancée sur la tâche.
     static func taskSession(_ task: ClickUpTask, description: String, url: String) -> String {
-        var text = "Tâche ClickUp : \(task.name)\n\(url)"
+        var text = String(localized: "Tâche ClickUp : \(task.name)") + "\n\(url)"
         if !description.isEmpty { text += "\n\n\(String(description.prefix(8000)))" }
         return text
-            + "\n\nCommence par explorer le code concerné et propose un plan avant de modifier quoi que ce soit."
+            + "\n\n"
+            + String(localized: "Commence par explorer le code concerné et propose un plan avant de modifier quoi que ce soit.")
     }
 
     /// Demande de sous-tâches, une par ligne (la réponse est lue telle quelle).
     static func taskBreakdown(_ task: ClickUpTask, description: String) -> String {
-        var text = "Tâche : \(task.name)"
-        if !description.isEmpty { text += "\nDescription :\n\(String(description.prefix(6000)))" }
-        return """
-            Découpe cette tâche ClickUp en 3 à 7 sous-tâches concrètes, dans l'ordre où les faire. \
-            Réponds uniquement avec la liste : une sous-tâche par ligne, sans numéro, sans puce, sans \
-            introduction ni conclusion. Chaque ligne est un titre court (moins de 80 caractères) qui \
-            commence par un verbe, dans la langue de la tâche.
+        var text = String(localized: "Tâche : \(task.name)")
+        if !description.isEmpty { text += "\n" + String(localized: "Description :\n\(String(description.prefix(6000)))") }
+        return String(
+            localized: """
+                Découpe cette tâche ClickUp en 3 à 7 sous-tâches concrètes, dans l'ordre où les faire. \
+                Réponds uniquement avec la liste : une sous-tâche par ligne, sans numéro, sans puce, sans \
+                introduction ni conclusion. Chaque ligne est un titre court (moins de 80 caractères) qui \
+                commence par un verbe, dans la langue de la tâche.
 
-            \(text)
-            """
+                \(text)
+                """)
     }
 
     static func reminderLine(_ reminder: TodayReminder, now: Date = Date()) -> String {
         var line = reminder.title
         if reminder.isOverdue(now: now) {
-            line += " (en retard)"
+            line += " (" + String(localized: "en retard") + ")"
         } else if reminder.hasTime, let due = reminder.due {
-            line += " (à \(due.formatted(date: .omitted, time: .shortened)))"
+            line += " (" + String(localized: "à \(due.formatted(date: .omitted, time: .shortened))") + ")"
         }
         return line
     }
