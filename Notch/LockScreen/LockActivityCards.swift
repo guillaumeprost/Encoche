@@ -51,10 +51,15 @@ enum LockClaudeContent {
             default: nil
             }
         }
-        let shown = sessions.compactMap { session in rank(session).map { (session, $0) } }
-            .sorted { $0.1 != $1.1 ? $0.1 < $1.1 : $0.0.updatedAt > $1.0.updatedAt }
-            .map(\.0)
-        return Array(shown.prefix(maxSessions))
+        let ranked: [(session: ClaudeCodeSession, rank: Int)] = sessions.compactMap { session in
+            guard let rank = rank(session) else { return nil }
+            return (session, rank)
+        }
+        let sorted = ranked.sorted { lhs, rhs in
+            if lhs.rank != rhs.rank { return lhs.rank < rhs.rank }
+            return lhs.session.updatedAt > rhs.session.updatedAt
+        }
+        return sorted.prefix(maxSessions).map(\.session)
     }
 
     /// « depuis 12 min », « Terminé ✓ · tests ✓ »…

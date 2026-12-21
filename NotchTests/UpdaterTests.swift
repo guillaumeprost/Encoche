@@ -39,8 +39,15 @@ struct UpdaterTests {
         #expect(!Updater.isTrustedDownload(URL(string: "https://github.com/someone/Encoche/releases/download/v1/x.zip")!))
     }
 
-    @Test func runningAppHasASigningCertificate() {
-        // Les tests tournent dans l'app signée par le certificat local.
-        #expect(Updater.signingCertificateHash(of: Bundle.main.bundleURL)?.count == 64)
+    @Test func signingCertificateHashIsASHA256OrNothing() {
+        // Signée par un certificat (sur ton Mac) : empreinte SHA-256 en hexadécimal. Signée
+        // « ad hoc » sans certificat (la CI) : aucune empreinte, donc aucune mise à jour installée.
+        let hash = Updater.signingCertificateHash(of: Bundle.main.bundleURL)
+        #expect(hash == nil || hash?.count == 64)
+        #expect(hash?.allSatisfy(\.isHexDigit) ?? true)
+    }
+
+    @Test func folderWithoutSignatureHasNoCertificate() {
+        #expect(Updater.signingCertificateHash(of: FileManager.default.temporaryDirectory) == nil)
     }
 }
