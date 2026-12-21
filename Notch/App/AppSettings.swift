@@ -28,6 +28,14 @@ final class AppSettings {
         didSet { UserDefaults.standard.set(notchStyle.rawValue, forKey: "notchStyle") }
     }
 
+    /// Largeur de l'encoche ouverte sur les écrans sans encoche physique (écrans externes), souvent
+    /// bien plus larges que celui du Mac. Le contenu garde sa taille : il gagne de la place.
+    var externalOpenWidth: Double = UserDefaults.standard.object(forKey: "externalOpenWidth") as? Double ?? 1.3 {
+        didSet { UserDefaults.standard.set(externalOpenWidth, forKey: "externalOpenWidth") }
+    }
+
+    static let externalOpenWidths: [Double] = [1, 1.15, 1.3, 1.5]
+
     /// L'ancien réglage « Liquid Glass » (oui / non) est repris tel quel.
     private static func initialNotchStyle() -> NotchStyle {
         let defaults = UserDefaults.standard

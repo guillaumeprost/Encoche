@@ -295,7 +295,8 @@ struct HomeTab: View {
         switch column {
         case .music: ExpandedMusicView().frame(width: HomeColumns.musicWidth)
         case .calendar: CalendarView()
-        case .stack: SmartStackColumn().frame(width: HomeColumns.stackWidth)
+        // Plus de place (écran externe élargi) : la pile en prend sa part avec le calendrier.
+        case .stack: SmartStackColumn().frame(minWidth: HomeColumns.stackWidth, maxWidth: .infinity)
         }
     }
 

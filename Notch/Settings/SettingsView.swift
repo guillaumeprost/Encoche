@@ -60,6 +60,12 @@ struct SettingsView: View {
                     Picker("Encoche ouverte", selection: $settings.notchStyle) {
                         ForEach(AppSettings.NotchStyle.allCases) { Text($0.label).tag($0) }
                     }
+                    Picker("Largeur sur les écrans externes", selection: $settings.externalOpenWidth) {
+                        ForEach(AppSettings.externalOpenWidths, id: \.self) { width in
+                            Text(width.formatted(.percent.precision(.fractionLength(0)))).tag(width)
+                        }
+                    }
+                    .help("Élargit l'encoche ouverte sur les écrans sans encoche, souvent plus larges que celui du Mac.")
                     Toggle("Gestes au trackpad sur l'encoche", isOn: $settings.trackpadGestures)
                         .help("Deux doigts vers la gauche ou la droite : morceau suivant ou précédent. Vers le haut ou le bas : volume.")
                 }

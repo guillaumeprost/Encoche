@@ -144,6 +144,16 @@
         }
       }
     },
+    "Largeur sur les écrans externes" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Width on external displays"
+          }
+        }
+      }
+    },
     "Ouvre Musique ou Calendrier pour les retrouver ici" : {
       "localizations" : {
         "en" : {
@@ -240,6 +250,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "See ClickUp tasks"
+          }
+        }
+      }
+    },
+    "Élargit l'encoche ouverte sur les écrans sans encoche, souvent plus larges que celui du Mac." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Widens the open notch on displays without a notch, which are often wider than the Mac's."
           }
         }
       }

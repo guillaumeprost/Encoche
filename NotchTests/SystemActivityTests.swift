@@ -225,3 +225,26 @@ struct VPNTunnelKeyTests {
         #expect(!ClaudeScreenSaverContent.isNight(at(12), calendar: calendar))
     }
 }
+
+@MainActor
+struct ExternalWidthTests {
+    private func openHome(widthScale: CGFloat, screenWidth: CGFloat) -> CGFloat {
+        let vm = NotchViewModel()
+        vm.hasPhysicalNotch = false
+        vm.notchSize = CGSize(width: 190, height: 24)
+        vm.isOpen = true
+        vm.screenWidth = screenWidth
+        vm.openWidthScale = widthScale
+        return vm.shapeSize(showsActivity: false, tab: .home).width
+    }
+
+    @Test func widensTheOpenNotch() {
+        let normal = openHome(widthScale: 1, screenWidth: 2560)
+        let wide = openHome(widthScale: 1.3, screenWidth: 2560)
+        #expect(wide > normal * 1.25)
+    }
+
+    @Test func staysInsideTheScreen() {
+        #expect(openHome(widthScale: 1.5, screenWidth: 1000) <= 1000 - 2 * NotchViewModel.screenMargin + 0.5)
+    }
+}

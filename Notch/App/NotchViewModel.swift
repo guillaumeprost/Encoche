@@ -35,6 +35,8 @@ final class NotchViewModel {
     var topBarWidth: CGFloat?
     /// Largeur de l'écran : l'encoche ouverte n'en dépasse jamais.
     var screenWidth: CGFloat = .infinity
+    /// Élargissement de l'encoche ouverte sur cet écran (plus large sur les écrans sans encoche).
+    var openWidthScale: CGFloat = 1
 
     static let expandedBodyWidth: CGFloat = 640
     /// Largeur en plus de l'encoche physique, avant la première mesure de la barre du haut.
@@ -50,8 +52,9 @@ final class NotchViewModel {
         let topBar =
             topBarWidth.map { $0 + 2 * Self.topBarPadding }
             ?? (hasPhysicalNotch ? notchSize.width + Self.sideSpaceAroundNotch : 0)
-        let wanted = max(Self.expandedBodyWidth + extraWidth, topBar)
-        return min(wanted, Self.maxOpenBodyWidth, screenWidth - 2 * Self.screenMargin - 2 * topRadius)
+        let wanted = max((Self.expandedBodyWidth + extraWidth) * openWidthScale, topBar)
+        return min(
+            wanted, Self.maxOpenBodyWidth * openWidthScale, screenWidth - 2 * Self.screenMargin - 2 * topRadius)
     }
 
     /// Plus large corps ouvert (l'accueil, ou une barre d'onglets bien remplie) : la fenêtre est

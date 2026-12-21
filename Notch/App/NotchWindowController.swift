@@ -5,10 +5,10 @@ import SwiftUI
 /// ouvert/fermé ; la musique, le calendrier et les réglages sont partagés.
 @MainActor
 final class NotchWindowController {
-    /// Assez large pour l'accueil le plus large (avec la colonne ClickUp) et ses arrondis.
-    private static let panelSize = CGSize(
-        width: NotchViewModel.maxOpenBodyWidth + 60,
-        height: 280)
+    /// Assez large pour l'accueil le plus large (élargi sur les écrans externes) et ses arrondis.
+    private static func panelSize(widthScale: CGFloat) -> CGSize {
+        CGSize(width: (NotchViewModel.maxOpenBodyWidth * widthScale).rounded(.up) + 60, height: 280)
+    }
 
     private let viewModel = NotchViewModel()
     private let music: MusicController
@@ -58,7 +58,7 @@ final class NotchWindowController {
         settings = services.settings
         alerts = services.alerts
         volume = services.volume
-        panel = NotchPanel(contentRect: NSRect(origin: .zero, size: Self.panelSize))
+        panel = NotchPanel(contentRect: NSRect(origin: .zero, size: Self.panelSize(widthScale: 1)))
 
         let root = NotchRootView()
             .environment(viewModel)
@@ -115,8 +115,10 @@ final class NotchWindowController {
         viewModel.notchSize = screen.notchSize
         viewModel.hasPhysicalNotch = screen.hasNotch
         viewModel.screenWidth = screen.frame.width
+        viewModel.openWidthScale = screen.hasNotch ? 1 : CGFloat(settings.externalOpenWidth)
 
-        panel.setFrame(ScreenLayout.topCenter(Self.panelSize, in: screen.frame), display: true)
+        let size = Self.panelSize(widthScale: viewModel.openWidthScale)
+        panel.setFrame(ScreenLayout.topCenter(size, in: screen.frame), display: true)
     }
 
     // MARK: - Survol
