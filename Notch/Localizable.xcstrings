@@ -4689,12 +4689,12 @@
         }
       }
     },
-    "Installe l'app ntfy sur ton téléphone et abonne-toi au même sujet. Quand l'économiseur tourne ou que le Mac est verrouillé, tu reçois le nom du projet et ce que Claude demande. Sur ntfy.sh, quiconque connaît le sujet peut lire les messages : garde un sujet généré. Répondre à distance exige un sujet protégé par un jeton (ton propre serveur, ou un sujet réservé), ainsi que le sujet de même nom suivi de « -reponse ». Les boutons contiennent le jeton de réponse : il doit seulement pouvoir écrire sur « -reponse ». Il est inutile si ce sujet est ouvert à tous en écriture seule. Seuls les lectures et modifications dans le projet, les tests et la compilation peuvent être autorisés ; le reste peut seulement être refusé." : {
+    "Installe l'app ntfy sur ton téléphone et abonne-toi au même sujet. Pendant ton absence, tu reçois le nom du projet et ce que Claude demande. Sur ntfy.sh, quiconque connaît le sujet peut lire les messages : garde un sujet généré. Répondre à distance exige un sujet protégé par un jeton (ton propre serveur, ou un sujet réservé), ainsi que le sujet de même nom suivi de « -reponse ». Les boutons contiennent le jeton de réponse : il doit seulement pouvoir écrire sur « -reponse ». Il est inutile si ce sujet est ouvert à tous en écriture seule. Seuls les lectures et modifications dans le projet, les tests et la compilation peuvent être autorisés ; le reste peut seulement être refusé." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Install the ntfy app on your phone and subscribe to the same topic. When the screen saver is running or the Mac is locked, you get the project name and what Claude is asking. On ntfy.sh, anyone who knows the topic can read the messages: keep a generated topic. Replying remotely requires a topic protected by a token (your own server, or a reserved topic), as well as the topic of the same name followed by “-reponse”. The buttons contain the reply token: it should only be able to write to “-reponse”. It's pointless if that topic is open to everyone for write-only access. Only reading and editing within the project, tests and builds can be allowed; anything else can only be denied."
+            "value" : "Install the ntfy app on your phone and subscribe to the same topic. While you're away, you get the project name and what Claude is asking. On ntfy.sh, anyone who knows the topic can read the messages: keep a generated topic. Replying remotely requires a topic protected by a token (your own server, or a reserved topic), as well as the topic of the same name followed by “-reponse”. The buttons contain the reply token: it should only be able to write to “-reponse”. It's pointless if that topic is open to everyone for write-only access. Only reading and editing within the project, tests and builds can be allowed; anything else can only be denied."
           }
         }
       }
@@ -8929,6 +8929,86 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "WhatsApp and Messages"
+          }
+        }
+      }
+    },
+    "Veille" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sleep"
+          }
+        }
+      }
+    },
+    "En ton absence" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "While you're away"
+          }
+        }
+      }
+    },
+    "Son quand Claude t'attend ou termine" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sound when Claude is waiting or done"
+          }
+        }
+      }
+    },
+    "Garder éveillé" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep awake"
+          }
+        }
+      }
+    },
+    "Sur batterie, le Mac peut s'endormir" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On battery, the Mac may sleep"
+          }
+        }
+      }
+    },
+    "Une reprise ou une demande attend. Branche le Mac, ou garde-le éveillé sur batterie." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A resume or a request is waiting. Plug in the Mac, or keep it awake on battery."
+          }
+        }
+      }
+    },
+    "Tant que Claude travaille ou t'attend, l'écran reste allumé et le Mac ne dort pas (Claude serait mis en pause). L'écran peut s'éteindre 3 minutes après la fin. Une reprise après la limite garde le Mac éveillé, écran éteint. Sur batterie, rien n'est tenu sans « Aussi sur batterie ». L'économiseur montre le travail de Claude, ou la mascotte endormie le reste du temps. Fermer l'écran du MacBook le met quand même en veille. Pour endormir le Mac une fois tout terminé : la lune de l'onglet Claude." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "While Claude is working or waiting for you, the screen stays on and the Mac doesn't sleep (Claude would be paused). The screen may turn off 3 minutes after it finishes. A resume after the limit keeps the Mac awake with the screen off. On battery, nothing is held without “Also on battery”. The screen saver shows Claude's work, or the sleeping mascot the rest of the time. Closing the MacBook's lid still puts it to sleep. To sleep the Mac once everything is done: the moon in the Claude tab."
+          }
+        }
+      }
+    },
+    "Tu es absent quand l'économiseur tourne, que le Mac est verrouillé ou que son écran est éteint, ou après 10 minutes sans y toucher." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You're away when the screen saver is running, the Mac is locked or its screen is off, or after 10 minutes without touching it."
           }
         }
       }

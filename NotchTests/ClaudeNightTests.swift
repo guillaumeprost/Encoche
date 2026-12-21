@@ -75,6 +75,8 @@ final class ClaudeNightLoopTests {
     private let folder = TemporaryFolder()
     private let monitor = ClaudeCodeMonitor(listens: false)
     private let night: ClaudeNight
+    private let power: ClaudePower
+    private var held: [ClaudePower.Plan] = []
     private var sent: [String] = []
     private var outcome = ClaudeReply.Outcome.sent(app: "iTerm")
     private var slept = 0
@@ -83,12 +85,22 @@ final class ClaudeNightLoopTests {
     init() {
         night = ClaudeNight(
             claudeCode: monitor, quota: ClaudeQuota(), settings: AppSettings(), alerts: AlertCenter(), storage: nil, runs: false)
+        power = ClaudePower(
+            claudeCode: monitor, night: night, settings: AppSettings(), battery: BatteryMonitor(),
+            presence: UserPresence(listens: false), alerts: AlertCenter(), runs: false)
         night.send = { [unowned self] text, _, _ in
             if case .sent = outcome { sent.append(text) }
             return outcome
         }
         night.idleTime = { [unowned self] in idle }
-        night.sleepMac = { [unowned self] in slept += 1 }
+        // Ni réglages réels ni vraie assertion : le Mac de test n'est pas touché.
+        power.options = { .init(keepAwake: true, onBattery: false) }
+        power.onMains = { true }
+        power.saverDelay = { nil }
+        power.startSaver = {}
+        power.idleTime = { [unowned self] in idle }
+        power.sleepMac = { [unowned self] in slept += 1 }
+        power.apply = { [unowned self] in held.append($0) }
     }
 
     private func event(_ name: String, _ extra: [String: Any] = [:]) {
@@ -179,24 +191,41 @@ final class ClaudeNightLoopTests {
         #expect(sent == ["continue"])
     }
 
-    @Test func sleepsOnceEverythingIsDoneAndYouAreAway() async {
+    @Test func sleepsOnceEverythingIsDoneAndYouAreAway() {
         let start = Date()
-        night.sleepsWhenDone = true
-        await night.tick(now: start)
-        await night.tick(now: start.addingTimeInterval(300))
+        power.sleepsWhenDone = true
+        power.tick(now: start)
+        power.tick(now: start.addingTimeInterval(300))
         #expect(slept == 0)
         event("UserPromptSubmit")
-        await night.tick(now: start.addingTimeInterval(310))
+        power.tick(now: start.addingTimeInterval(310))
+        #expect(held.last?.holdDisplay == true)
         event("Stop", ["last_assistant_message": "Fini."])
-        await night.tick(now: start.addingTimeInterval(320))
+        power.tick(now: start.addingTimeInterval(320))
         idle = 5
-        await night.tick(now: start.addingTimeInterval(500))
+        power.tick(now: start.addingTimeInterval(500))
         #expect(slept == 0)
         idle = 1000
-        await night.tick(now: start.addingTimeInterval(510))
-        await night.tick(now: start.addingTimeInterval(800))
+        power.tick(now: start.addingTimeInterval(510))
+        power.tick(now: start.addingTimeInterval(800))
         #expect(slept == 1)
-        #expect(!night.sleepsWhenDone)
+        #expect(!power.sleepsWhenDone)
+        // Trois minutes après la fin, l'écran peut s'éteindre.
+        #expect(held.last == ClaudePower.Plan())
+    }
+
+    @Test func keepsTheMacAwakeForAResumeEvenWithTheScreenOff() {
+        let start = Date()
+        power.options = { .init(keepAwake: false, onBattery: false) }
+        // Une demande en file attend la fin de la session : le Mac doit rester éveillé.
+        event("UserPromptSubmit")
+        night.enqueue("ensuite", for: "s")
+        power.tick(now: start.addingTimeInterval(600))
+        #expect(night.needsMac)
+        #expect(held.last == ClaudePower.Plan(holdDisplay: false, holdSystem: true))
+        power.onMains = { false }
+        power.tick(now: start.addingTimeInterval(610))
+        #expect(held.last == ClaudePower.Plan(holdDisplay: false, holdSystem: false, blockedByBattery: true))
     }
 }
 

@@ -121,7 +121,7 @@ final class ClaudeJournal {
     private func announceIfDue(now: Date = Date()) {
         let day = ClaudeBriefing.dayKey(now)
         guard settings.claudeJournal, Calendar.current.component(.hour, from: now) >= settings.claudeJournalHour,
-            UserDefaults.standard.string(forKey: Self.lastDayKey) != day, ClaudeNight.secondsSinceInput() < 60,
+            UserDefaults.standard.string(forKey: Self.lastDayKey) != day, UserPresence.secondsSinceInput() < 60,
             Self.summary(days[day]) != nil
         else { return }
         UserDefaults.standard.set(day, forKey: Self.lastDayKey)

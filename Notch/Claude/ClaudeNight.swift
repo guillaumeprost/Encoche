@@ -3,8 +3,9 @@ import Observation
 
 /// Laisse Claude Code avancer sans toi :
 /// - file d'attente : les demandes préparées partent l'une après l'autre, dès que la session a fini ;
-/// - quota : une session arrêtée par la limite reprend quand elle est levée ;
-/// - veille : le Mac s'endort une fois tout terminé, si tu l'as demandé.
+/// - quota : une session arrêtée par la limite reprend quand elle est levée.
+///
+/// La veille du Mac (le garder éveillé pour une reprise, l'endormir après) est dans `ClaudePower`.
 ///
 /// Rien ne part si Claude pose une question, s'est arrêté sur une erreur, ou si Encoche n'est pas
 /// sûr de viser la bonne conversation : la file se met en pause et te le dit.
@@ -54,7 +55,6 @@ final class ClaudeNight {
     nonisolated static let longestWait: TimeInterval = 6 * 3600
     nonisolated static let retryDelay: TimeInterval = 120
     nonisolated static let maxAttempts = 15
-    nonisolated static let sleepDelay: TimeInterval = 120
     nonisolated static let resumeText = "continue"
 
     private(set) var queue: [Prompt] = [] {
@@ -62,13 +62,6 @@ final class ClaudeNight {
     }
     private(set) var holds: [String: Hold] = [:]
     private(set) var resumes: [String: Resume] = [:]
-    /// Endormir le Mac une fois tout terminé (une seule fois).
-    var sleepsWhenDone = false {
-        didSet {
-            sawActivity = false
-            quietSince = nil
-        }
-    }
 
     @ObservationIgnored private let claudeCode: ClaudeCodeMonitor
     @ObservationIgnored private let quota: ClaudeQuota
@@ -88,15 +81,10 @@ final class ClaudeNight {
     @ObservationIgnored private var sending: Set<String> = []
     /// Fins de réponse dont l'éventuelle erreur a déjà été cherchée.
     @ObservationIgnored private var checkedDone: [String: Date] = [:]
-    @ObservationIgnored private var sawActivity = false
-    @ObservationIgnored private var quietSince: Date?
 
     // Remplaçables dans les tests.
     @ObservationIgnored var send: @MainActor (_ text: String, _ sessionID: String, _ afterLimit: Bool) async -> ClaudeReply.Outcome
-    @ObservationIgnored var idleTime: @MainActor () -> TimeInterval = { ClaudeNight.secondsSinceInput() }
-    @ObservationIgnored var sleepMac: @MainActor () -> Void = {
-        Task { _ = await ProcessRunner.run("/usr/bin/pmset", ["sleepnow"]) }
-    }
+    @ObservationIgnored var idleTime: @MainActor () -> TimeInterval = { UserPresence.secondsSinceInput() }
 
     init(
         claudeCode: ClaudeCodeMonitor, quota: ClaudeQuota, settings: AppSettings, alerts: AlertCenter,
@@ -149,6 +137,9 @@ final class ClaudeNight {
     func cancelResume(_ sessionID: String) {
         if let resume = resumes.removeValue(forKey: sessionID) { handledFailures.insert(resume.failureID) }
     }
+
+    /// Une demande part ou vient de partir : le Mac ne doit pas s'endormir maintenant.
+    var isBusy: Bool { needsMac || !sending.isEmpty || !awaitingStart.isEmpty }
 
     /// Le Mac doit rester éveillé (écran éteint possible) : une reprise ou une demande va partir.
     var needsMac: Bool {
@@ -244,7 +235,6 @@ final class ClaudeNight {
                 await sendNext(id, now: now)
             }
         }
-        sleepIfDone(now: now)
     }
 
     /// `asked` : tu viens de le demander, inutile d'attendre que tu lâches le clavier.
@@ -355,31 +345,6 @@ final class ClaudeNight {
             action: .run { [weak self] in self?.claudeCode.focus(id) })
         alert.buttons = buttons
         alerts.post(alert)
-    }
-
-    // MARK: - Veille
-
-    private func sleepIfDone(now: Date) {
-        guard sleepsWhenDone else { return }
-        if ClaudeKeepAwake.isActive(claudeCode.sessions, now: now) || needsMac || !sending.isEmpty || !awaitingStart.isEmpty {
-            sawActivity = true
-            quietSince = nil
-            return
-        }
-        // Armé sans rien en cours : on attend un premier travail.
-        guard sawActivity else { return }
-        let since = quietSince ?? now
-        quietSince = since
-        guard now.timeIntervalSince(since) >= Self.sleepDelay, idleTime() >= Self.sleepDelay else { return }
-        sleepsWhenDone = false
-        sleepMac()
-    }
-
-    /// Temps écoulé depuis la dernière touche ou le dernier mouvement de souris.
-    static func secondsSinceInput() -> TimeInterval {
-        [CGEventType.keyDown, .mouseMoved, .leftMouseDown, .scrollWheel]
-            .map { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) }
-            .min() ?? 0
     }
 
     private func save() {

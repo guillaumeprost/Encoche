@@ -8,7 +8,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var screenManager: NotchScreenManager?
     private var lockScreen: LockScreenController?
     private var screenSaver: ScreenSaverOverlay?
-    private var keepAwake: ClaudeKeepAwake?
     private var away: ClaudeAway?
     private var watch: ClaudeWatch?
     private var settingsWindow: SettingsWindowController?
@@ -47,12 +46,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         screenManager = NotchScreenManager(services: services)
         lockScreen = LockScreenController(services: services)
         screenSaver = ScreenSaverOverlay(services: services)
-        let night = services.claudeNight
-        keepAwake = ClaudeKeepAwake(
-            claudeCode: services.claudeCode, settings: services.settings, battery: services.battery,
-            isExpecting: { night.needsMac })
         away = ClaudeAway(
-            claudeCode: services.claudeCode, settings: services.settings, alerts: services.alerts, phone: services.claudePhone)
+            claudeCode: services.claudeCode, settings: services.settings, alerts: services.alerts, phone: services.claudePhone,
+            presence: services.userPresence)
         watch = ClaudeWatch(claudeCode: services.claudeCode, settings: services.settings, alerts: services.alerts)
     }
 }

@@ -106,27 +106,28 @@ struct SettingsView: View {
                 .onChange(of: settings.unlockSound) { settings.unlockSound.play() }
 
                 Section {
-                    Toggle("Claude en plein écran sur l'économiseur", isOn: $settings.claudeScreenSaver)
                     Toggle("Garder l'écran allumé pendant que Claude travaille", isOn: $settings.keepAwakeForClaude)
                     Toggle("Aussi sur batterie", isOn: $settings.keepAwakeOnBattery)
-                        .disabled(!settings.keepAwakeForClaude)
+                    Toggle("Claude en plein écran sur l'économiseur", isOn: $settings.claudeScreenSaver)
                     Toggle("Plus sombre la nuit (22 h – 7 h)", isOn: $settings.screenSaverNightDim)
                         .disabled(!settings.claudeScreenSaver)
-                    Toggle("Son quand Claude t'attend ou termine en ton absence", isOn: $settings.awaySound)
-                    Toggle("Résumé à ton retour", isOn: $settings.awaySummary)
                     Toggle("Prévenir des sessions coupées par la veille", isOn: $settings.sleepWarning)
-                    Toggle("Reprendre après la limite d'utilisation", isOn: $settings.resumeAfterQuota)
-                    Toggle("Alerte si deux sessions modifient le même fichier", isOn: $settings.conflictAlerts)
-                    Toggle("Suivre la PR de chaque session (CI, commentaires)", isOn: $settings.claudePRWatch)
-                    Toggle("Journal en fin de journée", isOn: $settings.claudeJournal)
-                    Stepper("À partir de \(settings.claudeJournalHour) h", value: $settings.claudeJournalHour, in: 12...23)
-                        .disabled(!settings.claudeJournal)
-                    Button("Voir le journal du jour") { journal.show() }
                 } header: {
-                    Text("Pendant que Claude travaille")
+                    Text("Veille")
                 } footer: {
                     Text(
-                        "Le Mac ne se met pas en veille (Claude serait mis en pause) et l'économiseur montre son travail : tâche en cours, plan, temps écoulé. Le reste du temps, il remplace l'économiseur de macOS (mascotte endormie, dernières sessions). L'écran peut s'éteindre 3 minutes après la fin. Fermer l'écran du MacBook le met quand même en veille."
+                        "Tant que Claude travaille ou t'attend, l'écran reste allumé et le Mac ne dort pas (Claude serait mis en pause). L'écran peut s'éteindre 3 minutes après la fin. Une reprise après la limite garde le Mac éveillé, écran éteint. Sur batterie, rien n'est tenu sans « Aussi sur batterie ». L'économiseur montre le travail de Claude, ou la mascotte endormie le reste du temps. Fermer l'écran du MacBook le met quand même en veille. Pour endormir le Mac une fois tout terminé : la lune de l'onglet Claude."
+                    )
+                }
+
+                Section {
+                    Toggle("Son quand Claude t'attend ou termine", isOn: $settings.awaySound)
+                    Toggle("Résumé à ton retour", isOn: $settings.awaySummary)
+                } header: {
+                    Text("En ton absence")
+                } footer: {
+                    Text(
+                        "Tu es absent quand l'économiseur tourne, que le Mac est verrouillé ou que son écran est éteint, ou après 10 minutes sans y toucher."
                     )
                 }
 
@@ -222,6 +223,13 @@ struct SettingsView: View {
                     if let error = claudeCode.hooksError {
                         Text(error).foregroundStyle(.orange)
                     }
+                    Toggle("Reprendre après la limite d'utilisation", isOn: $settings.resumeAfterQuota)
+                    Toggle("Alerte si deux sessions modifient le même fichier", isOn: $settings.conflictAlerts)
+                    Toggle("Suivre la PR de chaque session (CI, commentaires)", isOn: $settings.claudePRWatch)
+                    Toggle("Journal en fin de journée", isOn: $settings.claudeJournal)
+                    Stepper("À partir de \(settings.claudeJournalHour) h", value: $settings.claudeJournalHour, in: 12...23)
+                        .disabled(!settings.claudeJournal)
+                    Button("Voir le journal du jour") { journal.show() }
                     Toggle(isOn: $settings.claudeBriefing) {
                         Text("Briefing du matin")
                         Text("À la première ouverture du Mac avant midi : ta journée résumée par Claude (agenda, tâches ClickUp, rappels).")
@@ -582,7 +590,7 @@ private struct PhoneSettingsSection: View {
             Text("Téléphone")
         } footer: {
             Text(
-                "Installe l'app ntfy sur ton téléphone et abonne-toi au même sujet. Quand l'économiseur tourne ou que le Mac est verrouillé, tu reçois le nom du projet et ce que Claude demande. Sur ntfy.sh, quiconque connaît le sujet peut lire les messages : garde un sujet généré. Répondre à distance exige un sujet protégé par un jeton (ton propre serveur, ou un sujet réservé), ainsi que le sujet de même nom suivi de « -reponse ». Les boutons contiennent le jeton de réponse : il doit seulement pouvoir écrire sur « -reponse ». Il est inutile si ce sujet est ouvert à tous en écriture seule. Seuls les lectures et modifications dans le projet, les tests et la compilation peuvent être autorisés ; le reste peut seulement être refusé."
+                "Installe l'app ntfy sur ton téléphone et abonne-toi au même sujet. Pendant ton absence, tu reçois le nom du projet et ce que Claude demande. Sur ntfy.sh, quiconque connaît le sujet peut lire les messages : garde un sujet généré. Répondre à distance exige un sujet protégé par un jeton (ton propre serveur, ou un sujet réservé), ainsi que le sujet de même nom suivi de « -reponse ». Les boutons contiennent le jeton de réponse : il doit seulement pouvoir écrire sur « -reponse ». Il est inutile si ce sujet est ouvert à tous en écriture seule. Seuls les lectures et modifications dans le projet, les tests et la compilation peuvent être autorisés ; le reste peut seulement être refusé."
             )
         }
     }
