@@ -123,7 +123,7 @@ struct ClickUpScheduleEditor: View {
     var body: some View {
         if let task = clickUp.schedulingTask {
             VStack(alignment: .leading, spacing: 10) {
-                ClickUpEditorHeader(title: "Nouvelle échéance", subtitle: task.name) { clickUp.schedulingTask = nil }
+                ClickUpEditorHeader(title: String(localized: "Nouvelle échéance"), subtitle: task.name) { clickUp.schedulingTask = nil }
                 HStack(alignment: .top, spacing: 16) {
                     DatePicker("Jour", selection: $date, displayedComponents: .date)
                         .datePickerStyle(.graphical)
@@ -173,7 +173,7 @@ struct ClickUpBreakdownView: View {
     var body: some View {
         if let breakdown = clickUp.breakdown {
             VStack(alignment: .leading, spacing: 8) {
-                ClickUpEditorHeader(title: "Découper avec Claude", subtitle: breakdown.task.name) {
+                ClickUpEditorHeader(title: String(localized: "Découper avec Claude"), subtitle: breakdown.task.name) {
                     clickUp.breakdown = nil
                 }
                 switch breakdown.phase {
@@ -240,7 +240,7 @@ struct ClickUpBreakdownView: View {
     }
 
     private func createLabel(_ count: Int) -> String {
-        count <= 1 ? "Créer la sous-tâche" : "Créer les \(count) sous-tâches"
+        count <= 1 ? String(localized: "Créer la sous-tâche") : String(localized: "Créer les \(count) sous-tâches")
     }
 }
 

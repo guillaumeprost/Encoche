@@ -85,14 +85,14 @@ final class ClickUpChat {
                     found[index].name = names
                     clickUp.cacheChatName(names, for: id)
                 } else {
-                    found[index].name = "Message privé"
+                    found[index].name = String(localized: "Message privé")
                 }
             }
             let sorted = Self.sorted(found)
             if sorted != channels { channels = sorted }
             error = nil
         } catch {
-            if channels.isEmpty { self.error = "Chat : \(ClickUpController.describe(error))" }
+            if channels.isEmpty { self.error = String(localized: "Chat : \(ClickUpController.describe(error))") }
             NSLog("[Encoche] ClickUp chat failed: \(error.localizedDescription)")
         }
     }
@@ -151,7 +151,7 @@ final class ClickUpChat {
             markSeen(channel)
             error = nil
         } catch {
-            if messages.isEmpty { self.error = "Messages : \(ClickUpController.describe(error))" }
+            if messages.isEmpty { self.error = String(localized: "Messages : \(ClickUpController.describe(error))") }
         }
     }
 
@@ -177,8 +177,8 @@ final class ClickUpChat {
 
     func authorName(_ id: Int?) -> String {
         guard let id else { return "" }
-        if id == clickUp.userID { return "Moi" }
-        return clickUp.members[id] ?? "Membre"
+        if id == clickUp.userID { return String(localized: "Moi") }
+        return clickUp.members[id] ?? String(localized: "Membre")
     }
 
     func isMine(_ message: ClickUpMessage) -> Bool {

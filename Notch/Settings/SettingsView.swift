@@ -16,7 +16,7 @@ final class SettingsWindowController {
         if window == nil {
             let hosting = NSHostingController(rootView: SettingsView().environment(services))
             let window = NSWindow(contentViewController: hosting)
-            window.title = "Réglages d’Encoche"
+            window.title = String(localized: "Réglages d’Encoche")
             window.styleMask = [.titled, .closable, .miniaturizable]
             window.isReleasedWhenClosed = false
             window.setContentSize(NSSize(width: 520, height: 640))
@@ -60,6 +60,8 @@ struct SettingsView: View {
                     Picker("Encoche ouverte", selection: $settings.notchStyle) {
                         ForEach(AppSettings.NotchStyle.allCases) { Text($0.label).tag($0) }
                     }
+                    Toggle("Gestes au trackpad sur l'encoche", isOn: $settings.trackpadGestures)
+                        .help("Deux doigts vers la gauche ou la droite : morceau suivant ou précédent. Vers le haut ou le bas : volume.")
                 }
 
                 Section {
@@ -68,10 +70,10 @@ struct SettingsView: View {
                         .disabled(!settings.mirrorSystemNotifications)
                     Toggle("Seulement sur l'écran principal", isOn: $settings.notificationsOnPrimaryScreenOnly)
                     PermissionRow(
-                        title: "Accès complet au disque",
+                        title: String(localized: "Accès complet au disque"),
                         detail: notifications.access == .unavailable
-                            ? "Base des notifications introuvable : Encoche lit les bannières à la place."
-                            : "Pour lire les notifications des autres apps.",
+                            ? String(localized: "Base des notifications introuvable : Encoche lit les bannières à la place.")
+                            : String(localized: "Pour lire les notifications des autres apps."),
                         granted: notifications.access != .denied,
                         action: notifications.openPrivacySettings
                     )
@@ -115,7 +117,7 @@ struct SettingsView: View {
                     Toggle("Prévenir des sessions coupées par la veille", isOn: $settings.sleepWarning)
                     Toggle("Reprendre après la limite d'utilisation", isOn: $settings.resumeAfterQuota)
                     Toggle("Alerte si deux sessions modifient le même fichier", isOn: $settings.conflictAlerts)
-                    Toggle("Alerte si Claude ne fait plus rien depuis 10 min", isOn: $settings.silenceAlerts)
+                    Toggle("Suivre la PR de chaque session (CI, commentaires)", isOn: $settings.claudePRWatch)
                     Toggle("Journal en fin de journée", isOn: $settings.claudeJournal)
                     Stepper("À partir de \(settings.claudeJournalHour) h", value: $settings.claudeJournalHour, in: 12...23)
                         .disabled(!settings.claudeJournal)
@@ -124,9 +126,7 @@ struct SettingsView: View {
                     Text("Pendant que Claude travaille")
                 } footer: {
                     Text(
-                        "Le Mac ne se met pas en veille (Claude serait mis en pause) et l'économiseur montre son travail : "
-                            + "tâche en cours, plan, temps écoulé. L'écran peut s'éteindre 3 minutes après la fin. "
-                            + "Fermer l'écran du MacBook le met quand même en veille."
+                        "Le Mac ne se met pas en veille (Claude serait mis en pause) et l'économiseur montre son travail : tâche en cours, plan, temps écoulé. Le reste du temps, il remplace l'économiseur de macOS (mascotte endormie, dernières sessions). L'écran peut s'éteindre 3 minutes après la fin. Fermer l'écran du MacBook le met quand même en veille."
                     )
                 }
 
@@ -142,6 +142,7 @@ struct SettingsView: View {
                     Toggle("AirPods dans l'encoche ouverte", isOn: $settings.showAirPodsChip)
                     Toggle("VPN dans l'encoche ouverte", isOn: $settings.showVPNChip)
                     Toggle("Fichiers AirDrop sur l'Étagère", isOn: $settings.airDropToShelf)
+                    Toggle("Activités envoyées par tes scripts", isOn: $settings.showExternalActivity)
                     Toggle("Mémoire saturée", isOn: $settings.loadAlerts)
                     Toggle("Titre du morceau suivant", isOn: $settings.showTrackChanges)
                 } header: {
@@ -162,12 +163,12 @@ struct SettingsView: View {
                         ))
                     Toggle("Mode visio automatique", isOn: $settings.callMode)
                     Toggle("Vu-mètre du micro", isOn: $settings.micLevelMeter)
+                    Toggle("Masquer les notifications pendant un partage d'écran", isOn: $settings.hideNotificationsWhileSharing)
                 } header: {
                     Text("Visio")
                 } footer: {
                     Text(
-                        "Un appui sur ⌃⌥M coupe ou réactive le micro ; maintenu micro coupé, il te laisse parler le temps de l'appui. "
-                            + "Le mode visio met la musique en pause et range les notifications de macOS sans les afficher pendant l'appel."
+                        "Un appui sur ⌃⌥M coupe ou réactive le micro ; maintenu micro coupé, il te laisse parler le temps de l'appui. Le mode visio met la musique en pause et range les notifications de macOS sans les afficher pendant l'appel. Quand ton écran est partagé ou enregistré, les notifications n'affichent que le nom de l'app : ni expéditeur, ni message, ni photo."
                     )
                 }
 
@@ -177,8 +178,7 @@ struct SettingsView: View {
                     Text("Vidéos")
                 } footer: {
                     Text(
-                        "Clique « Passer » dès que YouTube le propose, dans Safari ou Chrome. Sinon, le bouton « Passer la pub » apparaît dans l'onglet Musique. "
-                            + "Demande l'accès à l'Accessibilité, et « Autoriser le JavaScript des Apple Events » dans les réglages Développeur du navigateur."
+                        "Clique « Passer » dès que YouTube le propose, dans Safari ou Chrome. Sinon, le bouton « Passer la pub » apparaît dans l'onglet Musique. Demande l'accès à l'Accessibilité, et « Autoriser le JavaScript des Apple Events » dans les réglages Développeur du navigateur."
                     )
                 }
 
@@ -193,8 +193,8 @@ struct SettingsView: View {
                             }
                         ))
                     PermissionRow(
-                        title: "Accessibilité",
-                        detail: "Pour les touches volume / luminosité et masquer les bannières.",
+                        title: String(localized: "Accessibilité"),
+                        detail: String(localized: "Pour les touches volume / luminosité et masquer les bannières."),
                         granted: AXIsProcessTrusted(),
                         action: volume.requestAccessibility
                     )
@@ -204,8 +204,8 @@ struct SettingsView: View {
 
                 Section("Calendrier") {
                     PermissionRow(
-                        title: "Accès au calendrier",
-                        detail: "Agenda du jour et rappels de réunion.",
+                        title: String(localized: "Accès au calendrier"),
+                        detail: String(localized: "Agenda du jour et rappels de réunion."),
                         granted: calendar.access == .granted,
                         action: calendar.access == .notDetermined ? calendar.requestAccess : calendar.openPrivacySettings
                     )
@@ -228,11 +228,11 @@ struct SettingsView: View {
                     }
                     LabeledContent("Questions rapides") {
                         if ask.cliURL == nil {
-                            StatusLabel(granted: false, text: "Claude Code introuvable")
+                            StatusLabel(granted: false, text: String(localized: "Claude Code introuvable"))
                         } else if ask.needsLogin {
-                            StatusLabel(granted: false, text: "Lance `claude` puis /login")
+                            StatusLabel(granted: false, text: String(localized: "Lance `claude` puis /login"))
                         } else {
-                            StatusLabel(granted: true, text: "Via ton abonnement")
+                            StatusLabel(granted: true, text: String(localized: "Via ton abonnement"))
                         }
                     }
                 } header: {
@@ -245,15 +245,103 @@ struct SettingsView: View {
 
                 FocusGuardSettingsSection()
 
+                HealthSettingsSection()
+
                 Section("À propos") {
                     LabeledContent(
                         "Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")
+                    UpdateSettingsRows()
                     Button("Quitter Encoche", role: .destructive) { NSApp.terminate(nil) }
                 }
             }
             .formStyle(.grouped)
         }
         .frame(minWidth: 480, minHeight: 560)
+    }
+}
+
+/// Mises à jour : recherche automatique, état, et installation de la version disponible.
+private struct UpdateSettingsRows: View {
+    @Environment(AppSettings.self) private var settings
+    @Environment(Updater.self) private var updater
+
+    var body: some View {
+        @Bindable var settings = settings
+        Toggle("Rechercher les mises à jour chaque jour", isOn: $settings.checkForUpdates)
+        LabeledContent {
+            switch updater.state {
+            case .available(let release):
+                HStack {
+                    Button("Voir") { NSWorkspace.shared.open(release.page) }
+                    if updater.canInstall, release.asset != nil {
+                        Button("Installer") { updater.install(release) }
+                            .buttonStyle(.borderedProminent)
+                    }
+                }
+            case .installing(let step):
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    Text(step).foregroundStyle(.secondary)
+                }
+            case .checking:
+                ProgressView().controlSize(.small)
+            default:
+                Button("Rechercher") { updater.check() }
+            }
+        } label: {
+            Text(statusTitle)
+            if let detail = statusDetail { Text(detail) }
+        }
+    }
+
+    private var statusTitle: String {
+        switch updater.state {
+        case .available(let release): String(localized: "Encoche \(release.version) est disponible")
+        case .upToDate: String(localized: "Encoche est à jour")
+        case .failed: String(localized: "Recherche impossible")
+        default: String(localized: "Mises à jour")
+        }
+    }
+
+    private var statusDetail: String? {
+        switch updater.state {
+        case .failed(let message): return message
+        case .available where !updater.canInstall:
+            return String(localized: "Installe-la depuis la page de la version, ou git pull puis ./scripts/install.sh.")
+        default:
+            return updater.lastCheck.map { String(localized: "Dernière recherche : \($0.formatted(date: .abbreviated, time: .shortened))") }
+        }
+    }
+}
+
+/// Diagnostic : chaque mécanisme non documenté de macOS dont dépend Encoche, et son état.
+private struct HealthSettingsSection: View {
+    @Environment(SystemHealth.self) private var health
+
+    var body: some View {
+        Section {
+            ForEach(health.checks) { check in
+                LabeledContent {
+                    switch check.status {
+                    case .ok: StatusLabel(granted: true, text: String(localized: "OK"))
+                    case .needsPermission(let permission): StatusLabel(granted: false, text: permission)
+                    case .broken:
+                        Label("Ne répond plus", systemImage: "xmark.octagon.fill").foregroundStyle(.red)
+                    }
+                } label: {
+                    Text(check.title)
+                    if check.status != .ok { Text("Sinon, \(check.impact).") }
+                }
+            }
+            Button("Relancer le diagnostic") { health.run() }
+        } header: {
+            Text("Diagnostic")
+        } footer: {
+            Text(
+                "Ces fonctions reposent sur des mécanismes internes de macOS. Si une mise à jour en casse un, Encoche te prévient une fois au lancement et continue sans lui."
+            )
+        }
+        .onAppear { health.run() }
     }
 }
 
@@ -324,6 +412,7 @@ private struct WhatsAppSettingsSection: View {
         Section {
             Toggle("Non lus WhatsApp dans l'encoche ouverte", isOn: $settings.showWhatsAppChip)
             Toggle("Non lus Messages dans l'encoche ouverte", isOn: $settings.showMessagesChip)
+            Toggle("Transcrire les vocaux (sur le Mac, rien n'est envoyé)", isOn: $settings.transcribeVoiceNotes)
             ForEach(settings.whatsAppQuickReplies, id: \.self) { reply in
                 LabeledContent {
                     Button {
@@ -380,7 +469,7 @@ private struct ClickUpSettingsSection: View {
                     if case .failed(let message) = clickUp.state {
                         StatusLabel(granted: false, text: message)
                     } else {
-                        StatusLabel(granted: true, text: clickUp.userName ?? "Relié")
+                        StatusLabel(granted: true, text: clickUp.userName ?? String(localized: "Relié"))
                     }
                 }
                 Toggle("Prévenir 5 min avant l'heure d'une tâche", isOn: $settings.clickUpDueAlerts)
@@ -428,7 +517,7 @@ private struct PermissionRow: View {
     var body: some View {
         LabeledContent {
             if granted {
-                StatusLabel(granted: true, text: "Autorisé")
+                StatusLabel(granted: true, text: String(localized: "Autorisé"))
             } else {
                 Button("Autoriser…", action: action)
             }
@@ -466,13 +555,17 @@ private struct PhoneSettingsSection: View {
                 HStack {
                     TextField("Sujet", text: $settings.phoneTopic)
                     Button("Générer") { settings.phoneTopic = ClaudePhonePush.randomTopic() }
-                    Button("Tester") { phone.push(title: "Encoche", body: "Les notifications de Claude arriveront ici.") }
-                        .disabled(ClaudePhonePush.url(server: settings.phoneServer, topic: settings.phoneTopic) == nil)
+                    Button("Tester") {
+                        phone.push(title: "Encoche", body: String(localized: "Les notifications de Claude arriveront ici."))
+                    }
+                    .disabled(ClaudePhonePush.url(server: settings.phoneServer, topic: settings.phoneTopic) == nil)
                 }
                 Toggle("Répondre aux autorisations depuis le téléphone", isOn: $settings.phoneApprovals)
                 if settings.phoneApprovals {
-                    tokenField("Jeton d'accès ntfy", text: $token, isSaved: phone.hasToken, kind: .main)
-                    tokenField("Jeton de réponse (écriture seule)", text: $replyToken, isSaved: phone.hasReplyToken, kind: .reply)
+                    tokenField(String(localized: "Jeton d'accès ntfy"), text: $token, isSaved: phone.hasToken, kind: .main)
+                    tokenField(
+                        String(localized: "Jeton de réponse (écriture seule)"), text: $replyToken, isSaved: phone.hasReplyToken,
+                        kind: .reply)
                     HStack {
                         Label(phone.protection.label, systemImage: phone.protection == .protected ? "lock.fill" : "lock.open")
                             .foregroundStyle(phone.protection == .protected ? .green : .secondary)
@@ -489,21 +582,14 @@ private struct PhoneSettingsSection: View {
             Text("Téléphone")
         } footer: {
             Text(
-                "Installe l'app ntfy sur ton téléphone et abonne-toi au même sujet. Quand l'économiseur tourne "
-                    + "ou que le Mac est verrouillé, tu reçois le nom du projet et ce que Claude demande. "
-                    + "Sur ntfy.sh, quiconque connaît le sujet peut lire les messages : garde un sujet généré. "
-                    + "Répondre à distance exige un sujet protégé par un jeton (ton propre serveur, ou un sujet réservé), "
-                    + "ainsi que le sujet de même nom suivi de « -reponse ». Les boutons contiennent le jeton de réponse : "
-                    + "il doit seulement pouvoir écrire sur « -reponse ». Il est inutile si ce sujet est ouvert à tous en écriture seule. "
-                    + "Seuls les lectures et modifications dans le projet, "
-                    + "les tests et la compilation peuvent être autorisés ; le reste peut seulement être refusé."
+                "Installe l'app ntfy sur ton téléphone et abonne-toi au même sujet. Quand l'économiseur tourne ou que le Mac est verrouillé, tu reçois le nom du projet et ce que Claude demande. Sur ntfy.sh, quiconque connaît le sujet peut lire les messages : garde un sujet généré. Répondre à distance exige un sujet protégé par un jeton (ton propre serveur, ou un sujet réservé), ainsi que le sujet de même nom suivi de « -reponse ». Les boutons contiennent le jeton de réponse : il doit seulement pouvoir écrire sur « -reponse ». Il est inutile si ce sujet est ouvert à tous en écriture seule. Seuls les lectures et modifications dans le projet, les tests et la compilation peuvent être autorisés ; le reste peut seulement être refusé."
             )
         }
     }
 
     private func tokenField(_ title: String, text: Binding<String>, isSaved: Bool, kind: ClaudePhone.TokenKind) -> some View {
         HStack {
-            SecureField(isSaved ? "\(title) : enregistré" : title, text: text)
+            SecureField(isSaved ? String(localized: "\(title) : enregistré") : title, text: text)
             Button("Enregistrer") {
                 run {
                     await phone.setToken(text.wrappedValue, as: kind)

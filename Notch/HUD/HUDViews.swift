@@ -54,7 +54,7 @@ struct BatteryHUDView: View {
         LevelHUD(
             symbol: battery.symbol,
             level: Double(battery.level) / 100,
-            label: "\(battery.level) %",
+            label: String(localized: "\(battery.level) %"),
             tint: battery.isPluggedIn ? .green : (battery.level <= 20 ? .red : .primary)
         )
         .symbolRenderingMode(.hierarchical)
@@ -84,11 +84,11 @@ struct PrivacyIndicator {
     @MainActor
     init(privacy: PrivacyMonitor, meeting: MeetingController) {
         if meeting.isMuted {
-            (symbol, color, help) = ("mic.slash.fill", .red, "Micro coupé")
+            (symbol, color, help) = ("mic.slash.fill", .red, String(localized: "Micro coupé"))
         } else if privacy.isCameraInUse {
-            (symbol, color, help) = ("video.fill", .green, "Caméra en cours d'utilisation")
+            (symbol, color, help) = ("video.fill", .green, String(localized: "Caméra en cours d'utilisation"))
         } else {
-            (symbol, color, help) = ("mic.fill", .orange, "Micro en cours d'utilisation")
+            (symbol, color, help) = ("mic.fill", .orange, String(localized: "Micro en cours d'utilisation"))
         }
     }
 }

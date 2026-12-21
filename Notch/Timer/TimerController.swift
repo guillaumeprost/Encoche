@@ -14,9 +14,9 @@ final class TimerController {
 
         var label: String {
             switch self {
-            case .timer: "Minuteur"
-            case .pomodoro: "Pomodoro"
-            case .pause: "Pause"
+            case .timer: String(localized: "Minuteur")
+            case .pomodoro: String(localized: "Pomodoro")
+            case .pause: String(localized: "Pause", comment: "Pause café du Pomodoro")
             }
         }
 
@@ -153,21 +153,23 @@ final class TimerController {
         var alert = NotchAlert(
             icon: .symbol(finished.symbol, .orange),
             source: finished.label,
-            title: finished == .pomodoro ? "Pomodoro terminé" : finished == .pause ? "Fin de la pause" : "Minuteur terminé",
+            title: finished == .pomodoro
+                ? String(localized: "Pomodoro terminé")
+                : finished == .pause ? String(localized: "Fin de la pause") : String(localized: "Minuteur terminé"),
             body: finished == .pomodoro
-                ? [finishedSubject, "Bravo ! Une petite pause ?"].compactMap { $0 }.joined(separator: " · ") : nil
+                ? [finishedSubject, String(localized: "Bravo ! Une petite pause ?")].compactMap { $0 }.joined(separator: " · ") : nil
         )
         // Le Pomodoro propose d'enchaîner : pause après le travail, travail après la pause.
         switch finished {
         case .pomodoro:
             alert.buttons = [
-                .init(label: "Plus tard", role: .normal) {},
-                .init(label: "Pause 5 min", role: .primary) { [weak self] in self?.start(minutes: 5, kind: .pause) },
+                .init(label: String(localized: "Plus tard"), role: .normal) {},
+                .init(label: String(localized: "Pause 5 min"), role: .primary) { [weak self] in self?.start(minutes: 5, kind: .pause) },
             ]
         case .pause:
             alert.buttons = [
-                .init(label: "Plus tard", role: .normal) {},
-                .init(label: "Pomodoro", role: .primary) { [weak self] in self?.start(minutes: 25, kind: .pomodoro) },
+                .init(label: String(localized: "Plus tard"), role: .normal) {},
+                .init(label: String(localized: "Pomodoro"), role: .primary) { [weak self] in self?.start(minutes: 25, kind: .pomodoro) },
             ]
         case .timer:
             break

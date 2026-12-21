@@ -122,17 +122,17 @@ private struct CurrentMeetingChip: View {
     }
 
     private var help: String {
-        let end = "\(event.title) · jusqu'à \(event.end.formatted(date: .omitted, time: .shortened))"
+        let end = String(localized: "\(event.title) · jusqu'à \(event.end.formatted(date: .omitted, time: .shortened))")
         guard let next else { return end }
-        return end + "\nEnsuite : \(next.title) à \(next.start.formatted(date: .omitted, time: .shortened))"
+        return end + String(localized: "\nEnsuite : \(next.title) à \(next.start.formatted(date: .omitted, time: .shortened))")
     }
 
     /// « reste 12 min », « reste 1 h 05 ».
     static func remainingText(_ seconds: TimeInterval) -> String {
         // Même arrondi que l'onglet Calendrier (« encore 29 min »).
         let minutes = max(Int(seconds / 60) + 1, 0)
-        if minutes < 60 { return "reste \(minutes) min" }
-        return "reste \(minutes / 60) h \(String(format: "%02d", minutes % 60))"
+        if minutes < 60 { return String(localized: "reste \(minutes) min") }
+        return String(localized: "reste \(minutes / 60) h \(String(format: "%02d", minutes % 60))")
     }
 }
 
@@ -164,7 +164,7 @@ private struct AccessoryChip: View {
         .contentShape(Capsule())
         .onTapGesture { withAnimation(.snappy) { bluetooth.toggleBattery(of: accessory) } }
         .animation(.snappy, value: accessory.battery)
-        .help(showsBattery ? accessory.name : "\(accessory.name) · cliquer pour la batterie")
+        .help(showsBattery ? accessory.name : String(localized: "\(accessory.name) · cliquer pour la batterie"))
         .transition(.opacity.combined(with: .scale(scale: 0.9)))
     }
 }
@@ -196,13 +196,13 @@ private struct VPNChip: View {
                             vpn.openApp(of: item)
                         } label: {
                             Text(item.name)
-                            Text(Self.details(item) + " · ouvrir l'app pour le couper")
+                            Text(String(localized: "\(Self.details(item)) · ouvrir l'app pour le couper"))
                         }
                     } else {
                         Button {
                         } label: {
                             Text(item.name)
-                            Text(Self.details(item) + " · géré par son app")
+                            Text(String(localized: "\(Self.details(item)) · géré par son app"))
                         }
                         .disabled(true)
                     }
@@ -217,8 +217,10 @@ private struct VPNChip: View {
         .onHover { hovering = $0 }
         .help(
             active.isEmpty
-                ? "VPN : aucun connecté · cliquer pour en connecter un"
-                : "VPN connecté" + (active.count > 1 ? "s" : "") + " : " + active.map(\.name).joined(separator: ", ")
+                ? String(localized: "VPN : aucun connecté · cliquer pour en connecter un")
+                : active.count > 1
+                    ? String(localized: "VPN connectés : \(active.map(\.name).joined(separator: ", "))")
+                    : String(localized: "VPN connecté : \(active.map(\.name).joined(separator: ", "))")
         )
         .transition(.opacity.combined(with: .scale(scale: 0.9)))
     }
@@ -243,7 +245,7 @@ private struct VPNChip: View {
                         .font(.system(size: 10, weight: .semibold))
                 }
                 if !compact {
-                    Text(active.count == 1 ? active[0].name : "\(active.count) VPN")
+                    Text(active.count == 1 ? active[0].name : String(localized: "\(active.count) VPN"))
                         .font(.system(size: 11, weight: .semibold))
                         .lineLimit(1)
                         .frame(maxWidth: 120, alignment: .leading)
@@ -260,12 +262,12 @@ private struct VPNChip: View {
     /// « utun4 · 10.8.0.2 », « Connexion… », « Déconnecté ».
     static func details(_ vpn: VPNMonitor.VPN) -> String {
         switch vpn.status {
-        case .disconnected: return "Déconnecté"
-        case .connecting: return "Connexion…"
-        case .disconnecting: return "Déconnexion…"
+        case .disconnected: return String(localized: "Déconnecté")
+        case .connecting: return String(localized: "Connexion…")
+        case .disconnecting: return String(localized: "Déconnexion…")
         case .connected:
             let parts = [vpn.interface, vpn.address].compactMap { $0 }
-            return parts.isEmpty ? "Connecté" : parts.joined(separator: " · ")
+            return parts.isEmpty ? String(localized: "Connecté") : parts.joined(separator: " · ")
         }
     }
 }

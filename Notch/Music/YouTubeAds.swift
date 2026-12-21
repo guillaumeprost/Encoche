@@ -113,7 +113,7 @@ final class YouTubeAds {
         if result == .needsJavaScriptPermission {
             needsJavaScriptPermission =
                 NSRunningApplication.runningApplications(withBundleIdentifier: browser).first?
-                .localizedName ?? "le navigateur"
+                .localizedName ?? String(localized: "le navigateur")
         } else if result != .failed {
             needsJavaScriptPermission = nil
         }

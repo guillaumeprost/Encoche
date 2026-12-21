@@ -15,11 +15,13 @@ struct RemindersTab: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         case .notDetermined:
             AccessPrompt(
-                symbol: "checklist", message: "Affiche tes rappels du jour ici", button: "Autoriser les rappels",
+                symbol: "checklist", message: String(localized: "Affiche tes rappels du jour ici"),
+                button: String(localized: "Autoriser les rappels"),
                 action: reminders.requestAccess)
         case .denied:
             AccessPrompt(
-                symbol: "checklist", message: "Accès aux rappels refusé", button: "Ouvrir les Réglages",
+                symbol: "checklist", message: String(localized: "Accès aux rappels refusé"),
+                button: String(localized: "Ouvrir les Réglages"),
                 action: reminders.openPrivacySettings)
         }
     }
@@ -70,7 +72,7 @@ struct RemindersColumn: View {
                 RemindersList(large: false)
             } else {
                 let notAsked = reminders.access == .notDetermined
-                Button(notAsked ? "Afficher" : "Autoriser") {
+                Button(notAsked ? String(localized: "Afficher") : String(localized: "Autoriser")) {
                     if notAsked { reminders.requestAccess() } else { reminders.openPrivacySettings() }
                 }
                 .buttonStyle(.glass)
@@ -137,7 +139,7 @@ private struct ReminderRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(reminder.isCompleted ? "Marquer comme non terminé" : "Marquer comme terminé")
+            .help(reminder.isCompleted ? String(localized: "Marquer comme non terminé") : String(localized: "Marquer comme terminé"))
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(reminder.title)
@@ -170,7 +172,7 @@ private struct ReminderRow: View {
         var parts: [String] = []
         if let due = reminder.due {
             if !Calendar.current.isDateInToday(due) {
-                parts.append("En retard · " + due.formatted(.dateTime.day().month(.abbreviated)))
+                parts.append(String(localized: "En retard · \(due.formatted(.dateTime.day().month(.abbreviated)))"))
             } else if reminder.hasTime {
                 parts.append(due.formatted(date: .omitted, time: .shortened))
             }

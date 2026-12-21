@@ -450,9 +450,9 @@ struct FocusGuardButton: View {
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
         .help(
-            automatic.map { "Gardien activé pendant : \($0). Cliquer pour l'activer en permanence." }
+            automatic.map { String(localized: "Gardien activé pendant : \($0). Cliquer pour l'activer en permanence.") }
                 ?? (focusGuard.isEnabled
-                    ? "Gardien activé : la pince ferme les sites interdits après 30 s. Cliquer pour désactiver."
-                    : "Activer le gardien anti-distraction"))
+                    ? String(localized: "Gardien activé : la pince ferme les sites interdits après 30 s. Cliquer pour désactiver.")
+                    : String(localized: "Activer le gardien anti-distraction")))
     }
 }

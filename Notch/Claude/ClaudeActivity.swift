@@ -6,14 +6,14 @@ enum ClaudeActivity {
     /// Outils qui lancent un sous-agent.
     static let agentTools: Set<String> = ["Agent", "Task"]
     /// Activité affichée pendant que Claude Code résume la conversation pour libérer du contexte.
-    static let compacting = "Compacte la conversation"
+    static let compacting = String(localized: "Compacte la conversation")
 
     static func describe(tool: String, input: [String: Any]) -> String {
         func file(_ key: String = "file_path") -> String {
-            (input[key] as? String).map { URL(fileURLWithPath: $0).lastPathComponent } ?? "un fichier"
+            (input[key] as? String).map { URL(fileURLWithPath: $0).lastPathComponent } ?? String(localized: "un fichier")
         }
         func quoted(_ key: String) -> String {
-            (input[key] as? String).map { "« \(shorten($0, 60)) »" } ?? ""
+            (input[key] as? String).map { String(localized: "« \(shorten($0, 60)) »", comment: "Quoted search text") } ?? ""
         }
 
         let text: String
@@ -22,34 +22,40 @@ enum ClaudeActivity {
             if let description = input["description"] as? String, !description.isEmpty {
                 text = description
             } else {
-                text = "Lance " + ((input["command"] as? String).map { shorten($0, 80) } ?? "une commande")
+                let command = (input["command"] as? String).map { shorten($0, 80) } ?? String(localized: "une commande")
+                text = String(localized: "Lance \(command)")
             }
-        case "Edit", "MultiEdit": text = "Modifie \(file())"
-        case "Write": text = "Écrit \(file())"
-        case "Read": text = "Lit \(file())"
-        case "NotebookEdit": text = "Modifie \(file("notebook_path"))"
-        case "Grep": text = "Cherche \(quoted("pattern"))"
-        case "Glob": text = "Cherche les fichiers \(quoted("pattern"))"
+        case "Edit", "MultiEdit": text = String(localized: "Modifie \(file())")
+        case "Write": text = String(localized: "Écrit \(file())")
+        case "Read": text = String(localized: "Lit \(file())")
+        case "NotebookEdit": text = String(localized: "Modifie \(file("notebook_path"))")
+        case "Grep": text = String(localized: "Cherche \(quoted("pattern"))")
+        case "Glob": text = String(localized: "Cherche les fichiers \(quoted("pattern"))")
         case "WebFetch":
             let host = (input["url"] as? String).flatMap { URL(string: $0)?.host() }
-            text = "Lit " + (host ?? "une page web")
-        case "WebSearch": text = "Recherche \(quoted("query"))"
+            let page = host ?? String(localized: "une page web")
+            text = String(localized: "Lit \(page)")
+        case "WebSearch": text = String(localized: "Recherche \(quoted("query"))")
         case "Agent", "Task":
-            text = "Lance un agent : " + ((input["description"] as? String) ?? "tâche")
-        case "TodoWrite": text = "Met à jour son plan"
-        case "AskUserQuestion": text = "Te pose une question"
-        case "ExitPlanMode": text = "Te propose son plan"
-        case "Skill": text = "Utilise « \((input["skill"] as? String) ?? "une compétence") »"
-        case "ToolSearch": text = "Charge des outils"
+            let task = (input["description"] as? String) ?? String(localized: "tâche")
+            text = String(localized: "Lance un agent : \(task)")
+        case "TodoWrite": text = String(localized: "Met à jour son plan")
+        case "AskUserQuestion": text = String(localized: "Te pose une question")
+        case "ExitPlanMode": text = String(localized: "Te propose son plan")
+        case "Skill":
+            let skill = (input["skill"] as? String) ?? String(localized: "une compétence")
+            text = String(localized: "Utilise « \(skill) »")
+        case "ToolSearch": text = String(localized: "Charge des outils")
         default:
             if tool.hasSuffix("update_plan") {
-                text = "Met à jour son plan"
+                text = String(localized: "Met à jour son plan")
             } else if tool.hasPrefix("mcp__") {
                 // mcp__serveur__outil → « outil »
                 let name = tool.split(separator: "__").last.map(String.init) ?? tool
-                text = "Utilise " + name.replacingOccurrences(of: "_", with: " ")
+                let readable = name.replacingOccurrences(of: "_", with: " ")
+                text = String(localized: "Utilise \(readable)")
             } else {
-                text = "Utilise \(tool)"
+                text = String(localized: "Utilise \(tool)")
             }
         }
         return text.replacingOccurrences(of: "\n", with: " ")
@@ -105,7 +111,7 @@ enum ClaudeActivity {
         guard !raw.isEmpty else { return nil }
         var result = raw.prefix(limit).enumerated().map { DiffLine(id: $0, kind: $1.0, text: $1.1) }
         if raw.count > limit {
-            result.append(DiffLine(id: limit, kind: .more, text: "\(raw.count - limit) lignes de plus"))
+            result.append(DiffLine(id: limit, kind: .more, text: String(localized: "\(raw.count - limit) lignes de plus")))
         }
         return result
     }

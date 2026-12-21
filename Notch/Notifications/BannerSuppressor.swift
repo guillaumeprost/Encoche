@@ -219,7 +219,7 @@ final class BannerSuppressor {
         return CallAlert(
             element: banner,
             app: content.app,
-            caller: content.title ?? content.body ?? "Appel",
+            caller: content.title ?? content.body ?? String(localized: "Appel"),
             detail: content.title == nil ? nil : content.body,
             answerAction: answer,
             declineAction: decline

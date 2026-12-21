@@ -253,7 +253,7 @@ final class BluetoothMonitor: NSObject {
     }
 
     private func announce(_ device: IOBluetoothDevice, connected: Bool) {
-        let name = device.name ?? "Appareil Bluetooth"
+        let name = device.name ?? String(localized: "Appareil Bluetooth")
         let isAudio = device.deviceClassMajor == UInt32(kBluetoothDeviceClassMajorAudio)
         let symbol =
             device.deviceClassMajor == UInt32(kBluetoothDeviceClassMajorPeripheral)

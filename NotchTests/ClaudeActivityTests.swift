@@ -176,6 +176,21 @@ struct QuestionAnsweredElsewhereTests {
         #expect(ClaudeCodeSession.elapsed(since: start, now: start.addingTimeInterval(3900)) == "1 h 05")
     }
 
+    @Test func usageHistoryCoversThirtyDaysWithGaps() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/Paris")!
+        let today = calendar.startOfDay(for: Date(timeIntervalSinceReferenceDate: 800_000_000))
+        let twoDaysAgo = calendar.date(byAdding: .day, value: -2, to: today)!
+        let longAgo = calendar.date(byAdding: .day, value: -40, to: today)!
+        var day = ClaudeUsage.Day()
+        day.add(ClaudeUsage.Totals(input: 10, output: 5), project: "Encoche", model: nil)
+        let history = ClaudeUsage.history([twoDaysAgo: day, longAgo: day], endingOn: today, calendar: calendar)
+        #expect(history.count == ClaudeUsage.historyDays)
+        #expect(history.last?.date == today)
+        #expect(history.filter { $0.total > 0 }.map(\.date) == [twoDaysAgo])
+        #expect(history[history.count - 3].byProject == ["Encoche": 15])
+    }
+
     @Test func modelNamesAreShort() {
         #expect(ClaudeUsage.modelName("claude-opus-4-5-20251101") == "Opus 4.5")
         #expect(ClaudeUsage.modelName("claude-haiku-4-5") == "Haiku 4.5")

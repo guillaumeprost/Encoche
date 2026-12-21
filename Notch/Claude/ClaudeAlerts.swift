@@ -16,20 +16,21 @@ enum ClaudeAlerts {
         var alert = NotchAlert(
             icon: .symbol("hand.raised.fill", .claude),
             source: "Claude Code",
-            title: "\(permission.projectName) demande : \(permission.toolName)",
+            title: String(localized: "\(permission.projectName) demande : \(permission.toolName)"),
             // Ce que « Toujours » autoriserait, pour décider en connaissance de cause.
-            body: [permission.summary, permission.alwaysDescription.map { "Toujours : \($0)" }].compactMap { $0 }
+            body: [permission.summary, permission.alwaysDescription.map { String(localized: "Toujours : \($0)") }].compactMap { $0 }
                 .joined(separator: "\n"),
             action: .run(open)
         )
         var buttons: [NotchAlert.Button] = [
-            .init(label: "Refuser", role: .destructive) { decide(.deny) },
-            .init(label: "Terminal", role: .normal) { decide(.terminal) },
+            .init(label: String(localized: "Refuser"), role: .destructive) { decide(.deny) },
+            .init(label: String(localized: "Terminal"), role: .normal) { decide(.terminal) },
         ]
         if permission.canAllowAlways {
-            buttons.append(.init(label: "Toujours", role: .normal) { decide(.allowAlways) })
+            let always = String(localized: "Toujours", comment: "Button: always allow this permission")
+            buttons.append(.init(label: always, role: .normal) { decide(.allowAlways) })
         }
-        buttons.append(.init(label: "Autoriser", role: .primary) { decide(.allow) })
+        buttons.append(.init(label: String(localized: "Autoriser"), role: .primary) { decide(.allow) })
         alert.buttons = buttons
         return alert
     }
@@ -42,14 +43,16 @@ enum ClaudeAlerts {
         var alert = NotchAlert(
             icon: .symbol("list.bullet.clipboard.fill", .claude),
             source: "Claude Code",
-            title: "Plan prêt · \(permission.projectName)",
+            title: String(localized: "Plan prêt · \(permission.projectName)"),
             body: permission.plan.map(ClaudePlanText.preview),
             action: .run(focus)
         )
         alert.buttons = [
-            .init(label: "Lire", role: .normal) { read() },
-            .init(label: "Affiner", role: .normal) { decide(.refinePlan) },
-            .init(label: "Valider", role: .primary) { decide(.approvePlan(autoEdits: false)) },
+            .init(label: String(localized: "Lire", comment: "Button: read the full plan"), role: .normal) { read() },
+            .init(label: String(localized: "Affiner", comment: "Button: keep refining the plan"), role: .normal) { decide(.refinePlan) },
+            .init(label: String(localized: "Valider", comment: "Button: approve the plan"), role: .primary) {
+                decide(.approvePlan(autoEdits: false))
+            },
         ]
         return alert
     }
@@ -61,11 +64,11 @@ enum ClaudeAlerts {
         var alert = NotchAlert(
             icon: .symbol("questionmark.bubble.fill", .claude),
             source: "Claude Code",
-            title: "\(permission.projectName) te demande",
+            title: String(localized: "\(permission.projectName) te demande"),
             body: text,
             action: .run(focus)
         )
-        let other = NotchAlert.Button(label: "Autre…", role: .normal) {
+        let other = NotchAlert.Button(label: String(localized: "Autre…"), role: .normal) {
             decide(.terminal)
             focus()
         }
@@ -78,7 +81,7 @@ enum ClaudeAlerts {
         NotchAlert(
             icon: .symbol("hand.raised.fill", .claude),
             source: "Claude Code",
-            title: "\(project) t'attend",
+            title: String(localized: "\(project) t'attend"),
             body: message.isEmpty ? nil : translated(message),
             action: .run(focus)
         )
@@ -87,12 +90,12 @@ enum ClaudeAlerts {
     /// Messages courants de Claude Code (en anglais) traduits ; les autres restent tels quels.
     nonisolated static func translated(_ message: String) -> String {
         if let match = message.firstMatch(of: /^Claude needs your permission to use (.+)$/) {
-            return "Claude a besoin de ton autorisation pour \(match.1)"
+            return String(localized: "Claude a besoin de ton autorisation pour \(String(match.1))")
         }
         switch message {
-        case "Claude is waiting for your input": return "Claude attend ta réponse"
-        case "Claude Code needs your attention": return "Claude Code a besoin de toi"
-        case "Claude needs your approval for the plan": return "Claude attend que tu valides son plan"
+        case "Claude is waiting for your input": return String(localized: "Claude attend ta réponse")
+        case "Claude Code needs your attention": return String(localized: "Claude Code a besoin de toi")
+        case "Claude needs your approval for the plan": return String(localized: "Claude attend que tu valides son plan")
         default: return message
         }
     }
@@ -113,7 +116,7 @@ enum ClaudeAlerts {
             return NotchAlert(
                 icon: testsFailed ? .symbol("exclamationmark", .orange) : .symbol("checkmark", .green),
                 source: session.changeSummary ?? session.projectName,
-                title: "Terminé · \(name)",
+                title: String(localized: "Terminé · \(name)"),
                 body: reply.map(ClaudeCodeMonitor.plainSummary),
                 action: .run(open)
             )
@@ -122,11 +125,12 @@ enum ClaudeAlerts {
             icon: .symbol("questionmark.bubble.fill", .claude),
             source: session.projectName,
             // La question en entier : c'est à elle que répondent les boutons.
-            title: "\(name) te demande",
+            title: String(localized: "\(name) te demande"),
             body: choices.question,
             action: .run(open)
         )
-        alert.buttons = [.init(label: "Plus tard", role: .normal) {}] + optionButtons(Array(choices.options.prefix(3)), choose)
+        alert.buttons =
+            [.init(label: String(localized: "Plus tard"), role: .normal) {}] + optionButtons(Array(choices.options.prefix(3)), choose)
         return alert
     }
 

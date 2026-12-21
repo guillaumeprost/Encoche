@@ -35,8 +35,8 @@ struct HomeControlView: View {
                 .foregroundStyle(.primary.opacity(0.5))
             Text(
                 home.hasFolder
-                    ? "Ajoute des raccourcis dans le dossier « \(HomeShortcuts.folderName) » de Raccourcis"
-                    : "Crée un dossier « \(HomeShortcuts.folderName) » dans Raccourcis et mets-y tes raccourcis"
+                    ? String(localized: "Ajoute des raccourcis dans le dossier « \(HomeShortcuts.folderName) » de Raccourcis")
+                    : String(localized: "Crée un dossier « \(HomeShortcuts.folderName) » dans Raccourcis et mets-y tes raccourcis")
             )
             .font(.system(size: 12))
             .foregroundStyle(.primary.opacity(0.6))

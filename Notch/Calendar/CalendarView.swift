@@ -11,14 +11,14 @@ struct CalendarView: View {
                 Agenda()
             case .notDetermined:
                 AccessPrompt(
-                    message: "Affiche ton agenda ici",
-                    button: "Autoriser le calendrier",
+                    message: String(localized: "Affiche ton agenda ici"),
+                    button: String(localized: "Autoriser le calendrier"),
                     action: calendar.requestAccess
                 )
             case .denied:
                 AccessPrompt(
-                    message: "Accès au calendrier refusé",
-                    button: "Ouvrir les Réglages",
+                    message: String(localized: "Accès au calendrier refusé"),
+                    button: String(localized: "Ouvrir les Réglages"),
                     action: calendar.openPrivacySettings
                 )
             }
@@ -184,10 +184,10 @@ private struct EventRow: View {
     }
 
     private var timeLabel: String {
-        if event.isAllDay { return "Toute la journée" }
+        if event.isAllDay { return String(localized: "Toute la journée") }
         if isNow {
             let minutes = Int(event.end.timeIntervalSince(now) / 60) + 1
-            return "En cours · encore \(minutes) min"
+            return String(localized: "En cours · encore \(minutes) min")
         }
         let start = event.start.formatted(date: .omitted, time: .shortened)
         let end = event.end.formatted(date: .omitted, time: .shortened)
@@ -244,9 +244,13 @@ struct CalendarTab: View {
             }
             .foregroundStyle(.primary)
         case .notDetermined:
-            AccessPrompt(message: "Affiche ton agenda ici", button: "Autoriser le calendrier", action: calendar.requestAccess)
+            AccessPrompt(
+                message: String(localized: "Affiche ton agenda ici"), button: String(localized: "Autoriser le calendrier"),
+                action: calendar.requestAccess)
         case .denied:
-            AccessPrompt(message: "Accès au calendrier refusé", button: "Ouvrir les Réglages", action: calendar.openPrivacySettings)
+            AccessPrompt(
+                message: String(localized: "Accès au calendrier refusé"), button: String(localized: "Ouvrir les Réglages"),
+                action: calendar.openPrivacySettings)
         }
     }
 }

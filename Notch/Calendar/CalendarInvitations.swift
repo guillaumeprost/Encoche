@@ -21,7 +21,7 @@ extension CalendarController {
         let name = event.title ?? title
         var alert = NotchAlert(
             icon: .app(bundleID: Self.calendarBundleID),
-            source: "Calendrier",
+            source: String(localized: "Calendrier", comment: "Nom de l'app Calendrier"),
             title: title,
             body: Self.invitationText(
                 organizer: event.organizer?.name
@@ -38,9 +38,9 @@ extension CalendarController {
             .init(label: label, role: role) { [weak self] in self?.respond(answer, to: event, name: name) }
         }
         alert.buttons = [
-            button("Refuser", .destructive, .decline),
-            button("Peut-être", .normal, .maybe),
-            button("Accepter", .primary, .accept),
+            button(String(localized: "Refuser"), .destructive, .decline),
+            button(String(localized: "Peut-être"), .normal, .maybe),
+            button(String(localized: "Accepter"), .primary, .accept),
         ]
         return alert
     }
@@ -80,9 +80,9 @@ extension CalendarController {
             alerts?.post(
                 NotchAlert(
                     icon: .symbol("exclamationmark.triangle.fill", .orange),
-                    source: "Calendrier",
-                    title: "Réponse non envoyée",
-                    body: "\(name) · Clique pour répondre dans Calendrier.",
+                    source: String(localized: "Calendrier", comment: "Nom de l'app Calendrier"),
+                    title: String(localized: "Réponse non envoyée"),
+                    body: String(localized: "\(name) · Clique pour répondre dans Calendrier."),
                     action: Self.openAction(itemID: event.calendarItemIdentifier)
                 ))
         }
@@ -115,9 +115,9 @@ extension CalendarController {
             let time = Date.FormatStyle(date: .omitted, time: .shortened)
             when += ", \(start.formatted(time)) – \(end.formatted(time))"
         }
-        if repeats { when += " (série)" }
+        if repeats { when += String(localized: " (série)", comment: "Événement récurrent") }
         let place = location?.replacingOccurrences(of: "\n", with: ", ")
-        return [organizer.map { "Invitation de \($0)" } ?? "Invitation", when, place]
+        return [organizer.map { String(localized: "Invitation de \($0)") } ?? String(localized: "Invitation"), when, place]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }

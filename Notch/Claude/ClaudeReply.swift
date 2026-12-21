@@ -29,9 +29,9 @@ enum ClaudeReply {
         onlyIfCertain: Bool = false
     ) async -> Outcome {
         let message = sanitized(text)
-        guard !message.isEmpty else { return .failed("Message vide") }
-        guard let app = ProcessOwner.app(of: pid) else { return .failed("Session introuvable") }
-        let appName = app.localizedName ?? "l'app"
+        guard !message.isEmpty else { return .failed(String(localized: "Message vide")) }
+        guard let app = ProcessOwner.app(of: pid) else { return .failed(String(localized: "Session introuvable")) }
+        let appName = app.localizedName ?? String(localized: "l'app")
         let tty = ProcessOwner.ttyPath(of: pid)
 
         // App Claude : si la réponse correspond à un bouton affiché (question, réponses proposées),
@@ -53,11 +53,11 @@ enum ClaudeReply {
                 tell s to write text ""
                 """)
             return await AppleScriptRunner.run(script, cached: false)?.stringValue == "ok"
-                ? .sent(app: appName) : .failed("Onglet iTerm introuvable")
+                ? .sent(app: appName) : .failed(String(localized: "Onglet iTerm introuvable"))
 
         case (terminalID, let tty?):
             // Terminal : on affiche le bon onglet, puis on colle et on valide.
-            guard await selectTerminalTab(tty: tty) else { return .failed("Onglet Terminal introuvable") }
+            guard await selectTerminalTab(tty: tty) else { return .failed(String(localized: "Onglet Terminal introuvable")) }
             try? await Task.sleep(for: .milliseconds(250))
             await paste(message, thenReturn: true, to: pid_t(app.processIdentifier))
             return .sent(app: appName)
@@ -67,14 +67,14 @@ enum ClaudeReply {
             // l'Accessibilité, puis Entrée. Sans pouvoir vérifier la conversation, on colle sans envoyer.
             let appPID = pid_t(app.processIdentifier)
             // Au premier plan d'abord : sur un autre bureau, ses fenêtres sont invisibles pour l'Accessibilité.
-            guard app.activate() else { return .failed("Impossible d'ouvrir \(appName)") }
+            guard app.activate() else { return .failed(String(localized: "Impossible d'ouvrir \(appName)")) }
             try? await Task.sleep(for: .milliseconds(500))
             await Task.detached { raiseMainWindow(ofAppWith: appPID) }.value
             let typed = await Task.detached {
                 typeInComposer(message, inAppWith: appPID, conversation: sessionTitle, keepingDraft: !onlyIfCertain)
             }.value
             guard typed else {
-                if onlyIfCertain { return .failed("Conversation introuvable dans \(appName)") }
+                if onlyIfCertain { return .failed(String(localized: "Conversation introuvable dans \(appName)")) }
                 await paste(message, thenReturn: false, to: appPID)
                 return .pasted(app: appName)
             }
@@ -83,8 +83,8 @@ enum ClaudeReply {
             return .sent(app: appName)
 
         default:
-            if onlyIfCertain { return .failed("Encoche ne peut pas envoyer seul dans \(appName)") }
-            guard app.activate() else { return .failed("Impossible d'ouvrir \(appName)") }
+            if onlyIfCertain { return .failed(String(localized: "Encoche ne peut pas envoyer seul dans \(appName)")) }
+            guard app.activate() else { return .failed(String(localized: "Impossible d'ouvrir \(appName)")) }
             try? await Task.sleep(for: .milliseconds(350))
             await paste(message, thenReturn: false, to: pid_t(app.processIdentifier))
             return .pasted(app: appName)
@@ -94,8 +94,8 @@ enum ClaudeReply {
     /// Interrompt la session, comme Échap dans Claude Code : envoyé dans son onglet (iTerm,
     /// Terminal), sinon à son app (app Claude, autres terminaux) mise au premier plan.
     static func interrupt(process pid: pid_t, sessionTitle: String? = nil) async -> Outcome {
-        guard let app = ProcessOwner.app(of: pid) else { return .failed("Session introuvable") }
-        let appName = app.localizedName ?? "l'app"
+        guard let app = ProcessOwner.app(of: pid) else { return .failed(String(localized: "Session introuvable")) }
+        let appName = app.localizedName ?? String(localized: "l'app")
         let appPID = pid_t(app.processIdentifier)
         let escape: CGKeyCode = 53
         switch (app.bundleIdentifier, ProcessOwner.ttyPath(of: pid)) {
@@ -103,20 +103,20 @@ enum ClaudeReply {
             // iTerm : le caractère Échap écrit directement dans la session.
             let script = iTermScript(tty: tty, "tell s to write text (ASCII character 27) newline no")
             return await AppleScriptRunner.run(script, cached: false)?.stringValue == "ok"
-                ? .sent(app: appName) : .failed("Onglet iTerm introuvable")
+                ? .sent(app: appName) : .failed(String(localized: "Onglet iTerm introuvable"))
         case (terminalID, let tty?):
-            guard await selectTerminalTab(tty: tty) else { return .failed("Onglet Terminal introuvable") }
+            guard await selectTerminalTab(tty: tty) else { return .failed(String(localized: "Onglet Terminal introuvable")) }
             try? await Task.sleep(for: .milliseconds(250))
             AX.press(key: escape, to: appPID)
             return .sent(app: appName)
         case (claudeAppID, _):
-            guard app.activate() else { return .failed("Impossible d'ouvrir \(appName)") }
+            guard app.activate() else { return .failed(String(localized: "Impossible d'ouvrir \(appName)")) }
             try? await Task.sleep(for: .milliseconds(400))
             await Task.detached { raiseMainWindow(ofAppWith: appPID) }.value
             AX.press(key: escape, to: appPID)
             return .sent(app: appName)
         default:
-            guard app.activate() else { return .failed("Impossible d'ouvrir \(appName)") }
+            guard app.activate() else { return .failed(String(localized: "Impossible d'ouvrir \(appName)")) }
             try? await Task.sleep(for: .milliseconds(300))
             AX.press(key: escape, to: appPID)
             return .sent(app: appName)
@@ -132,9 +132,9 @@ enum ClaudeReply {
     /// Ajoute des fichiers au message en cours de la session, sans l'envoyer : leur chemin dans un
     /// terminal (Claude Code les lira), une pièce jointe dans l'app Claude. Tu complètes et tu envoies.
     static func attach(_ urls: [URL], toProcess pid: pid_t, sessionTitle: String?, cliID: String?) async -> Outcome {
-        guard !urls.isEmpty else { return .failed("Aucun fichier") }
-        guard let app = ProcessOwner.app(of: pid) else { return .failed("Session introuvable") }
-        let appName = app.localizedName ?? "l'app"
+        guard !urls.isEmpty else { return .failed(String(localized: "Aucun fichier")) }
+        guard let app = ProcessOwner.app(of: pid) else { return .failed(String(localized: "Session introuvable")) }
+        let appName = app.localizedName ?? String(localized: "l'app")
         let paths = urls.map(terminalPath).joined(separator: " ") + " "
 
         switch (app.bundleIdentifier, ProcessOwner.ttyPath(of: pid)) {
@@ -160,12 +160,12 @@ enum ClaudeReply {
                 return "missing"
                 """
             return await AppleScriptRunner.run(script, cached: false)?.stringValue == "ok"
-                ? .pasted(app: appName) : .failed("Onglet iTerm introuvable")
+                ? .pasted(app: appName) : .failed(String(localized: "Onglet iTerm introuvable"))
 
         case (claudeAppID, _):
             // Sa conversation à l'écran, puis les fichiers collés dans son champ : des pièces jointes.
             guard await reveal(process: pid, sessionTitle: sessionTitle, cliID: cliID) else {
-                return .failed("Impossible d'ouvrir \(appName)")
+                return .failed(String(localized: "Impossible d'ouvrir \(appName)"))
             }
             let appPID = pid_t(app.processIdentifier)
             try? await Task.sleep(for: .milliseconds(700))
@@ -180,7 +180,7 @@ enum ClaudeReply {
         default:
             // Terminal (sur le bon onglet) ou autre app : les chemins collés dans le message.
             guard await reveal(process: pid, sessionTitle: sessionTitle, cliID: cliID) else {
-                return .failed("Impossible d'ouvrir \(appName)")
+                return .failed(String(localized: "Impossible d'ouvrir \(appName)"))
             }
             try? await Task.sleep(for: .milliseconds(300))
             await paste(paths, thenReturn: false, to: pid_t(app.processIdentifier))
@@ -319,7 +319,7 @@ enum ClaudeReply {
 
     /// Démarre une session Claude Code dans un nouvel onglet : iTerm s'il est ouvert, sinon Terminal.
     static func startCodeSession(_ prompt: String, in cwd: String, cli: URL?) async -> Outcome {
-        guard FileManager.default.fileExists(atPath: cwd) else { return .failed("Dossier introuvable") }
+        guard FileManager.default.fileExists(atPath: cwd) else { return .failed(String(localized: "Dossier introuvable")) }
         let command = AppleScriptRunner.escape(sessionCommand(prompt: prompt, in: cwd, cli: cli))
         let useITerm = !NSRunningApplication.runningApplications(withBundleIdentifier: iTermID).isEmpty
         let script =
@@ -341,23 +341,23 @@ enum ClaudeReply {
             """
         let app = useITerm ? "iTerm" : "Terminal"
         return await AppleScriptRunner.run(script, cached: false)?.stringValue == "ok"
-            ? .sent(app: app) : .failed("Impossible d'ouvrir \(app)")
+            ? .sent(app: app) : .failed(String(localized: "Impossible d'ouvrir \(app)"))
     }
 
     /// Démarre une nouvelle conversation dans l'app Claude, en mode Chat (pas Code), avec ce message.
     static func startNewConversation(_ text: String) async -> Outcome {
         let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !message.isEmpty else { return .failed("Message vide") }
+        guard !message.isEmpty else { return .failed(String(localized: "Message vide")) }
         var app = NSRunningApplication.runningApplications(withBundleIdentifier: claudeAppID).first
         if app == nil {
             // App fermée : on l'ouvre et on lui laisse le temps de démarrer.
             guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: claudeAppID) else {
-                return .failed("App Claude introuvable")
+                return .failed(String(localized: "App Claude introuvable"))
             }
             app = try? await NSWorkspace.shared.openApplication(at: url, configuration: .init())
             try? await Task.sleep(for: .seconds(3))
         }
-        guard let app, app.activate() else { return .failed("Impossible d'ouvrir Claude") }
+        guard let app, app.activate() else { return .failed(String(localized: "Impossible d'ouvrir Claude")) }
         let appPID = pid_t(app.processIdentifier)
         try? await Task.sleep(for: .milliseconds(500))
         await Task.detached { raiseMainWindow(ofAppWith: appPID) }.value

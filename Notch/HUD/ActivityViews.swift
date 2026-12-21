@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Activités en direct autour de l'encoche repliée, par ordre de priorité.
 enum LiveActivity: Hashable {
-    case call, claudeWaiting, privacy, meeting, timer, download, claudeWorking, music, focus
+    case call, claudeWaiting, privacy, meeting, timer, download, external, claudeWorking, music, focus
 
     /// Onglet ouvert d'un clic sur l'activité.
     var tab: NotchTab {
@@ -10,7 +10,7 @@ enum LiveActivity: Hashable {
         case .music: .music
         case .claudeWaiting, .claudeWorking: .claude
         case .meeting: .calendar
-        case .call, .privacy, .timer, .download, .focus: .home
+        case .call, .privacy, .timer, .download, .external, .focus: .home
         }
     }
 
@@ -19,7 +19,8 @@ enum LiveActivity: Hashable {
     static func active(
         settings: AppSettings, claudeCode: ClaudeCodeMonitor, privacy: PrivacyMonitor,
         downloads: DownloadMonitor, music: MusicController,
-        calendar: CalendarController, timer: TimerController, focus: FocusMonitor, calls: CallMonitor
+        calendar: CalendarController, timer: TimerController, focus: FocusMonitor, calls: CallMonitor,
+        external: ExternalActivities
     ) -> [LiveActivity] {
         var list: [LiveActivity] = []
         if calls.isActive { list.append(.call) }
@@ -31,6 +32,7 @@ enum LiveActivity: Hashable {
         if settings.showMeetingActivity, calendar.upcomingMeeting != nil { list.append(.meeting) }
         if timer.isActive { list.append(.timer) }
         if settings.showDownloadActivity, downloads.showsActivity { list.append(.download) }
+        if settings.showExternalActivity, external.current != nil { list.append(.external) }
         if settings.showClaudeActivity, claudeCode.workingSession != nil { list.append(.claudeWorking) }
         if music.showsActivity { list.append(.music) }
         if settings.showFocusActivity, focus.activeMode != nil { list.append(.focus) }
@@ -48,6 +50,7 @@ struct ActivityBubble: View {
     @Environment(TimerController.self) private var timer
     @Environment(FocusMonitor.self) private var focus
     @Environment(ClaudeCodeMonitor.self) private var claudeCode
+    @Environment(ExternalActivities.self) private var external
     let activity: LiveActivity
 
     /// Contenu seul : le fond (et la division depuis l'encoche) est dessiné par `MitosisBubble`.
@@ -74,6 +77,8 @@ struct ActivityBubble: View {
                 Image(systemName: "arrow.down").font(.system(size: 7, weight: .heavy)).foregroundStyle(.blue)
             }
             .frame(width: 17, height: 17)
+        case .external:
+            if let current = external.current { ExternalActivityIcon(activity: current, size: 15) }
         case .claudeWorking:
             ClaudeMascot(mood: claudeCode.workingSession.map(claudeCode.mood(of:)) ?? .working)
                 .frame(width: 19)
@@ -315,10 +320,10 @@ struct CollapsedClaudeWorkingView: View {
     }
 
     private func help(_ session: ClaudeCodeSession?) -> String {
-        guard let session else { return "Claude travaille" }
-        var text = "\(session.title ?? session.projectName) · \(session.detail ?? "en cours")"
+        guard let session else { return String(localized: "Claude travaille") }
+        var text = "\(session.title ?? session.projectName) · \(session.detail ?? String(localized: "en cours"))"
         if let start = session.workStartedAt { text += " · \(ClaudeCodeSession.elapsed(since: start))" }
-        if monitor.workingCount > 1 { text += "\n\(monitor.workingCount) sessions au travail" }
+        if monitor.workingCount > 1 { text += "\n" + String(localized: "\(monitor.workingCount) sessions au travail") }
         return text
     }
 }
@@ -361,7 +366,10 @@ struct CollapsedDownloadView: View {
             .font(.system(size: 12))
         }
         .animation(.snappy, value: downloads.finishedName)
-        .help(downloads.finishedName.map { "\($0) téléchargé" } ?? downloads.currentName ?? "Téléchargement")
+        .help(
+            downloads.finishedName.map { String(localized: "\($0) téléchargé") } ?? downloads.currentName
+                ?? String(localized: "Téléchargement")
+        )
         .onTapGesture { downloads.revealDownloads() }
     }
 }
@@ -378,7 +386,7 @@ struct DeviceHUDView: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(event.isLowBattery ? .red : event.isConnected ? .white : .white.opacity(0.5))
                     .frame(width: 18)
-                Text(event.isLowBattery ? "\(event.name) · batterie faible" : event.name)
+                Text(event.isLowBattery ? String(localized: "\(event.name) · batterie faible") : event.name)
                     .font(.system(size: 11, weight: .semibold))
                     .lineLimit(1)
                 Spacer(minLength: 4)
@@ -386,7 +394,7 @@ struct DeviceHUDView: View {
                     BatteryLevelsView(levels: battery)
                         .transition(.opacity)
                 } else {
-                    Text(event.isConnected ? "Connecté" : "Déconnecté")
+                    Text(event.isConnected ? String(localized: "Connecté") : String(localized: "Déconnecté"))
                         .font(.system(size: 10, weight: .medium))
                         .foregroundStyle(event.isConnected ? .green : .white.opacity(0.5))
                 }
@@ -428,7 +436,12 @@ struct BatteryLevelsView: View {
             if let symbol {
                 Image(systemName: symbol).font(.system(size: 9, weight: .semibold))
             } else if let label {
-                Text(label).foregroundStyle(.secondary)
+                Text(
+                    label == "G"
+                        ? String(localized: "G", comment: "Écouteur gauche (initiale)")
+                        : String(localized: "D", comment: "Écouteur droit (initiale)")
+                )
+                .foregroundStyle(.secondary)
             } else {
                 Image(systemName: BatteryMonitor.symbol(forLevel: value)).symbolRenderingMode(.hierarchical)
             }
@@ -440,11 +453,11 @@ struct BatteryLevelsView: View {
 
     private func help(_ label: String?, symbol: String?, _ value: Int) -> String {
         switch (label, symbol) {
-        case ("G", _): return "Écouteur gauche : \(value) %"
-        case ("D", _): return "Écouteur droit : \(value) %"
-        case (_, "earbuds.case"): return "Boîtier : \(value) %"
-        case (_, "earbuds"): return "Écouteurs : \(value) %"
-        default: return "Batterie : \(value) %"
+        case ("G", _): return String(localized: "Écouteur gauche : \(value) %")
+        case ("D", _): return String(localized: "Écouteur droit : \(value) %")
+        case (_, "earbuds.case"): return String(localized: "Boîtier : \(value) %")
+        case (_, "earbuds"): return String(localized: "Écouteurs : \(value) %")
+        default: return String(localized: "Batterie : \(value) %")
         }
     }
 }
@@ -455,7 +468,7 @@ struct BatteryLevelsView: View {
 enum MeetingCountdown {
     static func short(until start: Date, now: Date) -> String {
         let seconds = max(Int(start.timeIntervalSince(now).rounded(.up)), 0)
-        return seconds >= 60 ? "\((seconds + 59) / 60) min" : "\(seconds) s"
+        return seconds >= 60 ? String(localized: "\((seconds + 59) / 60) min") : String(localized: "\(seconds) s")
     }
 }
 
@@ -536,7 +549,7 @@ struct CollapsedTimerView: View {
             .animation(.linear(duration: 1), value: seconds)
         }
         .help(
-            timer.kind.label + (timer.subject.map { " · \($0)" } ?? "") + (timer.isPaused ? " (en pause)" : ""))
+            timer.kind.label + (timer.subject.map { " · \($0)" } ?? "") + (timer.isPaused ? String(localized: " (en pause)") : ""))
     }
 }
 
@@ -676,6 +689,6 @@ struct CollapsedFocusView: View {
         } trailing: {
             Color.clear
         }
-        .help(focus.activeMode?.name ?? "Concentration")
+        .help(focus.activeMode?.name ?? String(localized: "Concentration"))
     }
 }

@@ -14,6 +14,12 @@ struct AlertBannerView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             content
+            if let media = alert.media, media.kind == .voice {
+                VoiceNoteRow(media: media, tint: badgeColor)
+                    // Aligné sur le texte, à droite de l'avatar.
+                    .padding(.leading, (alert.avatar == nil ? 34 : 42) + 11)
+                    .entrance(shown, delay: 0.22)
+            }
             if let reply = alert.reply, hovered || alerts.isEditing {
                 AlertReplyField(reply: reply)
                     .transition(.opacity.combined(with: .move(edge: .top)))
@@ -40,7 +46,8 @@ struct AlertBannerView: View {
                         .buttonStyle(.plain)
                         .help(
                             alerts.requestsWaiting == 1
-                                ? "1 autre demande : voir la suivante" : "\(alerts.requestsWaiting) autres demandes : voir la suivante")
+                                ? String(localized: "1 autre demande : voir la suivante")
+                                : String(localized: "\(alerts.requestsWaiting) autres demandes : voir la suivante"))
                     }
                     Spacer(minLength: 0)
                     ForEach(alert.buttons) { button in
@@ -59,6 +66,16 @@ struct AlertBannerView: View {
     private var badgeColor: Color {
         if case .app(IMessage.bundleID) = alert.icon { return .blue }
         return .green
+    }
+
+    /// Texte affiché : la transcription d'un vocal, dès qu'elle est prête, à la place de « Message vocal ».
+    private var displayedBody: String? {
+        guard let media = alert.media, media.kind == .voice,
+            let transcript = VoiceNotes.shared.transcript(for: media.url)
+        else { return alert.body }
+        let quoted = String(localized: "« \(transcript) »", comment: "Transcription d'un message vocal, entre guillemets")
+        if let avatar = alert.avatar, avatar.isGroup, let name = avatar.name { return "\(name) : \(quoted)" }
+        return quoted
     }
 
     /// Dans un groupe, le nom de l'expéditeur ressort devant son message.
@@ -151,7 +168,7 @@ struct AlertBannerView: View {
                         .lineLimit(1)
                 }
                 .entrance(shown, delay: 0.14)
-                if let body = alert.body, !body.isEmpty {
+                if let body = displayedBody, !body.isEmpty {
                     Text(styled(body))
                         .font(.system(size: 11.5))
                         .foregroundStyle(.primary.opacity(0.75))
@@ -162,6 +179,12 @@ struct AlertBannerView: View {
                         .transition(.push(from: .bottom))
                         .entrance(shown, delay: 0.2)
                 }
+            }
+            if let media = alert.media, media.kind != .voice {
+                MediaThumbnailView(media: media)
+                    .scaleEffect(shown ? 1 : 0.6)
+                    .opacity(shown ? 1 : 0)
+                    .animation(.spring(response: 0.45, dampingFraction: 0.7).delay(0.18), value: shown)
             }
         }
         .foregroundStyle(.primary)
@@ -275,7 +298,7 @@ private struct AlertReplyField: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.green)
                 .symbolEffect(.bounce, value: outcome)
-            Text(outcome == .sent ? "Envoyé" : "Prêt à envoyer dans WhatsApp")
+            Text(outcome == .sent ? String(localized: "Envoyé") : String(localized: "Prêt à envoyer dans WhatsApp"))
                 .font(.system(size: 12, weight: .semibold))
         }
     }

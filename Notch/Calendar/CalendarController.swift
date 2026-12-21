@@ -242,26 +242,26 @@ final class CalendarController {
         let minutes = max(Int((remaining / 60).rounded()), 1)
         var body = meeting.title
         if let next = followingMeeting {
-            body += " · Ensuite : \(next.title) à \(next.start.formatted(date: .omitted, time: .shortened))"
+            body += String(localized: " · Ensuite : \(next.title) à \(next.start.formatted(date: .omitted, time: .shortened))")
         }
         alerts?.post(
             NotchAlert(
                 icon: .symbol("hourglass", .orange),
-                source: "Calendrier",
-                title: "Fin dans \(minutes) min",
+                source: String(localized: "Calendrier", comment: "Nom de l'app Calendrier"),
+                title: String(localized: "Fin dans \(minutes) min"),
                 body: body
             ))
     }
 
     private func postReminder(for event: EKEvent, startsIn seconds: TimeInterval) {
-        let title = event.title?.isEmpty == false ? event.title! : "Événement"
-        let when = seconds > 5 ? "Commence dans 1 min" : "Commence maintenant"
+        let title = event.title?.isEmpty == false ? event.title! : String(localized: "Événement")
+        let when = seconds > 5 ? String(localized: "Commence dans 1 min") : String(localized: "Commence maintenant")
         let itemID = event.calendarItemIdentifier
         let openEvent: NotchAlert.Action = .openURL(URL(string: "ical://ekevent/\(itemID)?method=show&options=more")!)
 
         var alert = NotchAlert(
             icon: .symbol("calendar", .red),
-            source: "Calendrier",
+            source: String(localized: "Calendrier", comment: "Nom de l'app Calendrier"),
             title: title,
             body: [when, event.location].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "),
             action: openEvent
@@ -269,12 +269,12 @@ final class CalendarController {
         var buttons: [NotchAlert.Button] = []
         if let onPrepare {
             let meeting = Self.meeting(from: event)
-            buttons.append(.init(label: "Préparer", role: .normal) { onPrepare(meeting) })
+            buttons.append(.init(label: String(localized: "Préparer"), role: .normal) { onPrepare(meeting) })
         }
         if let url = MeetingLink.find(in: event) {
             // Avec un lien de visio : la notification attend une réponse.
-            buttons.insert(.init(label: "Ignorer", role: .normal) {}, at: 0)
-            buttons.append(.init(label: "Rejoindre", role: .primary) { NSWorkspace.shared.open(url) })
+            buttons.insert(.init(label: String(localized: "Ignorer"), role: .normal) {}, at: 0)
+            buttons.append(.init(label: String(localized: "Rejoindre"), role: .primary) { NSWorkspace.shared.open(url) })
         }
         // Sans visio, « Préparer » seul ne doit pas garder la notification affichée.
         if buttons.count > 1 { alert.buttons = buttons }
@@ -303,7 +303,7 @@ final class CalendarController {
 
     private static func meeting(from event: EKEvent) -> ClaudePrompts.Meeting {
         ClaudePrompts.Meeting(
-            title: event.title?.isEmpty == false ? event.title! : "Sans titre",
+            title: event.title?.isEmpty == false ? event.title! : String(localized: "Sans titre"),
             start: event.startDate,
             end: event.endDate,
             location: event.location,
@@ -322,7 +322,7 @@ final class CalendarController {
         CalendarEvent(
             id: "\(event.eventIdentifier ?? UUID().uuidString)-\(event.startDate.timeIntervalSince1970)",
             itemID: event.calendarItemIdentifier,
-            title: event.title?.isEmpty == false ? event.title : "Sans titre",
+            title: event.title?.isEmpty == false ? event.title : String(localized: "Sans titre"),
             start: event.startDate,
             end: event.endDate,
             isAllDay: event.isAllDay,

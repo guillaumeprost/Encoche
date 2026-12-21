@@ -124,7 +124,7 @@ final class RemindersController {
         let components = item.dueDateComponents
         return TodayReminder(
             id: item.calendarItemIdentifier,
-            title: item.title?.isEmpty == false ? item.title! : "Sans titre",
+            title: item.title?.isEmpty == false ? item.title! : String(localized: "Sans titre"),
             due: components.flatMap { Calendar.current.date(from: $0) },
             hasTime: components?.hour != nil,
             list: item.calendar?.title ?? "",

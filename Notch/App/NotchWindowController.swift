@@ -20,11 +20,14 @@ final class NotchWindowController {
     private let focus: FocusMonitor
     private let focusGuard: FocusGuard
     private let calls: CallMonitor
+    private let external: ExternalActivities
     private let meeting: MeetingController
     private let youTubeAds: YouTubeAds
     private let bluetooth: BluetoothMonitor
     private let settings: AppSettings
     private let alerts: AlertCenter
+    private let volume: VolumeController
+    private var gestures = NotchGestures()
     private let panel: NotchPanel
     private var monitors: [Any] = []
     private var pendingToggle: Task<Void, Never>?
@@ -48,11 +51,13 @@ final class NotchWindowController {
         focus = services.focus
         focusGuard = services.focusGuard
         calls = services.calls
+        external = services.external
         meeting = services.meeting
         youTubeAds = services.youTubeAds
         bluetooth = services.bluetooth
         settings = services.settings
         alerts = services.alerts
+        volume = services.volume
         panel = NotchPanel(contentRect: NSRect(origin: .zero, size: Self.panelSize))
 
         let root = NotchRootView()
@@ -137,6 +142,63 @@ final class NotchWindowController {
         {
             monitors.append(local)
         }
+        // Gestes au trackpad : l'encoche repliée ne prend pas la souris, d'où le moniteur global.
+        let scrollHandler: (NSEvent) -> Void = { [weak self] event in
+            let scroll = (
+                dx: event.scrollingDeltaX, dy: event.scrollingDeltaY, phase: event.phase,
+                momentum: event.momentumPhase, precise: event.hasPreciseScrollingDeltas,
+                inverted: event.isDirectionInvertedFromDevice
+            )
+            MainActor.assumeIsolated {
+                self?.handleScroll(
+                    dx: scroll.dx, dy: scroll.dy, phase: scroll.phase, momentum: scroll.momentum,
+                    precise: scroll.precise, inverted: scroll.inverted)
+            }
+        }
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: .scrollWheel, handler: scrollHandler) {
+            monitors.append(global)
+        }
+        if let local = NSEvent.addLocalMonitorForEvents(
+            matching: .scrollWheel,
+            handler: { event in
+                scrollHandler(event)
+                return event
+            })
+        {
+            monitors.append(local)
+        }
+    }
+
+    /// Zone des gestes : toute l'encoche repliée, ou la bande du haut de l'encoche ouverte.
+    private func gestureRect() -> NSRect? {
+        guard settings.trackpadGestures, !viewModel.isRetracted else { return nil }
+        let hot = hotRect()
+        guard viewModel.isOpen else { return hot }
+        let band = viewModel.notchSize.height + 4
+        return NSRect(x: hot.minX, y: hot.maxY - band, width: hot.width, height: band)
+    }
+
+    private func handleScroll(
+        dx: CGFloat, dy: CGFloat, phase: NSEvent.Phase, momentum: NSEvent.Phase, precise: Bool, inverted: Bool
+    ) {
+        // L'élan après le geste ne compte pas, ni un défilement hors de l'encoche.
+        guard momentum.isEmpty, let zone = gestureRect(), zone.contains(NSEvent.mouseLocation) else { return }
+        let actions: [NotchGestures.Action]
+        if precise {
+            actions = gestures.scroll(dx: dx, dy: dy, began: phase.contains(.began) || phase.contains(.mayBegin), inverted: inverted)
+        } else {
+            // Molette d'une souris : un cran de volume par cran de molette.
+            let up = inverted ? dy < 0 : dy > 0
+            actions = dy == 0 ? [] : [up ? .volumeUp : .volumeDown]
+        }
+        for action in actions {
+            switch action {
+            case .nextTrack: if music.track != nil { music.next() }
+            case .previousTrack: if music.track != nil { music.previous() }
+            case .volumeUp: volume.nudge(up: true)
+            case .volumeDown: volume.nudge(up: false)
+            }
+        }
     }
 
     /// Zone active en coordonnées écran globales (origine en bas à gauche de l'écran principal).
@@ -159,7 +221,7 @@ final class NotchWindowController {
     private func currentActivities() -> [LiveActivity] {
         LiveActivity.active(
             settings: settings, claudeCode: claudeCode, privacy: privacy, downloads: downloads, music: music,
-            calendar: calendar, timer: timer, focus: focus, calls: calls
+            calendar: calendar, timer: timer, focus: focus, calls: calls, external: external
         )
     }
 

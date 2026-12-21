@@ -88,6 +88,7 @@ struct SessionChips: View {
 /// Ce que fait une session : demande, activité, agents, plan et dernière réponse.
 private struct SessionDetail: View {
     @Environment(ClaudeCodeMonitor.self) private var monitor
+    @Environment(ClaudePRWatch.self) private var prWatch
     let session: ClaudeCodeSession
 
     var body: some View {
@@ -156,6 +157,9 @@ private struct SessionDetail: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
+            if let pr = prWatch.pullRequest(for: session) {
+                PullRequestBadge(pr: pr)
+            }
             if session.state == .working || session.state == .waiting {
                 StopSessionButton(session: session)
             }
@@ -195,11 +199,11 @@ private struct SessionDetail: View {
 
     private var statusText: String {
         switch session.state {
-        case .idle: return session.detail ?? "Prête"
-        case .working: return session.detail ?? "Réfléchit…"
-        case .waiting: return session.detail ?? "T'attend"
-        case .done: return "Terminé"
-        case .inactive: return "Session fermée"
+        case .idle: return session.detail ?? String(localized: "Prête")
+        case .working: return session.detail ?? String(localized: "Réfléchit…")
+        case .waiting: return session.detail ?? String(localized: "T'attend")
+        case .done: return String(localized: "Terminé")
+        case .inactive: return String(localized: "Session fermée")
         }
     }
 
@@ -223,7 +227,7 @@ private struct SessionDetail: View {
                 .font(.system(size: 12.5, weight: .medium))
                 .fixedSize(horizontal: false, vertical: true)
             FlowingButtons {
-                smallButton("Autre…", color: .primary) {
+                smallButton(String(localized: "Autre…"), color: .primary) {
                     monitor.decide(permission, .terminal)
                     monitor.focus(permission.sessionID)
                 }
@@ -238,22 +242,26 @@ private struct SessionDetail: View {
     /// modifier sans demander » (les modifications de fichiers sont acceptées pour la session).
     private func planButtons(_ permission: PendingPermission) -> some View {
         FlowingButtons {
-            smallButton("Affiner", color: .primary) { monitor.decide(permission, .refinePlan) }
-            smallButton("Valider, éditions auto", color: .claude) { monitor.decide(permission, .approvePlan(autoEdits: true)) }
-                .help("Claude commence, et modifie les fichiers sans te demander pendant cette session")
-            smallButton("Valider", color: .claude, filled: true) { monitor.decide(permission, .approvePlan(autoEdits: false)) }
+            smallButton(String(localized: "Affiner"), color: .primary) { monitor.decide(permission, .refinePlan) }
+            smallButton(String(localized: "Valider, éditions auto"), color: .claude) {
+                monitor.decide(permission, .approvePlan(autoEdits: true))
+            }
+            .help("Claude commence, et modifie les fichiers sans te demander pendant cette session")
+            smallButton(String(localized: "Valider"), color: .claude, filled: true) {
+                monitor.decide(permission, .approvePlan(autoEdits: false))
+            }
         }
     }
 
     private func toolButtons(_ permission: PendingPermission) -> some View {
         HStack(spacing: 6) {
             Spacer(minLength: 0)
-            smallButton("Refuser", color: .red) { monitor.decide(permission, .deny) }
+            smallButton(String(localized: "Refuser"), color: .red) { monitor.decide(permission, .deny) }
             if permission.canAllowAlways {
-                smallButton("Toujours", color: .claude) { monitor.decide(permission, .allowAlways) }
-                    .help(permission.alwaysDescription.map { "Ne plus demander dans ce projet : \($0)" } ?? "")
+                smallButton(String(localized: "Toujours"), color: .claude) { monitor.decide(permission, .allowAlways) }
+                    .help(permission.alwaysDescription.map { String(localized: "Ne plus demander dans ce projet : \($0)") } ?? "")
             }
-            smallButton("Autoriser", color: .claude, filled: true) { monitor.decide(permission, .allow) }
+            smallButton(String(localized: "Autoriser"), color: .claude, filled: true) { monitor.decide(permission, .allow) }
         }
         .overlay(alignment: .bottomLeading) {
             if let rule = permission.alwaysDescription {
@@ -283,6 +291,52 @@ private struct SessionDetail: View {
 }
 
 /// Interrompt la session (Échap dans Claude Code), avec une confirmation d'un second clic.
+/// PR de la branche de la session et l'état de sa CI ; un clic l'ouvre sur GitHub.
+private struct PullRequestBadge: View {
+    let pr: ClaudePRWatch.PullRequest
+
+    var body: some View {
+        Button {
+            NSWorkspace.shared.open(pr.url)
+        } label: {
+            HStack(spacing: 3) {
+                Image(systemName: symbol.name)
+                    .foregroundStyle(symbol.color)
+                Text("#\(pr.number)")
+                    .monospacedDigit()
+            }
+            .font(.system(size: 11, weight: .semibold))
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(Capsule().fill(.primary.opacity(0.08)))
+        }
+        .buttonStyle(.plain)
+        .help(help)
+    }
+
+    private var symbol: (name: String, color: Color) {
+        if pr.state == "MERGED" { return ("arrow.triangle.merge", .purple) }
+        if pr.state == "CLOSED" { return ("xmark.circle", .secondary) }
+        switch pr.checks {
+        case .failure: return ("xmark.circle.fill", .red)
+        case .pending: return ("clock.fill", .orange)
+        case .success: return ("checkmark.circle.fill", .green)
+        case .none: return ("arrow.triangle.pull", .secondary)
+        }
+    }
+
+    private var help: String {
+        let checks =
+            switch pr.checks {
+            case .failure: String(localized: "CI en échec : \(pr.failing.joined(separator: ", "))")
+            case .pending: String(localized: "CI en cours")
+            case .success: String(localized: "CI verte")
+            case .none: String(localized: "Pas de CI")
+            }
+        return "PR #\(pr.number) · \(pr.title)\n\(checks)"
+    }
+}
+
 private struct StopSessionButton: View {
     @Environment(ClaudeCodeMonitor.self) private var monitor
     let session: ClaudeCodeSession
@@ -317,7 +371,7 @@ private struct StopSessionButton: View {
         }
         .buttonStyle(.plain)
         .animation(.snappy, value: armed)
-        .help(failure ?? "Interrompre la session (Échap)")
+        .help(failure ?? String(localized: "Interrompre la session (Échap)"))
     }
 }
 
@@ -394,15 +448,18 @@ private struct ContextView: View {
                     .foregroundStyle(.primary.opacity(0.45))
                     .fixedSize()
                     .help(
-                        "Tokens consommés par cette session : \(ClaudeUsage.format(totals.output)) écrits, "
-                            + "\(ClaudeUsage.format(totals.input + totals.cacheWrite)) lus, "
-                            + "\(ClaudeUsage.format(totals.cacheRead)) relus en cache")
+                        String(
+                            localized:
+                                "Tokens consommés par cette session : \(ClaudeUsage.format(totals.output)) écrits, \(ClaudeUsage.format(totals.input + totals.cacheWrite)) lus, \(ClaudeUsage.format(totals.cacheRead)) relus en cache"
+                        ))
             }
         }
         .help(
             session.contextTokens.map {
-                "\(ClaudeUsage.format($0)) tokens sur \(ClaudeUsage.format(session.contextWindow ?? ClaudeCodeSession.contextWindow(model: session.model, tokens: $0)))"
-                    + (fraction >= 0.75 ? " · /compact libère de la place" : "")
+                String(
+                    localized:
+                        "\(ClaudeUsage.format($0)) tokens sur \(ClaudeUsage.format(session.contextWindow ?? ClaudeCodeSession.contextWindow(model: session.model, tokens: $0)))"
+                ) + (fraction >= 0.75 ? String(localized: " · /compact libère de la place") : "")
             } ?? "")
     }
 }
@@ -427,8 +484,11 @@ private struct ChangesView: View {
                 }
                 Spacer(minLength: 0)
                 if let passed = session.testsPassed {
-                    Label(passed ? "Tests OK" : "Tests en échec", systemImage: passed ? "checkmark.seal.fill" : "xmark.seal.fill")
-                        .foregroundStyle(passed ? .green : .red)
+                    Label(
+                        passed ? String(localized: "Tests OK") : String(localized: "Tests en échec"),
+                        systemImage: passed ? "checkmark.seal.fill" : "xmark.seal.fill"
+                    )
+                    .foregroundStyle(passed ? .green : .red)
                 }
             }
             .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
