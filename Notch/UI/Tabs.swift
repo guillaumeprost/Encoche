@@ -239,8 +239,8 @@ private struct IconButton: View {
     }
 }
 
-/// Onglet d'accueil : lecteur à gauche, calendrier au milieu, rappels à droite, et une question à
-/// Claude en dessous.
+/// Onglet d'accueil : lecteur à gauche, calendrier au milieu, pile « À suivre » à droite (messages,
+/// réunion, Claude, PR, rappels, ClickUp), et une question à Claude en dessous.
 struct HomeTab: View {
     @Environment(AppSettings.self) private var settings
     @Environment(ClaudeAsk.self) private var ask
@@ -255,7 +255,7 @@ struct HomeTab: View {
                     Image(systemName: "moon.zzz")
                         .font(.system(size: 20))
                         .foregroundStyle(.primary.opacity(0.4))
-                    Text("Ouvre Musique, Calendrier ou Rappels pour les retrouver ici")
+                    Text("Ouvre Musique ou Calendrier pour les retrouver ici")
                         .font(.system(size: 12))
                         .foregroundStyle(.primary.opacity(0.6))
                 }
@@ -284,13 +284,10 @@ struct HomeTab: View {
         }
     }
 
-    private enum Column: Hashable { case music, calendar, reminders, clickUp }
+    private enum Column: Hashable { case music, calendar, stack }
 
     private func visible(_ columns: HomeColumns) -> [Column] {
-        [
-            columns.music ? .music : nil, columns.calendar ? .calendar : nil,
-            columns.reminders ? .reminders : nil, columns.clickUp ? .clickUp : nil,
-        ].compactMap { $0 }
+        [columns.music ? .music : nil, columns.calendar ? .calendar : nil, columns.stack ? .stack : nil].compactMap { $0 }
     }
 
     @ViewBuilder
@@ -298,8 +295,7 @@ struct HomeTab: View {
         switch column {
         case .music: ExpandedMusicView().frame(width: HomeColumns.musicWidth)
         case .calendar: CalendarView()
-        case .reminders: RemindersColumn().frame(width: HomeColumns.remindersWidth)
-        case .clickUp: ClickUpColumn().frame(width: NotchViewModel.clickUpColumnWidth)
+        case .stack: SmartStackColumn().frame(width: HomeColumns.stackWidth)
         }
     }
 

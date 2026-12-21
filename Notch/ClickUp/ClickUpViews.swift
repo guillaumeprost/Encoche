@@ -387,61 +387,6 @@ private struct NewClickUpTaskField: View {
     }
 }
 
-/// Petite colonne de tâches ClickUp sur l'Accueil, sous les rappels.
-struct ClickUpColumn: View {
-    @Environment(ClickUpController.self) private var clickUp
-    @Environment(AppSettings.self) private var settings
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 4) {
-                ClickUpLogo().frame(width: 12, height: 12)
-                Text("ClickUp")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.primary.opacity(0.7))
-                let (late, current) = ClickUpController.split(clickUp.tasks.filter { !$0.isCompleted }, now: Date())
-                if !current.isEmpty {
-                    Text("\(current.count)")
-                        .font(.system(size: 11, weight: .bold).monospacedDigit())
-                        .foregroundStyle(Color.clickUp)
-                }
-                if !late.isEmpty {
-                    // Les retards restent dans l'onglet : un clic y mène, groupe déplié.
-                    Button {
-                        clickUp.section = .todo
-                        clickUp.showsLateTasks = true
-                        settings.tab = .clickUp
-                    } label: {
-                        Text("\(late.count) en retard")
-                            .font(.system(size: 10, weight: .semibold).monospacedDigit())
-                            .foregroundStyle(.red)
-                            .lineLimit(1)
-                    }
-                    .buttonStyle(.plain)
-                    .help("Voir les tâches en retard")
-                }
-                Spacer(minLength: 0)
-                Button {
-                    clickUp.wantsNewTaskFocus = true
-                    settings.tab = .clickUp
-                } label: {
-                    Image(systemName: "plus")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(.primary.opacity(0.5))
-                        .frame(width: 18, height: 16)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("Nouvelle tâche ClickUp")
-            }
-            .padding(.horizontal, 4)
-            ClickUpTaskList(large: false)
-        }
-        .foregroundStyle(.primary)
-        .frame(maxHeight: .infinity, alignment: .top)
-    }
-}
-
 /// Liste des tâches, avec un message quand il n'y a rien à faire. Dans l'onglet, les retards
 /// sont repliés dans un groupe en haut ; sur l'Accueil, seulement le jour et l'en-cours.
 private struct ClickUpTaskList: View {

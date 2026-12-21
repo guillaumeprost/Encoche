@@ -60,6 +60,8 @@ final class CalendarController {
     private(set) var currentMeeting: CalendarEvent?
     /// Prochaine réunion juste après celle en cours (un quart d'heure au plus après sa fin).
     private(set) var followingMeeting: CalendarEvent?
+    /// Prochain événement (avec horaire) de l'heure qui vient, pour la pile de l'Accueil.
+    private(set) var nextMeeting: CalendarEvent?
     /// Prévenir de la fin de la réunion : seulement pendant une visio.
     @ObservationIgnored var isInCall: (@MainActor () -> Bool)?
     static let endWarning: TimeInterval = 5 * 60
@@ -160,6 +162,7 @@ final class CalendarController {
         let now = Date()
         updateUpcomingMeeting(now: now)
         updateCurrentMeeting(now: now)
+        updateNextMeeting(now: now)
         checkMeetingEnd(now: now)
         // Commence dans la minute (ou vient de commencer, si l'app était occupée).
         let predicate = store.predicateForEvents(
@@ -173,6 +176,15 @@ final class CalendarController {
             remindedIDs.insert(key)
             postReminder(for: event, startsIn: start)
         }
+    }
+
+    private func updateNextMeeting(now: Date) {
+        let predicate = store.predicateForEvents(withStart: now, end: now.addingTimeInterval(3600), calendars: nil)
+        let next = store.events(matching: predicate)
+            .filter { !$0.isAllDay && $0.startDate > now }
+            .min { $0.startDate < $1.startDate }
+            .map(Self.makeEvent)
+        if next != nextMeeting { nextMeeting = next }
     }
 
     /// Événement (avec horaire) qui commence dans les 10 prochaines minutes.

@@ -54,19 +54,16 @@ final class NotchViewModel {
         return min(wanted, Self.maxOpenBodyWidth, screenWidth - 2 * Self.screenMargin - 2 * topRadius)
     }
 
-    /// Plus large corps ouvert (l'accueil avec la colonne ClickUp) : la fenêtre est taillée
-    /// pour lui, une encoche plus large serait coupée des deux côtés.
-    static var maxOpenBodyWidth: CGFloat { expandedBodyWidth + homeExtraWidth + clickUpExtraWidth }
+    /// Plus large corps ouvert (l'accueil, ou une barre d'onglets bien remplie) : la fenêtre est
+    /// taillée pour lui, une encoche plus large serait coupée des deux côtés.
+    static var maxOpenBodyWidth: CGFloat { expandedBodyWidth + maxExtraWidth }
     static let expandedContentHeight: CGFloat = 136
     /// Hauteur en plus pour l'accueil, qui porte le champ Claude sous la musique et le calendrier.
     static let homeExtraHeight: CGFloat = 42
     static let calendarExtraHeight: CGFloat = 96
     static let claudeExtraHeight: CGFloat = 110
-    /// Largeur en plus pour l'accueil, qui porte une colonne de rappels.
-    static let homeExtraWidth: CGFloat = 150
-    /// Colonne ClickUp de l'accueil, et la place pour la séparer des rappels.
-    static let clickUpColumnWidth: CGFloat = HomeColumns.clickUpWidth
-    static let clickUpExtraWidth: CGFloat = clickUpColumnWidth + 21
+    /// Largeur en plus, au plus, par rapport au corps ouvert ordinaire.
+    static let maxExtraWidth: CGFloat = 351
 
     /// Marges du contenu de l'onglet dans l'encoche ouverte (de chaque côté : 24).
     static let contentPadding: CGFloat = 48

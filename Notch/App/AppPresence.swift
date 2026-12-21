@@ -60,9 +60,7 @@ final class AppPresence {
 
     /// Colonnes de l'Accueil à afficher.
     var homeColumns: HomeColumns {
-        HomeColumns(
-            music: showsMusic, calendar: showsCalendar, reminders: showsReminders,
-            clickUp: showsClickUp && clickUp.hasToken, claudeField: showsClaude)
+        HomeColumns(music: showsMusic, calendar: showsCalendar, claudeField: showsClaude)
     }
 }
 
@@ -70,24 +68,22 @@ final class AppPresence {
 struct HomeColumns: Equatable {
     var music = true
     var calendar = true
-    var reminders = true
-    var clickUp = false
+    /// Pile « À suivre » (messages, réunion, Claude, PR, rappels, ClickUp) : toujours là.
+    var stack = true
     var claudeField = true
 
     static let musicWidth: CGFloat = 310
     static let calendarWidth: CGFloat = 210
-    static let remindersWidth: CGFloat = 140
-    static let clickUpWidth: CGFloat = 180
+    static let stackWidth: CGFloat = 220
     /// Séparateur et espaces de part et d'autre.
     static let separatorWidth: CGFloat = 41
 
-    var isEmpty: Bool { !music && !calendar && !reminders && !clickUp }
+    var isEmpty: Bool { !music && !calendar && !stack }
 
     /// Largeur du contenu : colonnes et séparateurs.
     var contentWidth: CGFloat {
         let widths = [
-            music ? Self.musicWidth : nil, calendar ? Self.calendarWidth : nil,
-            reminders ? Self.remindersWidth : nil, clickUp ? Self.clickUpWidth : nil,
+            music ? Self.musicWidth : nil, calendar ? Self.calendarWidth : nil, stack ? Self.stackWidth : nil,
         ].compactMap { $0 }
         return widths.reduce(0, +) + CGFloat(max(widths.count - 1, 0)) * Self.separatorWidth
     }

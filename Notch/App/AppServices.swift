@@ -36,6 +36,7 @@ struct AppServices {
     let presence: AppPresence
     let screenshots: ScreenshotWatcher
     let home: HomeShortcuts
+    let smartStack = SmartStackModel()
     let claudeCode: ClaudeCodeMonitor
     let ask: ClaudeAsk
     let claudeUsage: ClaudeUsage
@@ -303,6 +304,7 @@ extension View {
             .environment(services.presence)
             .environment(services.screenshots)
             .environment(services.home)
+            .environment(services.smartStack)
             .environment(services.claudeCode)
             .environment(services.ask)
             .environment(services.claudeUsage)

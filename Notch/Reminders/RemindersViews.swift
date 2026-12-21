@@ -51,40 +51,6 @@ struct RemindersTab: View {
     }
 }
 
-/// Petite colonne de rappels sur l'Accueil.
-struct RemindersColumn: View {
-    @Environment(RemindersController.self) private var reminders
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 4) {
-                Text("Rappels")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.primary.opacity(0.5))
-                if reminders.pendingCount > 0 {
-                    Text("\(reminders.pendingCount)")
-                        .font(.system(size: 11, weight: .bold).monospacedDigit())
-                        .foregroundStyle(.orange)
-                }
-            }
-            .padding(.horizontal, 4)
-            if reminders.access == .granted {
-                RemindersList(large: false)
-            } else {
-                let notAsked = reminders.access == .notDetermined
-                Button(notAsked ? String(localized: "Afficher") : String(localized: "Autoriser")) {
-                    if notAsked { reminders.requestAccess() } else { reminders.openPrivacySettings() }
-                }
-                .buttonStyle(.glass)
-                .controlSize(.small)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        }
-        .foregroundStyle(.primary)
-        .frame(maxHeight: .infinity, alignment: .top)
-    }
-}
-
 /// Liste des rappels, avec un message quand il n'y a rien à faire.
 private struct RemindersList: View {
     @Environment(RemindersController.self) private var reminders

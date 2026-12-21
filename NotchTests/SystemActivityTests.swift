@@ -33,16 +33,18 @@ struct MicLevelTests {
     }
 }
 
+@MainActor
 struct HomeColumnsTests {
     @Test func keepsTheUsualHomeWidth() {
-        // Musique, calendrier et rappels : la largeur d'avant (640 + 150 de corps, moins 48 de marges).
-        #expect(HomeColumns().contentWidth == 742)
-        #expect(HomeColumns(clickUp: true).contentWidth == 742 + HomeColumns.separatorWidth + HomeColumns.clickUpWidth)
+        // Musique, calendrier et pile « À suivre », séparés.
+        #expect(HomeColumns().contentWidth == 310 + 210 + 220 + 2 * HomeColumns.separatorWidth)
+        #expect(HomeColumns().contentWidth + NotchViewModel.contentPadding <= NotchViewModel.maxOpenBodyWidth)
     }
 
     @Test func shrinksWithTheClosedApps() {
-        #expect(HomeColumns(music: true, calendar: false, reminders: false).contentWidth == HomeColumns.musicWidth)
-        let none = HomeColumns(music: false, calendar: false, reminders: false)
+        #expect(HomeColumns(music: true, calendar: false, stack: false).contentWidth == HomeColumns.musicWidth)
+        #expect(HomeColumns(music: false, calendar: false).contentWidth == HomeColumns.stackWidth)
+        let none = HomeColumns(music: false, calendar: false, stack: false)
         #expect(none.isEmpty)
         #expect(none.contentWidth == 0)
     }

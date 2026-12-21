@@ -84,6 +84,166 @@
         }
       }
     },
+    "%lld aujourd'hui" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld today"
+          }
+        }
+      }
+    },
+    "Aller à la session" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Go to the session"
+          }
+        }
+      }
+    },
+    "Claude attend · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude is waiting · %@"
+          }
+        }
+      }
+    },
+    "Dans %lld min · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In %lld min · %@"
+          }
+        }
+      }
+    },
+    "En attente de ta réponse" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for your reply"
+          }
+        }
+      }
+    },
+    "En cours · jusqu'à %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Now · until %@"
+          }
+        }
+      }
+    },
+    "Ouvre Musique ou Calendrier pour les retrouver ici" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Music or Calendar to see them here"
+          }
+        }
+      }
+    },
+    "Ouvrir dans Rappels" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open in Reminders"
+          }
+        }
+      }
+    },
+    "Ouvrir la PR" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open the PR"
+          }
+        }
+      }
+    },
+    "Ouvrir la conversation" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open the conversation"
+          }
+        }
+      }
+    },
+    "PR #%lld · CI en échec" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PR #%lld · CI failing"
+          }
+        }
+      }
+    },
+    "PR #%lld · modifications demandées" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PR #%lld · changes requested"
+          }
+        }
+      }
+    },
+    "PR #%lld · prête à fusionner" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PR #%lld · ready to merge"
+          }
+        }
+      }
+    },
+    "Retirer de la pile" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove from stack"
+          }
+        }
+      }
+    },
+    "Rien à signaler" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All clear"
+          }
+        }
+      }
+    },
+    "Voir les tâches ClickUp" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See ClickUp tasks"
+          }
+        }
+      }
+    },
     "…" : {
       "localizations" : {
         "en" : {
@@ -6145,16 +6305,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Open the queue in Music to see it here"
-          }
-        }
-      }
-    },
-    "Ouvre Musique, Calendrier ou Rappels pour les retrouver ici" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Open Music, Calendar or Reminders to find them here"
           }
         }
       }
