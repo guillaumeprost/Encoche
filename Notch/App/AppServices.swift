@@ -37,6 +37,8 @@ struct AppServices {
     let screenshots: ScreenshotWatcher
     let home: HomeShortcuts
     let smartStack = SmartStackModel()
+    let sentry = SentryWatch()
+    let weather: WeatherController
     let claudeCode: ClaudeCodeMonitor
     let ask: ClaudeAsk
     let claudeUsage: ClaudeUsage
@@ -129,8 +131,9 @@ struct AppServices {
         external.alerts = alerts
         let externalActivities = external
         claudeCode.onActivity = { externalActivities.handle($0) }
-        presence = AppPresence(music: music, claudeCode: claudeCode, clickUp: clickUp)
+        presence = AppPresence(music: music, claudeCode: claudeCode, clickUp: clickUp, settings: settings)
         claudeCode.alerts = alerts
+        claudeCode.preferredTerminal = { [settings] in settings.sessionTerminal }
         timer.alerts = alerts
         volume.alerts = alerts
         volume.hud = hud
@@ -164,6 +167,7 @@ struct AppServices {
         Task { await phone.loadTokens() }
         claudeJournal = ClaudeJournal(claudeCode: claudeCode, settings: settings, alerts: alerts)
         prWatch = ClaudePRWatch(claudeCode: claudeCode, settings: settings, alerts: alerts)
+        weather = WeatherController(settings: settings)
         let claudeAsk = ask
         calendar.onPrepare = { claudeAsk.ask(ClaudePrompts.meeting($0)) }
         let calendarController = calendar
@@ -305,6 +309,8 @@ extension View {
             .environment(services.screenshots)
             .environment(services.home)
             .environment(services.smartStack)
+            .environment(services.sentry)
+            .environment(services.weather)
             .environment(services.claudeCode)
             .environment(services.ask)
             .environment(services.claudeUsage)

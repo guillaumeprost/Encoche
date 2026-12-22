@@ -16,6 +16,10 @@ enum SmartStack {
             case reminder(TodayReminder)
             /// Tâches ClickUp en retard et du jour.
             case clickUp(late: Int, today: Int)
+            /// Problème Sentry nouveau ou en hausse.
+            case sentry(SentryIssue)
+            /// Résumé de la journée, le matin et le soir.
+            case summary(DaySummary)
         }
 
         enum PRStatus: Equatable { case failing, changesRequested, ready }
@@ -28,14 +32,55 @@ enum SmartStack {
         /// Peut être retiré de la pile (jusqu'à la prochaine nouveauté).
         var isDismissible: Bool {
             switch kind {
-            case .message, .pullRequest, .clickUp: true
+            case .message, .pullRequest, .clickUp, .sentry, .summary: true
             default: false
             }
+        }
+        /// Peut être remis à plus tard. Une réunion, Claude qui attend ou le résumé n'ont de sens que maintenant.
+        var isSnoozable: Bool {
+            switch kind {
+            case .message, .pullRequest, .clickUp, .sentry, .reminder: true
+            case .claudeWaiting, .meeting, .summary: false
+            }
+        }
+    }
+
+    /// « Plus tard » : pour combien de temps.
+    enum Snooze: CaseIterable, Identifiable {
+        case oneHour, tomorrow
+
+        var id: Self { self }
+
+        var label: String {
+            switch self {
+            case .oneHour: String(localized: "Dans 1 heure")
+            case .tomorrow: String(localized: "Demain matin")
+            }
+        }
+
+        /// Demain matin : 8 h.
+        func date(from now: Date, calendar: Calendar = .current) -> Date {
+            let inOneHour = now.addingTimeInterval(3600)
+            guard self == .tomorrow else { return inOneHour }
+            let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now))
+            return tomorrow.flatMap { calendar.date(bySettingHour: 8, minute: 0, second: 0, of: $0) } ?? inOneHour
         }
     }
 
     /// Apps de messagerie dont les notifications vont dans la pile.
     static let messageApps: Set<String> = [IMessage.bundleID, WhatsApp.bundleID]
+    /// Messenger : l'app de Meta (arrêtée depuis) et une app maison autour de messenger.com. Comme pour
+    /// les mails, rien ne dit combien de messages restent à lire.
+    static let messengerApps: Set<String> = ["com.facebook.archon", "local.messenger.mac"]
+    /// Apps de mail dont les notifications vont dans la pile. Elles ne disent pas combien de mails
+    /// restent à lire : un mail quitte la pile quand on ouvre l'app (ou qu'on le retire).
+    static let mailApps: Set<String> = [
+        "com.missiveapp.osx", "com.apple.mail", "com.readdle.smartemail-Mac", "com.microsoft.Outlook",
+        "com.mimestream.Mimestream", "it.bloop.airmail2", "com.superhuman.electron",
+    ]
+    /// Apps dont les notifications sont vues dès qu'on ouvre l'app.
+    static let seenWhenOpened = messengerApps.union(mailApps)
+    static let maxMails = 3
     /// Au-delà, un message n'est plus « à traiter ».
     static let messageWindow: TimeInterval = 12 * 3600
     static let maxMessages = 4
@@ -55,8 +100,55 @@ enum SmartStack {
         var pullRequests: [ClaudePRWatch.PullRequest] = []
         var reminders: [TodayReminder] = []
         var clickUpTasks: [ClickUpTask] = []
+        /// Mails notifiés dans la pile.
+        var includeMail = false
+        /// Dernière fois que chaque app est passée au premier plan.
+        var lastActivated: [String: Date] = [:]
+        var sentryIssues: [SentryIssue] = []
+        /// Résumé de la journée (matin et soir).
+        var includeSummary = false
+        /// Réunions (avec une heure) du jour du résumé : aujourd'hui le matin, demain le soir.
+        var summaryMeetings: [Date] = []
+        /// Rappels terminés aujourd'hui.
+        var remindersDone = 0
         /// Éléments retirés à la main.
         var dismissed: Set<String> = []
+        /// Éléments remis à plus tard, et jusqu'à quand.
+        var snoozed: [String: Date] = [:]
+    }
+
+    /// Résumé de la journée en tête de pile.
+    struct DaySummary: Equatable {
+        enum Period: String { case morning, evening }
+        let period: Period
+        /// Le matin, les réunions qui restent aujourd'hui ; le soir, celles de demain.
+        var meetings = 0
+        var firstMeeting: Date?
+        /// Rappels encore à faire (du jour ou en retard).
+        var reminders = 0
+        /// Tâches ClickUp en retard ou du jour.
+        var tasks = 0
+        /// PR à reprendre.
+        var pullRequests = 0
+        /// Le soir : rappels terminés aujourd'hui.
+        var remindersDone = 0
+
+        var isEmpty: Bool { meetings + reminders + tasks + pullRequests + remindersDone == 0 }
+    }
+
+    /// Le matin (de 5 h à 11 h) et le soir (de 17 h à 22 h).
+    static func summaryPeriod(_ now: Date, calendar: Calendar = .current) -> DaySummary.Period? {
+        switch calendar.component(.hour, from: now) {
+        case 5..<11: .morning
+        case 17..<22: .evening
+        default: nil
+        }
+    }
+
+    /// Clé du jour, pour qu'un résumé retiré ne revienne pas avant le lendemain.
+    static func dayKey(_ date: Date, calendar: Calendar = .current) -> String {
+        let parts = calendar.dateComponents([.year, .month, .day], from: date)
+        return "\(parts.year ?? 0)-\(parts.month ?? 0)-\(parts.day ?? 0)"
     }
 
     static func items(_ input: Input) -> [Item] {
@@ -84,7 +176,24 @@ enum SmartStack {
             }
         }
 
-        items += messages(input)
+        items += conversations(input, apps: messageApps, limit: maxMessages, rank: 2) { bundleID, _ in
+            (input.unread[bundleID] ?? 0) > 0
+        }
+        // Un message notifié avant la dernière ouverture de l'app a été vu.
+        func isUnseen(_ bundleID: String, _ alert: NotchAlert) -> Bool {
+            (input.lastActivated[bundleID] ?? .distantPast) < alert.date
+        }
+        items += conversations(input, apps: messengerApps, limit: maxMessages, rank: 2, isUnread: isUnseen)
+        if input.includeMail {
+            items += conversations(input, apps: mailApps, limit: maxMails, rank: 4, isUnread: isUnseen)
+        }
+
+        for issue in input.sentryIssues {
+            items.append(
+                Item(
+                    id: "sentry:\(issue.id):\(issue.isEscalating ? "escalating" : "new")", kind: .sentry(issue), rank: 3,
+                    date: issue.lastSeen ?? now))
+        }
 
         for pr in input.pullRequests where pr.state == "OPEN" {
             let status: Item.PRStatus?
@@ -123,9 +232,30 @@ enum SmartStack {
             items.append(Item(id: "clickup:\(late):\(today)", kind: .clickUp(late: late, today: today), rank: 6, date: now))
         }
 
+        if input.includeSummary, let period = summaryPeriod(now) {
+            let starts = input.summaryMeetings.filter { period == .evening || $0 > now }.sorted()
+            var summary = DaySummary(period: period)
+            summary.meetings = starts.count
+            summary.firstMeeting = starts.first
+            summary.reminders = input.reminders.filter { !$0.isCompleted }.count
+            summary.tasks = late + today
+            if period == .morning {
+                summary.pullRequests = items.filter { if case .pullRequest = $0.kind { true } else { false } }.count
+            } else {
+                summary.remindersDone = input.remindersDone
+            }
+            if !summary.isEmpty {
+                // Toujours en tête : c'est l'en-tête de la journée.
+                items.append(
+                    Item(
+                        id: "summary:\(dayKey(now)):\(period.rawValue)", kind: .summary(summary), rank: -1,
+                        date: now))
+            }
+        }
+
         return
             items
-            .filter { !input.dismissed.contains($0.id) }
+            .filter { !input.dismissed.contains($0.id) && (input.snoozed[$0.id] ?? .distantPast) <= now }
             .sorted { a, b in
                 if a.rank != b.rank { return a.rank < b.rank }
                 // Messages : le plus récent d'abord ; le reste : le plus proche d'abord.
@@ -134,14 +264,17 @@ enum SmartStack {
             }
     }
 
-    /// Dernier message de chaque conversation récente, pour les apps qui ont encore des non-lus.
-    private static func messages(_ input: Input) -> [Item] {
+    /// Dernier message de chaque conversation récente des apps données, s'il reste à lire.
+    private static func conversations(
+        _ input: Input, apps: Set<String>, limit: Int, rank: Int, isUnread: (String, NotchAlert) -> Bool
+    ) -> [Item] {
         var seen: [String: Int] = [:]
         var picked: [(alert: NotchAlert, count: Int)] = []
         for alert in input.history {
-            guard case .app(let bundleID) = alert.icon, messageApps.contains(bundleID),
-                (input.unread[bundleID] ?? 0) > 0,
-                input.now.timeIntervalSince(alert.date) < messageWindow
+            guard case .app(let bundleID) = alert.icon, apps.contains(bundleID),
+                isUnread(bundleID, alert),
+                // Remis à plus tard : le délai repart de son retour dans la pile.
+                input.now.timeIntervalSince(input.snoozed["message:\(alert.id)"] ?? alert.date) < messageWindow
             else { continue }
             // Le fil n'est pas gardé d'un lancement à l'autre : à défaut, le titre (la conversation).
             let thread = "\(bundleID):\(alert.threadKey ?? alert.title)"
@@ -152,16 +285,49 @@ enum SmartStack {
             seen[thread] = picked.count
             picked.append((alert, alert.stackCount))
         }
-        // Pas plus de conversations que de messages non lus dans l'app.
+        // Pas plus de conversations que de messages non lus dans l'app (quand elle le dit).
         var perApp: [String: Int] = [:]
         return picked.compactMap { alert, count in
             guard case .app(let bundleID) = alert.icon else { return nil }
             let shown = perApp[bundleID, default: 0]
-            guard shown < input.unread[bundleID, default: 0] else { return nil }
+            if let unread = input.unread[bundleID], shown >= unread { return nil }
             perApp[bundleID] = shown + 1
-            return Item(id: "message:\(alert.id)", kind: .message(alertID: alert.id, count: count), rank: 2, date: alert.date)
+            return Item(
+                id: "message:\(alert.id)", kind: .message(alertID: alert.id, count: count), rank: rank, date: alert.date)
         }
-        .prefix(maxMessages)
+        .prefix(limit)
         .map { $0 }
+    }
+}
+
+extension SmartStack.DaySummary {
+    /// « 4 réunions dès 9:30 · 3 rappels · 2 tâches ClickUp » le matin ;
+    /// « 2 rappels faits · 3 restent · demain 4 réunions dès 9:00 » le soir.
+    var text: String {
+        var parts: [String] = []
+        let time = firstMeeting?.formatted(date: .omitted, time: .shortened) ?? ""
+        let meetingText: String? =
+            switch meetings {
+            case 0: nil
+            case 1: String(localized: "1 réunion à \(time)")
+            default: String(localized: "\(meetings) réunions dès \(time)")
+            }
+        switch period {
+        case .morning:
+            parts.append(meetingText ?? String(localized: "Aucune réunion"))
+            if reminders == 1 { parts.append(String(localized: "1 rappel")) }
+            if reminders > 1 { parts.append(String(localized: "\(reminders) rappels")) }
+            if tasks == 1 { parts.append(String(localized: "1 tâche ClickUp")) }
+            if tasks > 1 { parts.append(String(localized: "\(tasks) tâches ClickUp")) }
+            if pullRequests > 0 { parts.append(String(localized: "\(pullRequests) PR")) }
+        case .evening:
+            if remindersDone == 1 { parts.append(String(localized: "1 rappel fait")) }
+            if remindersDone > 1 { parts.append(String(localized: "\(remindersDone) rappels faits")) }
+            let left = reminders + tasks
+            if left == 1 { parts.append(String(localized: "1 reste")) }
+            if left > 1 { parts.append(String(localized: "\(left) restent")) }
+            parts.append(meetingText.map { String(localized: "demain \($0)") } ?? String(localized: "demain sans réunion"))
+        }
+        return parts.joined(separator: " · ")
     }
 }

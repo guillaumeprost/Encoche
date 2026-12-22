@@ -47,10 +47,10 @@ final class ClaudePhone {
         /// Envoyé dans les boutons : écriture seule sur le sujet de réponse.
         case reply
 
-        var service: String {
+        var keychain: KeychainToken {
             switch self {
-            case .main: "com.guillaumeprost.notch.ntfy-token"
-            case .reply: "com.guillaumeprost.notch.ntfy-reply-token"
+            case .main: KeychainToken(service: "com.guillaumeprost.notch.ntfy-token")
+            case .reply: KeychainToken(service: "com.guillaumeprost.notch.ntfy-reply-token")
             }
         }
     }
@@ -97,13 +97,8 @@ final class ClaudePhone {
 
     func loadTokens() async {
         for kind in TokenKind.allCases {
-            guard
-                let output = await ProcessRunner.run(
-                    "/usr/bin/security", ["find-generic-password", "-s", kind.service, "-a", ClickUpKeychain.account, "-w"]),
-                output.status == 0
-            else { continue }
-            let value = output.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            store(value.isEmpty ? nil : value, as: kind)
+            guard let value = await kind.keychain.read() else { continue }
+            store(value, as: kind)
         }
     }
 
@@ -113,12 +108,9 @@ final class ClaudePhone {
         revoke()
         if value.isEmpty {
             store(nil, as: kind)
-            _ = await ProcessRunner.run(
-                "/usr/bin/security", ["delete-generic-password", "-s", kind.service, "-a", ClickUpKeychain.account])
+            await kind.keychain.delete()
         } else {
-            guard let command = ClickUpKeychain.addCommand(value, service: kind.service),
-                await ProcessRunner.run("/usr/bin/security", ["-i"], input: Data(command.utf8))?.status == 0
-            else {
+            guard await kind.keychain.save(value) else {
                 protection = .failed(String(localized: "Le jeton n'a pas pu être enregistré dans le trousseau"))
                 return
             }

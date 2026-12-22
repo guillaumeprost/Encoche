@@ -122,9 +122,7 @@ final class ClaudePRWatch {
     }
 
     private func announce(_ change: Change, _ pr: PullRequest, folder: String) {
-        let session = claudeCode.sessions
-            .filter { $0.cwd == folder && $0.state != .inactive }
-            .max { $0.updatedAt < $1.updatedAt }
+        let session = activeSession(in: folder)
         let project = ClaudeCodeSession.projectName(for: folder)
         var alert: NotchAlert
         switch change {
@@ -176,6 +174,28 @@ final class ClaudePRWatch {
             }
         }
         alerts.post(alert)
+    }
+
+    private func activeSession(in folder: String) -> ClaudeCodeSession? {
+        claudeCode.sessions
+            .filter { $0.cwd == folder && $0.state != .inactive }
+            .max { $0.updatedAt < $1.updatedAt }
+    }
+
+    /// Confie la PR à Claude (CI à corriger, sinon relecture à traiter) : à la session de son
+    /// dossier si elle tourne encore, sinon à une nouvelle.
+    func handToClaude(_ url: URL) async -> ClaudeReply.Outcome {
+        let folders = pullRequests.filter { $0.value.url == url }.keys.sorted()
+        guard let folder = folders.first(where: { activeSession(in: $0) != nil }) ?? folders.first,
+            let pr = pullRequests[folder]
+        else { return .failed(String(localized: "Dossier introuvable")) }
+        let prompt =
+            pr.checks == .failure
+            ? ClaudePrompts.fixCI(number: pr.number, failing: pr.failing) : ClaudePrompts.addressReview(number: pr.number)
+        guard let session = activeSession(in: folder) else {
+            return await claudeCode.startSession(in: folder, prompt: prompt)
+        }
+        return await claudeCode.reply(prompt, to: session.id)
     }
 
     private func send(_ text: String, to sessionID: String) {

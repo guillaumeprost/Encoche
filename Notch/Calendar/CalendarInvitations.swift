@@ -12,7 +12,7 @@ enum InvitationAnswer: Int {
 /// Invitations de Calendrier : l'encoche ferme leur bannière macOS (et ses boutons), elle
 /// propose donc elle-même Accepter, Peut-être et Refuser.
 extension CalendarController {
-    static let calendarBundleID = "com.apple.iCal"
+    static let calendarBundleID = AppPresence.calendar
 
     /// Notification avec boutons pour l'invitation sans réponse qui porte ce titre.
     /// `nil` s'il n'y en a pas (simple rappel, annulation…) ou si le calendrier n'est pas autorisé.

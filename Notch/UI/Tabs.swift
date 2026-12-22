@@ -239,8 +239,8 @@ private struct IconButton: View {
     }
 }
 
-/// Onglet d'accueil : lecteur à gauche, calendrier au milieu, pile « À suivre » à droite (messages,
-/// réunion, Claude, PR, rappels, ClickUp), et une question à Claude en dessous.
+/// Onglet d'accueil : lecteur, calendrier et pile « À suivre » (messages, réunion, Claude, PR, rappels,
+/// ClickUp) dans l'ordre choisi ; en dessous, une question à Claude et les raccourcis favoris.
 struct HomeTab: View {
     @Environment(AppSettings.self) private var settings
     @Environment(ClaudeAsk.self) private var ask
@@ -249,49 +249,37 @@ struct HomeTab: View {
     var body: some View {
         let columns = vm.homeColumns
         VStack(spacing: 10) {
-            if columns.isEmpty {
-                // Aucune des apps de l'accueil n'est ouverte.
-                VStack(spacing: 6) {
-                    Image(systemName: "moon.zzz")
-                        .font(.system(size: 20))
-                        .foregroundStyle(.primary.opacity(0.4))
-                    Text("Ouvre Musique ou Calendrier pour les retrouver ici")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.primary.opacity(0.6))
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .transition(.opacity)
-            } else {
-                HStack(spacing: 20) {
-                    // Un séparateur entre deux colonnes affichées.
-                    ForEach(Array(visible(columns).enumerated()), id: \.element) { index, column in
-                        if index > 0 { divider }
-                        view(for: column)
-                            .transition(.opacity)
-                    }
+            HStack(spacing: 20) {
+                // Un séparateur entre deux colonnes affichées.
+                ForEach(Array(columns.visible.enumerated()), id: \.element) { index, column in
+                    if index > 0 { divider }
+                    view(for: column)
+                        .transition(.opacity)
                 }
             }
-            if columns.claudeField {
-                // Même champ que l'onglet Claude. Par défaut, une nouvelle conversation dans Claude Chat ;
-                // la réponse à une question rapide s'affiche dans l'onglet Claude.
-                @Bindable var ask = ask
-                ClaudeTabField(target: $ask.homeTarget, defaultSession: nil) {
-                    ask.target = .quickQuestion
-                    settings.tab = .claude
+            if columns.hasBottomRow {
+                HStack(spacing: 8) {
+                    if columns.claudeField {
+                        // Même champ que l'onglet Claude. Par défaut, une nouvelle conversation dans Claude Chat ;
+                        // la réponse à une question rapide s'affiche dans l'onglet Claude.
+                        @Bindable var ask = ask
+                        ClaudeTabField(target: $ask.homeTarget, defaultSession: nil) {
+                            ask.target = .quickQuestion
+                            settings.tab = .claude
+                        }
+                    }
+                    // Seuls, ils ont la place de montrer leur nom.
+                    ForEach(settings.homeShortcuts, id: \.self) { name in
+                        FavoriteShortcutButton(name: name, showsName: !columns.claudeField)
+                    }
                 }
                 .transition(.opacity)
             }
         }
     }
 
-    private enum Column: Hashable { case music, calendar, stack }
-
-    private func visible(_ columns: HomeColumns) -> [Column] {
-        [columns.music ? .music : nil, columns.calendar ? .calendar : nil, columns.stack ? .stack : nil].compactMap { $0 }
-    }
-
     @ViewBuilder
-    private func view(for column: Column) -> some View {
+    private func view(for column: HomeColumn) -> some View {
         switch column {
         case .music: ExpandedMusicView().frame(width: HomeColumns.musicWidth)
         case .calendar: CalendarView()

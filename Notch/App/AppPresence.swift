@@ -18,11 +18,13 @@ final class AppPresence {
     @ObservationIgnored private let musicController: MusicController
     @ObservationIgnored private let claudeCode: ClaudeCodeMonitor
     @ObservationIgnored private let clickUp: ClickUpController
+    @ObservationIgnored private let settings: AppSettings
 
-    init(music: MusicController, claudeCode: ClaudeCodeMonitor, clickUp: ClickUpController) {
+    init(music: MusicController, claudeCode: ClaudeCodeMonitor, clickUp: ClickUpController, settings: AppSettings) {
         musicController = music
         self.claudeCode = claudeCode
         self.clickUp = clickUp
+        self.settings = settings
         running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier)).intersection(Self.watched)
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
             NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
@@ -58,33 +60,11 @@ final class AppPresence {
         }
     }
 
-    /// Colonnes de l'Accueil à afficher.
+    /// Colonnes de l'Accueil à afficher, selon les réglages et les apps ouvertes.
     var homeColumns: HomeColumns {
-        HomeColumns(music: showsMusic, calendar: showsCalendar, claudeField: showsClaude)
-    }
-}
-
-/// Colonnes de l'Accueil, et la largeur qu'elles occupent.
-struct HomeColumns: Equatable {
-    var music = true
-    var calendar = true
-    /// Pile « À suivre » (messages, réunion, Claude, PR, rappels, ClickUp) : toujours là.
-    var stack = true
-    var claudeField = true
-
-    static let musicWidth: CGFloat = 310
-    static let calendarWidth: CGFloat = 210
-    static let stackWidth: CGFloat = 220
-    /// Séparateur et espaces de part et d'autre.
-    static let separatorWidth: CGFloat = 41
-
-    var isEmpty: Bool { !music && !calendar && !stack }
-
-    /// Largeur du contenu : colonnes et séparateurs.
-    var contentWidth: CGFloat {
-        let widths = [
-            music ? Self.musicWidth : nil, calendar ? Self.calendarWidth : nil, stack ? Self.stackWidth : nil,
-        ].compactMap { $0 }
-        return widths.reduce(0, +) + CGFloat(max(widths.count - 1, 0)) * Self.separatorWidth
+        HomeColumns(
+            music: settings.homeMusic.shows(appIsOpen: showsMusic),
+            calendar: settings.homeCalendar.shows(appIsOpen: showsCalendar),
+            claudeField: showsClaude, shortcuts: !settings.homeShortcuts.isEmpty, order: settings.homeOrder)
     }
 }

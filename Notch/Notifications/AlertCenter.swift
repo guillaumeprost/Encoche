@@ -72,6 +72,29 @@ struct NotchAlert: Identifiable {
 
     var isPersistent: Bool { !buttons.isEmpty && !expires }
 
+    /// Largeur disponible pour les boutons, et hauteur d'une rangée avec son espacement.
+    static let buttonsWidth: CGFloat = 400
+    static let buttonRowHeight: CGFloat = 32
+
+    /// Boutons répartis en rangées : des réponses longues passent à la ligne au lieu d'être coupées.
+    var buttonRows: [[Button]] {
+        let font = NSFont.systemFont(ofSize: 11.5, weight: .semibold)
+        var rows: [[Button]] = []
+        var width: CGFloat = 0
+        for button in buttons {
+            // Marges du bouton (24) et espace entre deux boutons (6).
+            let needed = (button.label as NSString).size(withAttributes: [.font: font]).width.rounded(.up) + 30
+            if rows.isEmpty || width + needed > Self.buttonsWidth {
+                rows.append([button])
+                width = needed
+            } else {
+                rows[rows.count - 1].append(button)
+                width += needed
+            }
+        }
+        return rows
+    }
+
     /// Version montrée pendant un partage d'écran : l'app d'origine seulement, sans expéditeur,
     /// texte, photo ni champ de réponse. Les boutons restent (une demande de Claude attend).
     var redacted: NotchAlert {
@@ -326,6 +349,15 @@ final class AlertCenter {
             history[index].buttons = []
         }
         if current?.buttons.contains(where: { $0.id == button.id }) == true { dismiss() }
+    }
+
+    /// Remplace une notification affichée ou en file par sa nouvelle version (même identifiant).
+    func replace(_ alert: NotchAlert) {
+        if current?.id == alert.id {
+            current = alert
+        } else if let index = queue.firstIndex(where: { $0.id == alert.id }) {
+            queue[index] = alert
+        }
     }
 
     /// Retire une notification précise, affichée ou en file (demande tranchée ailleurs).

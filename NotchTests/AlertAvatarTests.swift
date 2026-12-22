@@ -32,4 +32,18 @@ struct AlertAvatarTests {
         #expect(ContactPhotos.profileFile(for: "33600000000", in: names) == nil)
         #expect(ContactPhotos.profileFile(for: "", in: names) == nil)
     }
+
+    /// Un ancien groupe porte le numéro de son créateur : sa photo n'est pas celle de la personne.
+    @Test func ignoresThePhotoOfAGroupCreatedByThePerson() {
+        let names = ["33612345678-1388000000-900.jpg"]
+        #expect(ContactPhotos.profileFile(for: "33612345678@s.whatsapp.net", in: names) == nil)
+        #expect(ContactPhotos.profileFile(for: "33612345678-1388000000@g.us", in: names) == names[0])
+    }
+
+    @Test func findsTheOtherWhatsAppIDs() {
+        let rows: [[String?]] = [["33612345678@s.whatsapp.net", "99@lid"], ["99@lid", nil], ["99@lid", "33612345678@s.whatsapp.net"]]
+        #expect(WhatsApp.otherIDs(of: "33612345678@s.whatsapp.net", in: rows) == ["99@lid"])
+        #expect(WhatsApp.otherIDs(of: "99@lid", in: rows) == ["33612345678@s.whatsapp.net"])
+        #expect(WhatsApp.aliases(of: "120363000000000001@g.us").isEmpty)
+    }
 }

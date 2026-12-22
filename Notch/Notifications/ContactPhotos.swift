@@ -1,6 +1,7 @@
 import AppKit
 import Contacts
 import ImageIO
+import OSLog
 import Observation
 import SQLite3
 import SwiftUI
@@ -48,6 +49,7 @@ final class ContactPhotos {
     /// Recherches sans résultat : retentées au bout d'un moment (photo ajoutée, accès accordé).
     @ObservationIgnored private var missing: [AlertAvatar: Date] = [:]
     private static let retryDelay: TimeInterval = 300
+    private nonisolated static let logger = Logger(subsystem: "com.guillaumeprost.notch", category: "ContactPhotos")
 
     /// Photo déjà trouvée ; sinon lance la recherche (la vue se met à jour quand elle arrive).
     func photo(for avatar: AlertAvatar) -> NSImage? {
@@ -76,14 +78,15 @@ final class ContactPhotos {
         if let local { return local }
         guard let handle = avatar.handle else {
             // Expéditeur connu par son seul nom : sa fiche, si elle est la seule à ce nom.
-            guard let name = avatar.name, avatar.initials != nil, avatar.whatsAppID == nil else { return nil }
-            return await contactPhoto(for: CNContact.predicateForContacts(matchingName: name), unique: true).flatMap(thumbnail)
+            // Aussi dans un groupe sans photo, où WhatsApp ne donne que le nom.
+            guard let name = avatar.name, avatar.initials != nil, avatar.whatsAppID == nil || avatar.isGroup else { return nil }
+            return await contactPhoto(for: CNContact.predicateForContacts(matchingName: name), named: name).flatMap(thumbnail)
         }
         if let data = await contactPhoto(for: handle), let image = thumbnail(data) { return image }
         // Pas de photo dans Contacts : celle de son profil WhatsApp, si on y a son numéro.
         guard !handle.contains("@") else { return nil }
         return await Task.detached(priority: .userInitiated) {
-            whatsAppPhoto(id: handle.filter { $0.isASCII && $0.isNumber })
+            whatsAppPhoto(id: handle.filter { $0.isASCII && $0.isNumber } + "@s.whatsapp.net")
         }.value
     }
 
@@ -94,7 +97,10 @@ final class ContactPhotos {
 
     private nonisolated static func whatsAppPhoto(id: String) -> CGImage? {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: whatsAppProfiles.path)) ?? []
-        guard let name = profileFile(for: id, in: names),
+        // Le nom du fichier porte tantôt le numéro, tantôt l'identifiant interne (« lid »).
+        guard
+            let name = profileFile(for: id, in: names)
+                ?? WhatsApp.aliases(of: id).lazy.compactMap({ profileFile(for: $0, in: names) }).first,
             let data = try? Data(contentsOf: whatsAppProfiles.appendingPathComponent(name))
         else { return nil }
         return thumbnail(data)
@@ -108,7 +114,12 @@ final class ContactPhotos {
         func version(_ name: String) -> Int {
             Int(name.dropFirst(user.count + 1).prefix { $0.isNumber }) ?? 0
         }
-        return names.filter { $0.hasPrefix("\(user)-") && ($0.hasSuffix(".jpg") || $0.hasSuffix(".thumb")) }
+        // Après l'identifiant, seulement la version : un ancien groupe s'appelle « <numéro>-<date>-<version> ».
+        func matches(_ name: String) -> Bool {
+            guard name.hasPrefix("\(user)-"), name.hasSuffix(".jpg") || name.hasSuffix(".thumb") else { return false }
+            return name.dropFirst(user.count + 1).prefix { $0 != "." }.allSatisfy(\.isNumber)
+        }
+        return names.filter(matches)
             .max { a, b in
                 let (va, vb) = (version(a), version(b))
                 return va == vb ? a.hasSuffix(".thumb") && b.hasSuffix(".jpg") : va < vb
@@ -156,12 +167,25 @@ final class ContactPhotos {
     /// Noms complets des fiches de ce numéro ou de cet e-mail (vide sans accès à Contacts).
     nonisolated static func names(for handle: String) -> [String] {
         guard CNContactStore.authorizationStatus(for: .contacts) == .authorized else { return [] }
-        let keys = [CNContactFormatter.descriptorForRequiredKeys(for: .fullName)]
-        let contacts = (try? CNContactStore().unifiedContacts(matching: predicate(for: handle), keysToFetch: keys)) ?? []
+        let contacts = (try? CNContactStore().unifiedContacts(matching: predicate(for: handle), keysToFetch: searchKeys)) ?? []
         return contacts.compactMap { CNContactFormatter.string(from: $0, style: .fullName) }
     }
 
-    private nonisolated static func contactPhoto(for predicate: sending NSPredicate, unique: Bool = false) async -> Data? {
+    /// Une recherche par numéro ou par e-mail échoue (« A property was not requested… ») si on ne
+    /// demande pas aussi les numéros et les e-mails de la fiche.
+    private nonisolated static var searchKeys: [CNKeyDescriptor] {
+        [
+            CNContactPhoneNumbersKey as CNKeyDescriptor, CNContactEmailAddressesKey as CNKeyDescriptor,
+            CNContactFormatter.descriptorForRequiredKeys(for: .fullName),
+        ]
+    }
+
+    private nonisolated static var photoKeys: [CNKeyDescriptor] {
+        searchKeys + [CNContactThumbnailImageDataKey as CNKeyDescriptor, CNContactImageDataKey as CNKeyDescriptor]
+    }
+
+    /// Photo de la fiche trouvée. Avec `named`, seulement si une seule fiche porte exactement ce nom.
+    private nonisolated static func contactPhoto(for predicate: sending NSPredicate, named name: String? = nil) async -> Data? {
         switch CNContactStore.authorizationStatus(for: .contacts) {
         case .authorized, .limited: break
         case .notDetermined:
@@ -169,11 +193,18 @@ final class ContactPhotos {
         default: return nil
         }
         return await Task.detached(priority: .userInitiated) {
-            let store = CNContactStore()
-            let keys = [CNContactThumbnailImageDataKey as CNKeyDescriptor]
-            let contacts = (try? store.unifiedContacts(matching: predicate, keysToFetch: keys)) ?? []
-            if unique, contacts.count != 1 { return nil }
-            return contacts.lazy.compactMap(\.thumbnailImageData).first
+            var contacts: [CNContact]
+            do {
+                contacts = try CNContactStore().unifiedContacts(matching: predicate, keysToFetch: photoKeys)
+            } catch {
+                logger.error("Photo de contact : \(error.localizedDescription, privacy: .public)")
+                return nil
+            }
+            if let name {
+                contacts = contacts.filter { CNContactFormatter.string(from: $0, style: .fullName) == name }
+                if contacts.count != 1 { return nil }
+            }
+            return contacts.lazy.compactMap { $0.thumbnailImageData ?? $0.imageData }.first
         }.value
     }
 

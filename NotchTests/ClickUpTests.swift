@@ -96,7 +96,7 @@ struct ClickUpTests {
 
     @Test func newTasksAreDueTodayAtNoon() throws {
         let now = try #require(Calendar.current.date(from: DateComponents(year: 2026, month: 11, day: 15, hour: 23)))
-        let due = Date(timeIntervalSince1970: Double(ClickUpController.todayDueDate(now: now)) / 1000)
+        let due = try #require(ClickUpController.dueDate(for: .today, now: now))
         #expect(Calendar.current.isDate(due, inSameDayAs: now))
         #expect(Calendar.current.component(.hour, from: due) == 12)
     }
@@ -199,17 +199,17 @@ struct ClickUpTests {
 struct ClickUpKeychainTests {
     @Test func buildsTheAddCommand() {
         #expect(
-            ClickUpKeychain.addCommand("pk_123_ABC")
+            ClickUpKeychain.item.addCommand("pk_123_ABC")
                 == "add-generic-password -U -s \"com.guillaumeprost.notch.clickup-token\" -a \"api-token\" -w \"pk_123_ABC\"\n")
     }
 
     @Test func escapesQuotesAndBackslashes() {
-        let command = ClickUpKeychain.addCommand(#"a"b\c"#)
+        let command = ClickUpKeychain.item.addCommand(#"a"b\c"#)
         #expect(command?.hasSuffix(#"-w "a\"b\\c""# + "\n") == true)
     }
 
     @Test func refusesEmptyOrMultilineTokens() {
-        #expect(ClickUpKeychain.addCommand("") == nil)
-        #expect(ClickUpKeychain.addCommand("pk_1\nrm") == nil)
+        #expect(ClickUpKeychain.item.addCommand("") == nil)
+        #expect(ClickUpKeychain.item.addCommand("pk_1\nrm") == nil)
     }
 }

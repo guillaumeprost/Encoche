@@ -25,33 +25,16 @@ struct AlertBannerView: View {
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
             if !alert.buttons.isEmpty {
-                HStack(spacing: 6) {
-                    // D'autres demandes attendent : leur nombre, et de quoi passer à la suivante.
-                    if alert.isPersistent, alerts.current?.id == alert.id, alerts.requestsWaiting > 0 {
-                        Button {
-                            alerts.showNextRequest()
-                        } label: {
-                            HStack(spacing: 3) {
-                                Text("+\(alerts.requestsWaiting)")
-                                    .font(.system(size: 11, weight: .bold).monospacedDigit())
-                                Image(systemName: "chevron.right")
-                                    .font(.system(size: 8, weight: .heavy))
+                let rows = alert.buttonRows
+                VStack(alignment: .trailing, spacing: 6) {
+                    ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                        HStack(spacing: 6) {
+                            if index == rows.count - 1 { nextRequestButton }
+                            Spacer(minLength: 0)
+                            ForEach(row) { button in
+                                AlertButtonView(button: button) { alerts.press(button) }
                             }
-                            .foregroundStyle(.primary.opacity(0.7))
-                            .padding(.horizontal, 8)
-                            .frame(height: 22)
-                            .background(Capsule().fill(.primary.opacity(0.1)))
-                            .contentShape(Capsule())
                         }
-                        .buttonStyle(.plain)
-                        .help(
-                            alerts.requestsWaiting == 1
-                                ? String(localized: "1 autre demande : voir la suivante")
-                                : String(localized: "\(alerts.requestsWaiting) autres demandes : voir la suivante"))
-                    }
-                    Spacer(minLength: 0)
-                    ForEach(alert.buttons) { button in
-                        AlertButtonView(button: button) { alerts.press(button) }
                     }
                 }
                 .scaleEffect(shown ? 1 : 0.9, anchor: .trailing)
@@ -60,6 +43,33 @@ struct AlertBannerView: View {
         }
         .onAppear { shown = true }
         .animation(.snappy(duration: 0.22), value: hovered || alerts.isEditing)
+    }
+
+    /// D'autres demandes attendent : leur nombre, et de quoi passer à la suivante.
+    @ViewBuilder
+    private var nextRequestButton: some View {
+        if alert.isPersistent, alerts.current?.id == alert.id, alerts.requestsWaiting > 0 {
+            Button {
+                alerts.showNextRequest()
+            } label: {
+                HStack(spacing: 3) {
+                    Text("+\(alerts.requestsWaiting)")
+                        .font(.system(size: 11, weight: .bold).monospacedDigit())
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 8, weight: .heavy))
+                }
+                .foregroundStyle(.primary.opacity(0.7))
+                .padding(.horizontal, 8)
+                .frame(height: 22)
+                .background(Capsule().fill(.primary.opacity(0.1)))
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .help(
+                alerts.requestsWaiting == 1
+                    ? String(localized: "1 autre demande : voir la suivante")
+                    : String(localized: "\(alerts.requestsWaiting) autres demandes : voir la suivante"))
+        }
     }
 
     /// Compteur de messages : bleu pour Messages, vert pour WhatsApp.
@@ -403,6 +413,7 @@ struct AlertButtonView: View {
     var body: some View {
         Button(action: action) {
             Text(button.label)
+                .lineLimit(1)
                 .font(.system(size: 11.5, weight: button.role == .primary ? .semibold : .medium))
                 .foregroundStyle(button.role == .destructive ? Color.red : button.role == .primary ? Color.white : Color.primary)
                 .padding(.horizontal, 12)

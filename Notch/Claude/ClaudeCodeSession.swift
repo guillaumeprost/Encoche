@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 
 struct ClaudeCodeSession: Identifiable, Equatable {
     enum State: Equatable {
@@ -162,12 +163,17 @@ struct ClaudeCodeSession: Identifiable, Equatable {
 }
 
 /// Demande de permission de Claude Code en attente de ta décision dans l'encoche.
+@Observable
 @MainActor
 final class PendingPermission: Identifiable {
     enum Decision: Equatable {
         case allow
         /// Réponse choisie à une question de Claude (outil « AskUserQuestion »).
         case answer(String)
+        /// Coche ou décoche une réponse d'une question à plusieurs réponses.
+        case toggle(String)
+        /// Valide les réponses cochées.
+        case submitAnswers
         /// Autoriser et ajouter la règle suggérée par Claude Code (plus de question la prochaine fois).
         case allowAlways
         case deny
@@ -190,21 +196,52 @@ final class PendingPermission: Identifiable {
     /// Paramètres de l'outil (pour y ajouter la réponse d'une question).
     let input: [String: Any]
     let reply: HookReply
-    var alertID: UUID?
+    @ObservationIgnored var alertID: UUID?
+    /// Questions de Claude, posées l'une après l'autre ; vide pour les autres demandes.
+    let questions: [ClaudeCodeMonitor.Question]
+    /// Réponses déjà données, par question.
+    private(set) var answers: [String: String] = [:]
+    /// Rang de la question affichée.
+    private(set) var questionIndex = 0
+    /// Réponses cochées de la question affichée.
+    private(set) var selection: [String] = []
     /// Pour vérifier dans la conversation si la demande a été tranchée ailleurs (app Claude, terminal).
-    var toolUseID: String?
+    @ObservationIgnored var toolUseID: String?
 
     init(
         sessionID: String, projectName: String, toolName: String, summary: String,
         suggestions: [[String: Any]], input: [String: Any] = [:], reply: HookReply
     ) {
         self.input = input
+        self.questions = toolName == "AskUserQuestion" ? ClaudeCodeMonitor.questions(in: input) : []
         self.sessionID = sessionID
         self.projectName = projectName
         self.toolName = toolName
         self.summary = summary
         self.suggestions = suggestions
         self.reply = reply
+    }
+
+    /// Question à laquelle répondre maintenant.
+    var currentQuestion: ClaudeCodeMonitor.Question? {
+        questions.indices.contains(questionIndex) ? questions[questionIndex] : nil
+    }
+
+    /// Retient la réponse à la question affichée et passe à la suivante.
+    func recordAnswer(_ answer: String) {
+        guard let question = currentQuestion else { return }
+        answers[question.text] = answer
+        questionIndex += 1
+        selection = []
+    }
+
+    func toggleSelection(_ label: String) {
+        if let index = selection.firstIndex(of: label) { selection.remove(at: index) } else { selection.append(label) }
+    }
+
+    /// Réponses cochées, dans l'ordre des choix, comme les écrit Claude Code (« A, B »).
+    var selectionText: String {
+        (currentQuestion?.options ?? []).filter(selection.contains).joined(separator: ", ")
     }
 
     /// Règles ajoutées par « Toujours » : celles suggérées par Claude Code, sinon une règle

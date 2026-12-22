@@ -33,8 +33,6 @@ final class SystemHealth {
 
     private static let healthyKey = "systemHealth.healthy"
 
-    var brokenCount: Int { checks.filter { $0.status == .broken }.count }
-
     /// Relit l'état de chaque mécanisme.
     func run() {
         checks = Self.probes(notificationAccess: notificationAccess())

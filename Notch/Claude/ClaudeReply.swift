@@ -4,9 +4,11 @@ import AppKit
 ///
 /// - Terminal et iTerm : le texte est tapé dans l'onglet de la session (retrouvé par son
 ///   terminal, `ttys…`), puis envoyé.
-/// - App Claude : la conversation de la session est ouverte, le texte écrit dans son champ par
-///   l'Accessibilité, puis envoyé ; un choix proposé (question, réponses) clique sur son bouton.
-/// - Autres apps (VS Code, Ghostty…) : rien ne permet de viser la bonne conversation à coup
+/// - Ghostty : pareil, sans changer de fenêtre (comme iTerm).
+/// - App Claude : la réponse part en arrière-plan (`ClaudeAppBackground`) ; à défaut, la conversation
+///   est ouverte au premier plan et le texte écrit dans son champ par l'Accessibilité.
+/// Une fois la réponse envoyée, l'app où tu étais repasse devant.
+/// - Autres apps (VS Code, Warp…) : rien ne permet de viser la bonne conversation à coup
 ///   sûr. L'app passe au premier plan et le texte est collé, sans l'envoyer.
 @MainActor
 enum ClaudeReply {
@@ -16,17 +18,30 @@ enum ClaudeReply {
         case failed(String)
     }
 
-    private static let terminalID = "com.apple.Terminal"
-    static let claudeAppID = "com.anthropic.claudefordesktop"
-    private nonisolated static let iTermID = "com.googlecode.iterm2"
+    private static let terminalID = SessionTerminal.terminal.bundleID
+    static let claudeAppID = AppPresence.claude
+    private nonisolated static let iTermID = SessionTerminal.iTerm.bundleID
+    private static let ghosttyID = SessionTerminal.ghostty.bundleID
 
     /// `sessionTitle` (titre de la session dans l'app Claude) permet d'y viser la bonne conversation.
-    /// `asChoice` : la réponse est un choix proposé (question, réponses) : dans l'app Claude, on
-    /// clique sur le bouton de ce libellé. Jamais pour un texte libre.
+    /// `cliID` : identifiant de la session, pour lui répondre sans mettre l'app Claude devant.
+    /// `asChoice` : la réponse est un choix proposé : dans l'app Claude, on clique sur le bouton de ce
+    /// libellé. Jamais pour un texte libre.
     /// `onlyIfCertain` (envoi automatique) : échoue au lieu de coller un texte que personne ne validera.
     static func send(
-        _ text: String, toProcess pid: pid_t, sessionTitle: String? = nil, asChoice: Bool = false,
+        _ text: String, toProcess pid: pid_t, sessionTitle: String? = nil, cliID: String? = nil, asChoice: Bool = false,
         onlyIfCertain: Bool = false
+    ) async -> Outcome {
+        let front = NSWorkspace.shared.frontmostApplication
+        let outcome = await deliver(
+            text, toProcess: pid, sessionTitle: sessionTitle, cliID: cliID, asChoice: asChoice, onlyIfCertain: onlyIfCertain)
+        // Collé sans être envoyé : tu dois encore valider, l'app reste devant.
+        if case .sent = outcome { await ClaudeAppBackground.giveBackFocus(to: front) }
+        return outcome
+    }
+
+    private static func deliver(
+        _ text: String, toProcess pid: pid_t, sessionTitle: String?, cliID: String?, asChoice: Bool, onlyIfCertain: Bool
     ) async -> Outcome {
         let message = sanitized(text)
         guard !message.isEmpty else { return .failed(String(localized: "Message vide")) }
@@ -34,10 +49,12 @@ enum ClaudeReply {
         let appName = app.localizedName ?? String(localized: "l'app")
         let tty = ProcessOwner.ttyPath(of: pid)
 
-        // App Claude : si la réponse correspond à un bouton affiché (question, réponses proposées),
-        // on clique dessus, exactement comme à la main.
-        if asChoice, app.bundleIdentifier == claudeAppID,
-            await Task.detached(operation: { pressButton(labeled: message, inAppWith: pid_t(app.processIdentifier)) }).value
+        // App Claude : en arrière-plan, dans la conversation reconnue à son identifiant.
+        if app.bundleIdentifier == claudeAppID, let cliID,
+            let localID = await Task.detached(operation: { ClaudeAppSessions.localID(forCLISession: cliID) }).value,
+            await ClaudeAppBackground.send(
+                message, to: localID, title: sessionTitle, asChoice: asChoice, keepingDraft: !onlyIfCertain,
+                inAppWith: app.processIdentifier)
         {
             return .sent(app: appName)
         }
@@ -54,6 +71,18 @@ enum ClaudeReply {
                 """)
             return await AppleScriptRunner.run(script, cached: false)?.stringValue == "ok"
                 ? .sent(app: appName) : .failed(String(localized: "Onglet iTerm introuvable"))
+
+        case (ghosttyID, let tty?):
+            // Ghostty écrit aussi dans la session, sans changer de fenêtre.
+            let script = SessionTerminal.ghosttyScript(
+                tty: tty,
+                """
+                input text "\(AppleScriptRunner.escape(message))" to t
+                delay 0.25
+                send key "enter" to t
+                """)
+            return await AppleScriptRunner.run(script, cached: false)?.stringValue == "ok"
+                ? .sent(app: appName) : .failed(String(localized: "Onglet Ghostty introuvable"))
 
         case (terminalID, let tty?):
             // Terminal : on affiche le bon onglet, puis on colle et on valide.
@@ -80,6 +109,8 @@ enum ClaudeReply {
             }
             try? await Task.sleep(for: .milliseconds(200))
             AX.press(key: 36, flags: [], to: appPID) // Entrée
+            // Que l'app prenne la touche avant de rendre la main.
+            try? await Task.sleep(for: .milliseconds(300))
             return .sent(app: appName)
 
         default:
@@ -91,7 +122,7 @@ enum ClaudeReply {
         }
     }
 
-    /// Interrompt la session, comme Échap dans Claude Code : envoyé dans son onglet (iTerm,
+    /// Interrompt la session, comme Échap dans Claude Code : envoyé dans son onglet (iTerm, Ghostty,
     /// Terminal), sinon à son app (app Claude, autres terminaux) mise au premier plan.
     static func interrupt(process pid: pid_t, sessionTitle: String? = nil) async -> Outcome {
         guard let app = ProcessOwner.app(of: pid) else { return .failed(String(localized: "Session introuvable")) }
@@ -104,6 +135,10 @@ enum ClaudeReply {
             let script = iTermScript(tty: tty, "tell s to write text (ASCII character 27) newline no")
             return await AppleScriptRunner.run(script, cached: false)?.stringValue == "ok"
                 ? .sent(app: appName) : .failed(String(localized: "Onglet iTerm introuvable"))
+        case (ghosttyID, let tty?):
+            let script = SessionTerminal.ghosttyScript(tty: tty, "send key \"escape\" to t")
+            return await AppleScriptRunner.run(script, cached: false)?.stringValue == "ok"
+                ? .sent(app: appName) : .failed(String(localized: "Onglet Ghostty introuvable"))
         case (terminalID, let tty?):
             guard await selectTerminalTab(tty: tty) else { return .failed(String(localized: "Onglet Terminal introuvable")) }
             try? await Task.sleep(for: .milliseconds(250))
@@ -161,6 +196,16 @@ enum ClaudeReply {
                 """
             return await AppleScriptRunner.run(script, cached: false)?.stringValue == "ok"
                 ? .pasted(app: appName) : .failed(String(localized: "Onglet iTerm introuvable"))
+
+        case (ghosttyID, let tty?):
+            let script = SessionTerminal.ghosttyScript(
+                tty: tty,
+                """
+                focus t
+                input text "\(AppleScriptRunner.escape(paths))" to t
+                """)
+            return await AppleScriptRunner.run(script, cached: false)?.stringValue == "ok"
+                ? .pasted(app: appName) : .failed(String(localized: "Onglet Ghostty introuvable"))
 
         case (claudeAppID, _):
             // Sa conversation à l'écran, puis les fichiers collés dans son champ : des pièces jointes.
@@ -231,6 +276,9 @@ enum ClaudeReply {
                 return "missing"
                 """
             if await AppleScriptRunner.run(script, cached: false)?.stringValue == "ok" { return true }
+        case (ghosttyID, let tty?):
+            let script = SessionTerminal.ghosttyScript(tty: tty, "focus t")
+            if await AppleScriptRunner.run(script, cached: false)?.stringValue == "ok" { return true }
         case (claudeAppID, _):
             // Lien de l'app vers la conversation de la session : elle s'ouvre directement dessus.
             if let cliID,
@@ -269,7 +317,6 @@ enum ClaudeReply {
         }
     }
 
-    /// Commande shell qui ouvre Claude Code dans ce dossier avec ce premier message.
     /// Script iTerm qui lance `commands` (avec `s`, la session) dans la session de ce terminal.
     /// Il renvoie « ok » s'il l'a trouvée, « missing » sinon.
     nonisolated static func iTermScript(tty: String, _ commands: String) -> String {
@@ -310,6 +357,7 @@ enum ClaudeReply {
         return await AppleScriptRunner.run(script, cached: false)?.stringValue == "ok"
     }
 
+    /// Commande shell qui ouvre Claude Code dans ce dossier avec ce premier message.
     nonisolated static func sessionCommand(prompt: String, in cwd: String, cli: URL?) -> String {
         func quoted(_ text: String) -> String { "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'" }
         let claude = cli.map { quoted($0.path) } ?? "claude"
@@ -317,31 +365,54 @@ enum ClaudeReply {
         return "cd \(quoted(cwd)) && \(claude)" + (message.isEmpty ? "" : " \(quoted(message))")
     }
 
-    /// Démarre une session Claude Code dans un nouvel onglet : iTerm s'il est ouvert, sinon Terminal.
-    static func startCodeSession(_ prompt: String, in cwd: String, cli: URL?) async -> Outcome {
+    /// Démarre une session Claude Code dans un nouvel onglet de ce terminal. Warp ne lance pas de
+    /// commande à notre place : elle y est collée, à valider avec Entrée.
+    static func startCodeSession(_ prompt: String, in cwd: String, cli: URL?, terminal: SessionTerminal) async -> Outcome {
         guard FileManager.default.fileExists(atPath: cwd) else { return .failed(String(localized: "Dossier introuvable")) }
-        let command = AppleScriptRunner.escape(sessionCommand(prompt: prompt, in: cwd, cli: cli))
-        let useITerm = !NSRunningApplication.runningApplications(withBundleIdentifier: iTermID).isEmpty
-        let script =
-            useITerm
-            ? """
-            tell application id "\(iTermID)"
-                activate
-                set w to (create window with default profile)
-                tell current session of w to write text "\(command)"
-            end tell
-            return "ok"
-            """
-            : """
-            tell application id "\(terminalID)"
-                activate
-                do script "\(command)"
-            end tell
-            return "ok"
-            """
-        let app = useITerm ? "iTerm" : "Terminal"
-        return await AppleScriptRunner.run(script, cached: false)?.stringValue == "ok"
-            ? .sent(app: app) : .failed(String(localized: "Impossible d'ouvrir \(app)"))
+        let command = sessionCommand(prompt: prompt, in: cwd, cli: cli)
+        let failure = Outcome.failed(String(localized: "Impossible d'ouvrir \(terminal.name)"))
+        let script: String
+        switch terminal {
+        case .terminal:
+            script = """
+                tell application id "\(terminalID)"
+                    activate
+                    do script "\(AppleScriptRunner.escape(command))"
+                end tell
+                return "ok"
+                """
+        case .iTerm:
+            script = """
+                tell application id "\(iTermID)"
+                    activate
+                    set w to (create window with default profile)
+                    tell current session of w to write text "\(AppleScriptRunner.escape(command))"
+                end tell
+                return "ok"
+                """
+        case .ghostty:
+            // Fermé, il met plus de temps à démarrer que le délai laissé à un script.
+            guard await launch(terminal) else { return failure }
+            script = SessionTerminal.ghosttyLaunchScript(command: command)
+        case .warp:
+            guard await launch(terminal), let url = SessionTerminal.warpURL(cwd: cwd),
+                let app = try? await NSWorkspace.shared.open(url, configuration: .init())
+            else { return failure }
+            try? await Task.sleep(for: .seconds(1.5))
+            await paste(command, thenReturn: false, to: app.processIdentifier)
+            return .pasted(app: terminal.name)
+        }
+        return await AppleScriptRunner.run(script, cached: false)?.stringValue == "ok" ? .sent(app: terminal.name) : failure
+    }
+
+    /// Ouvre le terminal s'il est fermé, et lui laisse le temps de démarrer.
+    private static func launch(_ terminal: SessionTerminal) async -> Bool {
+        guard NSRunningApplication.runningApplications(withBundleIdentifier: terminal.bundleID).isEmpty else { return true }
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: terminal.bundleID),
+            (try? await NSWorkspace.shared.openApplication(at: url, configuration: .init())) != nil
+        else { return false }
+        try? await Task.sleep(for: .seconds(2))
+        return true
     }
 
     /// Démarre une nouvelle conversation dans l'app Claude, en mode Chat (pas Code), avec ce message.
@@ -422,42 +493,7 @@ enum ClaudeReply {
         ProcessOwner.app(of: pid)?.bundleIdentifier == claudeAppID
     }
 
-    // MARK: - Boutons de l'app Claude
-
-    /// Clique sur le bouton de ce libellé dans l'app Claude (le plus récent s'il y en a plusieurs).
-    /// L'app (Electron) n'expose son contenu à l'Accessibilité qu'une fois qu'on le lui demande :
-    /// on l'active, puis on réessaie un court instant.
-    nonisolated static func pressButton(labeled label: String, inAppWith appPID: pid_t) -> Bool {
-        guard AXIsProcessTrusted() else { return false }
-        let app = AX.app(appPID, manual: true)
-        for _ in 0..<8 {
-            let matches = AX.elements(app, kAXWindowsAttribute).flatMap { window in
-                AX.collect(in: window, maxDepth: 60) { element in
-                    let role = AX.role(element)
-                    guard role == "AXButton" || role == "AXCheckBox" else { return false }
-                    return matchesChoice(role: role, title: AX.label(of: element), label: label)
-                }
-            }
-            if let match = matches.last {
-                guard AX.press(match) else { return false }
-                // Une réponse de question est une case à cocher : on valide ensuite avec « Envoyer ».
-                if AX.role(match) == "AXCheckBox" {
-                    Thread.sleep(forTimeInterval: 0.15)
-                    guard let send = submitButton(near: match) else { return false }
-                    return AX.press(send)
-                }
-                return true
-            }
-            Thread.sleep(forTimeInterval: 0.25)
-        }
-        return false
-    }
-
-    /// Le contrôle correspond-il au choix ? Bouton : libellé exact. Case de question :
-    /// « libellé description », le libellé suffit.
-    nonisolated static func matchesChoice(role: String?, title: String, label: String) -> Bool {
-        role == "AXCheckBox" ? title == label || title.hasPrefix(label + " ") : title == label
-    }
+    // MARK: - Conversation dans l'app Claude
 
     /// Écrit le texte dans le champ de saisie de la conversation de la session (app Claude).
     /// `keepingDraft: false` : renonce s'il y a déjà un brouillon, plutôt que de l'envoyer avec le texte.
@@ -510,7 +546,11 @@ enum ClaudeReply {
                 let entry = AX.first(
                     in: window,
                     where: {
-                        AX.role($0) == "AXButton" && AX.string($0, kAXTitleAttribute) == title
+                        // Lien « titre statut » ; bouton au titre exact dans les anciennes versions.
+                        let role = AX.role($0)
+                        return (role == "AXButton" && AX.label(of: $0) == title)
+                            || (role == "AXLink" && AX.label(of: $0).hasPrefix(title)
+                                && AX.first(in: $0, maxDepth: 6) { AX.string($0, kAXValueAttribute) == title } != nil)
                     })
             {
                 AX.press(entry)
@@ -525,30 +565,8 @@ enum ClaudeReply {
         shown == title || shown.hasPrefix(title + " - ")
     }
 
-    /// Bouton « Envoyer » de la question qui contient cette case.
-    private nonisolated static func submitButton(near element: AXUIElement) -> AXUIElement? {
-        let titles: Set<String> = ["Envoyer", "Submit", "Send"]
-        var ancestor = element
-        for _ in 0..<5 {
-            guard let parent = AX.element(ancestor, kAXParentAttribute) else { return nil }
-            ancestor = parent
-            if let send = AX.first(
-                in: ancestor, maxDepth: 6,
-                where: {
-                    AX.role($0) == "AXButton" && titles.contains(AX.label(of: $0))
-                })
-            {
-                return send
-            }
-        }
-        return nil
-    }
-
     // MARK: - Clavier
 
-    /// Colle le texte avec ⌘V (le presse-papier est rétabli juste après), puis Entrée si demandé.
-    /// Les touches sont envoyées à l'app visée (`pid`) : l'encoche, où l'on vient de taper,
-    /// garde sinon le clavier et les recevrait.
     /// Colle des fichiers (comme un ⌘V après les avoir copiés dans le Finder), presse-papier rétabli ensuite.
     private static func paste(files urls: [URL], to pid: pid_t) async {
         await withTemporaryPasteboard {
@@ -582,42 +600,30 @@ enum ClaudeReply {
         if !restored.isEmpty { pasteboard.writeObjects(restored) }
     }
 
+    /// Colle le texte avec ⌘V (le presse-papier est rétabli juste après), puis Entrée si demandé.
+    /// Les touches sont envoyées à l'app visée (`pid`) : l'encoche, où l'on vient de taper,
+    /// garde sinon le clavier et les recevrait.
     private static func paste(_ text: String, thenReturn: Bool, to pid: pid_t) async {
-        let pasteboard = NSPasteboard.general
-        let saved =
-            pasteboard.pasteboardItems?.map { item in
-                item.types.reduce(into: [NSPasteboard.PasteboardType: Data]()) { result, type in
-                    result[type] = item.data(forType: type)
-                }
-            } ?? []
-
-        pasteboard.clearContents()
-        let item = NSPasteboardItem()
-        item.setString(text, forType: .string)
-        // Ignoré par l'historique du presse-papier d'Encoche.
-        item.setString("", forType: .init("org.nspasteboard.ConcealedType"))
-        pasteboard.writeObjects([item])
-
-        AX.press(key: 9, flags: .maskCommand, to: pid) // V
-        try? await Task.sleep(for: .milliseconds(300))
-        if thenReturn { AX.press(key: 36, flags: [], to: pid) } // Entrée
-
-        try? await Task.sleep(for: .milliseconds(400))
-        pasteboard.clearContents()
-        let restored = saved.map { types in
+        await withTemporaryPasteboard {
             let item = NSPasteboardItem()
-            for (type, data) in types { item.setData(data, forType: type) }
-            return item
+            item.setString(text, forType: .string)
+            // Ignoré par l'historique du presse-papier d'Encoche.
+            item.setString("", forType: .init("org.nspasteboard.ConcealedType"))
+            NSPasteboard.general.writeObjects([item])
+
+            AX.press(key: 9, flags: .maskCommand, to: pid) // V
+            try? await Task.sleep(for: .milliseconds(300))
+            if thenReturn { AX.press(key: 36, flags: [], to: pid) } // Entrée
+            try? await Task.sleep(for: .milliseconds(100))
         }
-        if !restored.isEmpty { pasteboard.writeObjects(restored) }
     }
 
     // MARK: - Outils
 
-    /// Message sur une ligne : un retour à la ligne l'enverrait trop tôt dans un terminal.
+    /// Message sur une ligne : un retour à la ligne l'enverrait trop tôt dans un terminal, et un
+    /// caractère de contrôle (⌃C, Échap…) y serait exécuté au lieu d'être écrit.
     nonisolated static func sanitized(_ text: String) -> String {
-        text.replacingOccurrences(of: "\r", with: " ")
-            .replacingOccurrences(of: "\n", with: " ")
+        String(String.UnicodeScalarView(text.unicodeScalars.map { $0.properties.generalCategory == .control ? " " : $0 }))
             .trimmingCharacters(in: .whitespaces)
     }
 }

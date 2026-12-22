@@ -182,18 +182,12 @@ final class ClaudeAsk {
         needsLogin = false
     }
 
-    private func run(_ text: String, cli: URL, files: [URL]) async {
+    /// La commande `claude`, prête à lancer, et sa sortie.
+    private nonisolated static func makeProcess(_ cli: URL, _ arguments: [String]) -> (Process, Pipe) {
         let process = Process()
         process.executableURL = cli
-        process.currentDirectoryURL = Self.workingDirectory
-        process.arguments =
-            [
-                "-p", text,
-                "--output-format", "stream-json",
-                "--verbose",
-                "--include-partial-messages",
-                "--system-prompt", Self.systemPrompt,
-            ] + Self.toolArguments(for: files) + (sessionID.map { ["--resume", $0] } ?? [])
+        process.currentDirectoryURL = workingDirectory
+        process.arguments = arguments
         // Une app lancée depuis le Finder n'a qu'un PATH minimal.
         var environment = ProcessInfo.processInfo.environment
         environment["PATH"] = [
@@ -201,11 +195,23 @@ final class ClaudeAsk {
             "/usr/bin", "/bin", environment["PATH"] ?? "",
         ].joined(separator: ":")
         process.environment = environment
-
         let stdout = Pipe()
         process.standardOutput = stdout
         process.standardError = FileHandle.nullDevice
         process.standardInput = FileHandle.nullDevice
+        return (process, stdout)
+    }
+
+    private func run(_ text: String, cli: URL, files: [URL]) async {
+        let (process, stdout) = Self.makeProcess(
+            cli,
+            [
+                "-p", text,
+                "--output-format", "stream-json",
+                "--verbose",
+                "--include-partial-messages",
+                "--system-prompt", Self.systemPrompt,
+            ] + Self.toolArguments(for: files) + (sessionID.map { ["--resume", $0] } ?? []))
 
         // Remplacée entre-temps par une autre question : on ne lance rien.
         guard !Task.isCancelled else { return }
@@ -240,20 +246,7 @@ final class ClaudeAsk {
         guard let cli = defaultCLI else {
             throw CompletionError(message: String(localized: "Claude Code est introuvable : installe-le pour utiliser Claude."))
         }
-        let process = Process()
-        process.executableURL = cli
-        process.currentDirectoryURL = workingDirectory
-        process.arguments = ["-p", prompt, "--output-format", "json", "--tools", ""]
-        var environment = ProcessInfo.processInfo.environment
-        environment["PATH"] = [
-            cli.deletingLastPathComponent().path, "/opt/homebrew/bin", "/usr/local/bin",
-            "/usr/bin", "/bin", environment["PATH"] ?? "",
-        ].joined(separator: ":")
-        process.environment = environment
-        let stdout = Pipe()
-        process.standardOutput = stdout
-        process.standardError = FileHandle.nullDevice
-        process.standardInput = FileHandle.nullDevice
+        let (process, stdout) = makeProcess(cli, ["-p", prompt, "--output-format", "json", "--tools", ""])
         do {
             try process.run()
         } catch {

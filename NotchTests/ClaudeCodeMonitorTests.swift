@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import Testing
 
 @testable import Encoche
@@ -13,6 +14,7 @@ struct ClaudeCodeMonitorTests {
         monitor = ClaudeCodeMonitor(listens: false)
         monitor.alerts = alerts
         monitor.isSessionAppInFront = { _ in false }
+        monitor.isConversationShown = { _, _ in true }
     }
 
     private func send(_ name: String, session: String = "s1", cwd: String = "/p/Encoche", _ extra: [String: Any] = [:]) {
@@ -189,6 +191,94 @@ struct ClaudeCodeMonitorTests {
         monitor.decide(permission, .terminal)
         #expect(monitor.permissions.isEmpty)
         #expect(state() == .waiting)
+    }
+
+    // MARK: - Questions
+
+    private static let twoQuestions: [String: Any] = [
+        "questions": [
+            ["question": "Laquelle ?", "options": [["label": "A"], ["label": "B"]]],
+            ["question": "Lesquelles ?", "multiSelect": true, "options": [["label": "C"], ["label": "D"], ["label": "E"]]],
+        ]
+    ]
+
+    private func press(_ label: String) throws {
+        alerts.press(try #require(alerts.current?.buttons.first { $0.label == label }))
+    }
+
+    /// La réponse choisie dans la notification arrive à Claude Code par le hook, sans passer par son app.
+    @Test func answersReachClaudeCodeThroughTheHook() async throws {
+        let listener = try NWListener(using: .tcp, on: .any)
+        let monitor = self.monitor
+        listener.newConnectionHandler = { connection in
+            MainActor.assumeIsolated {
+                connection.start(queue: .main)
+                monitor.handlePermission(
+                    [
+                        "session_id": "s1", "cwd": "/p/Encoche", "tool_name": "AskUserQuestion", "tool_input": Self.twoQuestions,
+                    ], reply: HookReply(connection: connection))
+            }
+        }
+        listener.start(queue: .main)
+        defer { listener.cancel() }
+        for _ in 0..<100 where (listener.port?.rawValue ?? 0) == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        let port = try #require(listener.port).rawValue
+        let url = try #require(URL(string: "http://127.0.0.1:\(port)/"))
+        async let response = URLSession.shared.data(from: url)
+        for _ in 0..<200 where alerts.current == nil { try await Task.sleep(for: .milliseconds(10)) }
+
+        #expect(alerts.current?.body == "Laquelle ?")
+        #expect(alerts.current?.source == "1/2")
+        try press("B")
+        // Question suivante, dans la même notification.
+        #expect(alerts.current?.body == "Lesquelles ?")
+        #expect(alerts.current?.buttons.map(\.label) == ["Autre…", "C", "D", "E"])
+        try press("E")
+        try press("C")
+        #expect(alerts.current?.buttons.map(\.label) == ["Autre…", "✓ C", "D", "✓ E", "Valider"])
+        #expect(monitor.permissions.count == 1)
+        try press("Valider")
+        #expect(alerts.current == nil)
+        #expect(monitor.permissions.isEmpty)
+        #expect(state() == .working)
+
+        let data = try await response.0
+        let json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let decision = try #require((json["hookSpecificOutput"] as? [String: Any])?["decision"] as? [String: Any])
+        #expect(decision["behavior"] as? String == "allow")
+        let input = try #require(decision["updatedInput"] as? [String: Any])
+        #expect(input["answers"] as? [String: String] == ["Laquelle ?": "B", "Lesquelles ?": "C, E"])
+        #expect((input["questions"] as? [Any])?.count == 2)
+    }
+
+    /// L'app Claude est devant, mais sur une autre conversation : la question s'affiche.
+    @Test func questionShowsWhenAnotherConversationIsOnScreen() async throws {
+        monitor.isSessionAppInFront = { _ in true }
+        monitor.isConversationShown = { _, _ in false }
+        askPermission("AskUserQuestion", input: Self.twoQuestions)
+        try await waitForAlert()
+        #expect(alerts.current?.body == "Laquelle ?")
+    }
+
+    /// Sa conversation est à l'écran : pas de doublon, jusqu'à ce que tu la quittes.
+    @Test func questionOnScreenShowsOnceYouLeave() async throws {
+        monitor.isSessionAppInFront = { _ in true }
+        askPermission("AskUserQuestion", input: Self.twoQuestions)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(alerts.current == nil)
+        monitor.isSessionAppInFront = { _ in false }
+        for _ in 0..<150 where alerts.current == nil { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(alerts.current?.body == "Laquelle ?")
+    }
+
+    @Test func longAnswersWrapOntoSeveralRows() {
+        var alert = NotchAlert(icon: .symbol("x", .blue), source: "", title: "")
+        alert.buttons = ["Autre…", "A", "B"].map { .init(label: $0, role: .normal) {} }
+        #expect(alert.buttonRows.count == 1)
+        alert.buttons = ["Autre…", "Refaire toute la page d'accueil", "Garder la version actuelle", "Attendre la prochaine version"]
+            .map { .init(label: $0, role: .normal) {} }
+        #expect(alert.buttonRows.count > 1)
+        #expect(alert.buttonRows.flatMap { $0 }.map(\.id) == alert.buttons.map(\.id))
     }
 
     // MARK: - Sessions sans nouvelles
@@ -416,13 +506,4 @@ struct ClaudeAlertsTests {
         #expect(alert.buttons.map(\.label) == ["Refuser", "Terminal", "Toujours", "Autoriser"])
         #expect(alert.body == "npm test\nToujours : Bash(npm test:*)")
     }
-
-    @Test func multipleQuestionsStayInTheTerminal() {
-        let permission = PendingPermission(
-            sessionID: "s", projectName: "Encoche", toolName: "AskUserQuestion", summary: "", suggestions: [],
-            input: ["questions": [["question": "1", "options": [["label": "A"]]], ["question": "2", "options": [["label": "B"]]]]],
-            reply: testReply())
-        #expect(ClaudeAlerts.question(permission, decide: { _ in }, focus: {}) == nil)
-    }
-
 }

@@ -31,10 +31,10 @@ enum ClaudeHooksInstaller {
     static let command =
         "curl -s -m 1 -X POST -H 'Content-Type: application/json' \(pidHeader) --data-binary @- http://\(marker) >/dev/null 2>&1 || true"
 
-    /// Demande de permission : on attend ta réponse dans l'encoche (5 min max) et on renvoie
+    /// Demande de permission : on attend ta réponse dans l'encoche (1 h max) et on renvoie
     /// la décision sur stdout. Sans réponse, ou si l'app n'est pas lancée, rien n'est écrit :
     /// Claude Code garde son fonctionnement habituel.
-    static let permissionTimeout = 300
+    static let permissionTimeout = 3600
     static let permissionCommand =
         "curl -s -m \(permissionTimeout - 10) -X POST -H 'Content-Type: application/json' \(pidHeader) --data-binary @- "
         + "http://127.0.0.1:\(HookServer.port)\(HookServer.permissionPath) 2>/dev/null || true"

@@ -27,6 +27,11 @@ enum AX {
         value(element, name) as? Bool ?? false
     }
 
+    /// Adresse d'une page web.
+    nonisolated static func url(_ element: AXUIElement) -> URL? {
+        value(element, kAXURLAttribute) as? URL
+    }
+
     nonisolated static func children(_ element: AXUIElement) -> [AXUIElement] {
         elements(element, kAXChildrenAttribute)
     }

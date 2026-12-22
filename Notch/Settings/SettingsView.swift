@@ -124,6 +124,11 @@ struct SettingsView: View {
                     Toggle("Reprendre après la limite d'utilisation", isOn: $settings.resumeAfterQuota)
                     Toggle("Alerte si deux sessions modifient le même fichier", isOn: $settings.conflictAlerts)
                     Toggle("Suivre la PR de chaque session (CI, commentaires)", isOn: $settings.claudePRWatch)
+                    Picker("Terminal des nouvelles sessions", selection: $settings.sessionTerminal) {
+                        Text("Celui qui est ouvert").tag(SessionTerminal?.none)
+                        ForEach(SessionTerminal.installed) { Text($0.name).tag(SessionTerminal?.some($0)) }
+                    }
+                    .help("Dans Warp, la commande est collée : valide-la avec Entrée.")
                     Toggle("Journal en fin de journée", isOn: $settings.claudeJournal)
                     Stepper("À partir de \(settings.claudeJournalHour) h", value: $settings.claudeJournalHour, in: 12...23)
                         .disabled(!settings.claudeJournal)
@@ -244,6 +249,10 @@ struct SettingsView: View {
                 } header: {
                     Text("Claude")
                 }
+
+                HomeColumnsSettingsSection()
+
+                HomeStackSettingsSection()
 
                 ClickUpSettingsSection()
 
@@ -534,7 +543,7 @@ private struct PermissionRow: View {
     }
 }
 
-private struct StatusLabel: View {
+struct StatusLabel: View {
     let granted: Bool
     let text: String
 

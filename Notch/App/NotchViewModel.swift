@@ -18,6 +18,8 @@ final class NotchViewModel {
     var showsAlert = false
     /// La notification affichée porte des boutons (demande de permission).
     var alertHasButtons = false
+    /// Rangées de boutons en plus de la première (réponses longues).
+    var alertExtraButtonRows = 0
     /// Notification survolée dont le texte est long : elle se déplie pour l'afficher en entier.
     var alertExpanded = false
     /// Hauteur du champ de réponse (et des réponses rapides) de la notification, 0 s'il est masqué.
@@ -28,7 +30,7 @@ final class NotchViewModel {
     var showsHUD = false
     /// Ligne en direct sous l'encoche repliée : paroles (karaoké) ou ce que fait Claude.
     var showsLiveLine = false
-    /// Colonnes de l'accueil (musique, calendrier, rappels, ClickUp) selon les apps ouvertes.
+    /// Colonnes de l'accueil, selon les réglages et les apps ouvertes.
     var homeColumns = HomeColumns()
     /// Largeur dont la barre du haut a besoin (onglets, puces, actions), mesurée à l'affichage ;
     /// `nil` tant qu'elle ne s'est jamais affichée sur cet écran.
@@ -61,7 +63,7 @@ final class NotchViewModel {
     /// taillée pour lui, une encoche plus large serait coupée des deux côtés.
     static var maxOpenBodyWidth: CGFloat { expandedBodyWidth + maxExtraWidth }
     static let expandedContentHeight: CGFloat = 136
-    /// Hauteur en plus pour l'accueil, qui porte le champ Claude sous la musique et le calendrier.
+    /// Hauteur en plus pour l'accueil, qui porte le champ Claude et les raccourcis favoris sous ses colonnes.
     static let homeExtraHeight: CGFloat = 42
     static let calendarExtraHeight: CGFloat = 96
     static let claudeExtraHeight: CGFloat = 110
@@ -73,14 +75,14 @@ final class NotchViewModel {
 
     /// Largeur ajoutée à l'encoche ouverte selon l'onglet ; pour l'accueil, celle de ses colonnes.
     private func extraWidth(for tab: NotchTab) -> CGFloat {
-        guard tab == .home, !homeColumns.isEmpty else { return 0 }
+        guard tab == .home else { return 0 }
         return homeColumns.contentWidth + Self.contentPadding - Self.expandedBodyWidth
     }
 
     /// Hauteur ajoutée à l'encoche ouverte selon l'onglet.
     private func extraHeight(for tab: NotchTab) -> CGFloat {
         switch tab {
-        case .home: return homeColumns.claudeField ? Self.homeExtraHeight : 0
+        case .home: return homeColumns.hasBottomRow ? Self.homeExtraHeight : 0
         case .calendar, .music, .reminders, .clickUp: return Self.calendarExtraHeight
         case .claude: return Self.claudeExtraHeight
         default: return 0
@@ -122,6 +124,7 @@ final class NotchViewModel {
             bodyWidth = max(alertHasButtons ? 440 : Self.alertBodyWidth, notchSize.width + 2 * activitySlotWidth)
             height =
                 notchSize.height + Self.alertContentHeight + (alertHasButtons ? Self.alertButtonsHeight : 0)
+                + CGFloat(alertExtraButtonRows) * NotchAlert.buttonRowHeight
                 + (alertExpanded ? Self.alertExpandedExtraHeight : 0)
                 + alertReplyHeight + alertMediaHeight
         } else if showsHUD {

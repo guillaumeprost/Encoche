@@ -18,7 +18,7 @@ Encoche lives in your screen's notch. Black at the top to blend in with the Mac'
 ## Features
 
 ### In the open notch
-- **Home**: the current track with its controls, today's agenda, and a field to ask Claude a question.
+- **Home**: the current track with its controls, today's agenda, the **Up next** stack and a field to ask Claude a question. You can reorder the columns, and up to 4 favorite shortcuts show at the bottom. Up next gathers what needs your attention: messages (iMessage, WhatsApp, Messenger), mail, a meeting about to start, Claude waiting, PRs, Sentry issues, reminders and ClickUp tasks. An item can be put off until **later** (1 hour or tomorrow morning), and a PR or Sentry issue handed over to **Claude Code**.
 - **Calendar**: the month on the left, the chosen day's agenda on the right, with buttons to join video calls.
 - **Reminders**: today's and overdue reminders, ready to tick off right in the notch.
 - **Music**: the player (Music, Spotify, and also YouTube in the browser, Deezer, Podcasts…), and your choice of **synced lyrics** (the line being sung is highlighted, and a click jumps to it) or Music's **Up Next queue**. Albums that have one show their Apple Music **animated cover art**. The microphone button turns on **karaoke mode**: the line being sung appears under the closed notch.
@@ -99,22 +99,25 @@ Encoche guides you through each one. Their status is visible in its settings.
 | **Accessibility** | Volume and brightness keys, reading and hiding macOS banners, reading the Music queue, turning off the camera or leaving a Meet call, pasting a reply into a Claude session |
 | **Calendar** | The agenda and meeting reminders |
 | **Reminders** | Today's reminders, to tick off |
-| **Automation** (Music, Spotify, Terminal, iTerm) | Controlling music, sending a reply to a Claude session in its terminal |
+| **Automation** (Music, Spotify, Terminal, iTerm, Ghostty) | Controlling music, sending a reply to a Claude session in its terminal |
 | **Bluetooth** | Announcing device connections |
 
 ### Claude Code hooks
 
 In **Settings → Claude → Install hooks**, Encoche adds its hooks to `~/.claude/settings.json`. A backup is made in `settings.json.notch-backup`. The hooks send session events to Encoche locally (`127.0.0.1:47823`). Nothing leaves the Mac.
 
-To reply to a session: in Terminal or iTerm, the reply is typed and sent in the right tab. In the Claude app or an editor, it's pasted and waits for you to press Return, because the right conversation can't be targeted with certainty.
+To reply to a session: in Terminal, iTerm or Ghostty, the reply is typed and sent in the right tab. In Warp, which can't be scripted, it's pasted: press Return to send it. In the Claude app, it's sent in the background to the right conversation, without leaving what you're doing; if that fails, the app opens on the conversation. In an editor, it's pasted and waits for you to press Return, because the right conversation can't be targeted with certainty.
 
 ### Online services
 
-Three features query a public service, with no account or key:
+Four features query a public service, with no account or key:
 
 - **Lyrics**: [LRCLIB](https://lrclib.net) receives the track's title, artist, album and duration.
 - **Rest of the album** (when the Music queue isn't readable): Apple's iTunes search receives the title, artist and album.
 - **Updates** (once a day, can be turned off): the GitHub API is read to find the latest published version. Nothing is sent.
+- **Weather** (if you pick a city): [Open-Meteo](https://open-meteo.com) receives the name you search for, then the city's coordinates.
+
+**Sentry** (optional) is read with your personal token, kept in the keychain.
 
 Pull request tracking goes through your `gh` command, with your GitHub login: nothing leaves the Mac through Encoche itself.
 

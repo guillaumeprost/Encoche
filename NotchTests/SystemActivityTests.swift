@@ -42,11 +42,8 @@ struct HomeColumnsTests {
     }
 
     @Test func shrinksWithTheClosedApps() {
-        #expect(HomeColumns(music: true, calendar: false, stack: false).contentWidth == HomeColumns.musicWidth)
+        #expect(HomeColumns(music: true, calendar: false).contentWidth == 310 + 220 + HomeColumns.separatorWidth)
         #expect(HomeColumns(music: false, calendar: false).contentWidth == HomeColumns.stackWidth)
-        let none = HomeColumns(music: false, calendar: false, stack: false)
-        #expect(none.isEmpty)
-        #expect(none.contentWidth == 0)
     }
 }
 

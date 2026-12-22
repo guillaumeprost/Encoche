@@ -18,7 +18,7 @@ Encoche vit dans l'encoche de l'écran. Noire en haut pour se fondre avec celle 
 ## Fonctionnalités
 
 ### Dans l'encoche ouverte
-- **Accueil** : le morceau en cours avec ses commandes, l'agenda du jour, et un champ pour poser une question à Claude.
+- **Accueil** : le morceau en cours avec ses commandes, l'agenda du jour, la pile **À suivre** et un champ pour poser une question à Claude. L'ordre des colonnes se règle, et jusqu'à 4 raccourcis favoris s'affichent en bas. « À suivre » réunit ce qui demande ton attention : messages (iMessage, WhatsApp, Messenger), mails, réunion qui commence, Claude qui attend, PR, problèmes Sentry, rappels et tâches ClickUp. Un élément peut être remis à **plus tard** (1 heure ou demain matin), et une PR ou un problème Sentry confié à **Claude Code**.
 - **Calendrier** : le mois à gauche, l'agenda du jour choisi à droite, avec les boutons pour rejoindre les visios.
 - **Rappels** : les rappels du jour et ceux en retard, à cocher directement dans l'encoche.
 - **Musique** : le lecteur (Musique, Spotify, et aussi YouTube dans le navigateur, Deezer, Podcasts…), et au choix les **paroles synchronisées** (la ligne chantée est mise en avant, un clic y saute) ou la **file d'attente** de Musique. Les albums qui en ont une affichent leur **pochette animée** d'Apple Music. Le bouton micro active le **mode karaoké** : la ligne chantée s'affiche sous l'encoche fermée.
@@ -99,22 +99,25 @@ Encoche te guide pour chacune. Leur état est visible dans ses réglages.
 | **Accessibilité** | Touches volume et luminosité, lire et masquer les bannières de macOS, lire la file d'attente de Musique, couper la caméra ou quitter un appel Meet, coller une réponse dans une session Claude |
 | **Calendrier** | L'agenda et les rappels de réunion |
 | **Rappels** | Les rappels du jour, à cocher |
-| **Automatisation** (Musique, Spotify, Terminal, iTerm) | Piloter la musique, envoyer une réponse à une session Claude dans son terminal |
+| **Automatisation** (Musique, Spotify, Terminal, iTerm, Ghostty) | Piloter la musique, envoyer une réponse à une session Claude dans son terminal |
 | **Bluetooth** | Annoncer la connexion des appareils |
 
 ### Hooks Claude Code
 
 Dans **Réglages → Claude → Installer les hooks**, Encoche ajoute ses hooks à `~/.claude/settings.json`. Une sauvegarde est faite dans `settings.json.notch-backup`. Les hooks envoient les événements des sessions à Encoche en local (`127.0.0.1:47823`). Rien ne sort du Mac.
 
-Pour répondre à une session : dans Terminal ou iTerm, la réponse est tapée et envoyée dans le bon onglet. Dans l'app Claude ou un éditeur, elle est collée et attend que tu appuies sur Entrée, car la bonne conversation ne peut pas être visée à coup sûr.
+Pour répondre à une session : dans Terminal, iTerm ou Ghostty, la réponse est tapée et envoyée dans le bon onglet. Dans Warp, qui ne se pilote pas, elle est collée : valide-la avec Entrée. Dans l'app Claude, elle part en arrière-plan dans la bonne conversation, sans quitter ce que tu fais ; si l'envoi échoue, l'app s'ouvre sur la conversation. Dans un éditeur, elle est collée et attend que tu appuies sur Entrée, car la bonne conversation ne peut pas être visée à coup sûr.
 
 ### Services en ligne
 
-Trois fonctions interrogent un service public, sans compte ni clé :
+Quatre fonctions interrogent un service public, sans compte ni clé :
 
 - **Paroles** : [LRCLIB](https://lrclib.net) reçoit le titre, l'artiste, l'album et la durée du morceau.
 - **Suite de l'album** (quand la file de Musique n'est pas lisible) : la recherche iTunes d'Apple reçoit le titre, l'artiste et l'album.
 - **Mises à jour** (une fois par jour, désactivable) : l'API de GitHub est lue pour connaître la dernière version publiée. Rien n'est envoyé.
+- **Météo** (si tu choisis une ville) : [Open-Meteo](https://open-meteo.com) reçoit le nom cherché, puis les coordonnées de la ville.
+
+**Sentry** (facultatif) est lu avec ton jeton personnel, gardé dans le trousseau.
 
 Le suivi des pull requests passe par ta commande `gh`, avec ta connexion GitHub : rien ne sort du Mac par Encoche elle-même.
 
