@@ -47,6 +47,7 @@ struct NotchRootView: View {
                     ZStack {
                         switch settings.tab {
                         case .home: HomeTab().transition(tabTransition)
+                        case .messages: MessagesTab().transition(tabTransition)
                         case .calendar: CalendarTab().transition(tabTransition)
                         case .reminders: RemindersTab().transition(tabTransition)
                         case .clickUp: ClickUpTab().transition(tabTransition)

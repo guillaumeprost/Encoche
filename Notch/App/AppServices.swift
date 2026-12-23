@@ -37,6 +37,7 @@ struct AppServices {
     let screenshots: ScreenshotWatcher
     let home: HomeShortcuts
     let smartStack = SmartStackModel()
+    let messagesInbox = MessagesInbox()
     let sentry = SentryWatch()
     let weather: WeatherController
     let claudeCode: ClaudeCodeMonitor
@@ -309,6 +310,7 @@ extension View {
             .environment(services.screenshots)
             .environment(services.home)
             .environment(services.smartStack)
+            .environment(services.messagesInbox)
             .environment(services.sentry)
             .environment(services.weather)
             .environment(services.claudeCode)

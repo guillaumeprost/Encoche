@@ -56,7 +56,7 @@ final class AppPresence {
         case .reminders: showsReminders
         case .claude: showsClaude
         case .clickUp: showsClickUp
-        case .home, .house, .shelf, .clipboard, .notifications: true
+        case .home, .messages, .house, .shelf, .clipboard, .notifications: true
         }
     }
 

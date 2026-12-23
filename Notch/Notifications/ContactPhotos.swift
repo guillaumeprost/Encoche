@@ -17,6 +17,8 @@ struct AlertAvatar: Codable, Hashable, Sendable {
     var whatsAppID: String?
     /// Conversation de Messages (`any;+;chat…`).
     var messagesChatID: String?
+    /// Photo déjà enregistrée sur le Mac (Messenger, Instagram).
+    var imagePath: String?
 
     /// « Léa Martin » → « LM » ; `nil` sans lettres (numéro de téléphone…).
     var initials: String? {
@@ -71,6 +73,9 @@ final class ContactPhotos {
     /// Du plus précis au plus général : la conversation, puis l'expéditeur.
     private nonisolated static func find(_ avatar: AlertAvatar) async -> CGImage? {
         let local = await Task.detached(priority: .userInitiated) { () -> CGImage? in
+            if let path = avatar.imagePath, let data = try? Data(contentsOf: URL(fileURLWithPath: path)), let image = thumbnail(data) {
+                return image
+            }
             if let id = avatar.whatsAppID, let image = whatsAppPhoto(id: id) { return image }
             if avatar.isGroup, let id = avatar.messagesChatID { return groupPhoto(chatID: id) }
             return nil

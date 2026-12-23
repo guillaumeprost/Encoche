@@ -10,7 +10,7 @@ enum HomeColumn: String, CaseIterable, Identifiable {
         switch self {
         case .music: String(localized: "Musique")
         case .calendar: String(localized: "Calendrier")
-        case .stack: String(localized: "À suivre")
+        case .stack: String(localized: "À suivre et messages")
         }
     }
 
@@ -42,6 +42,20 @@ enum HomeColumn: String, CaseIterable, Identifiable {
         var order: [HomeColumn] = []
         for column in saved.compactMap(HomeColumn.init) + allCases where !order.contains(column) { order.append(column) }
         return order
+    }
+}
+
+/// Les deux onglets de la colonne « À suivre ».
+enum HomePane: String, CaseIterable, Identifiable {
+    case stack, messages
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .stack: String(localized: "À suivre")
+        case .messages: String(localized: "Messages")
+        }
     }
 }
 

@@ -55,7 +55,7 @@ final class SmartStackModel {
     }
 }
 
-/// Colonne « À suivre » de l'Accueil.
+/// Colonne « À suivre » de l'Accueil, et ses deux onglets : la pile et les messages.
 struct SmartStackColumn: View {
     @Environment(SmartStackModel.self) private var model
     @Environment(AlertCenter.self) private var alerts
@@ -68,14 +68,17 @@ struct SmartStackColumn: View {
     @Environment(WhatsApp.self) private var whatsApp
     @Environment(SentryWatch.self) private var sentry
     @Environment(WeatherController.self) private var weather
+    @Environment(MessagesInbox.self) private var inbox
     @Environment(AppSettings.self) private var settings
 
     var body: some View {
         TimelineView(.everyMinute) { context in
             let items = SmartStack.items(input(now: context.date))
             VStack(alignment: .leading, spacing: 6) {
-                header(count: items.count)
-                if items.isEmpty {
+                header(count: items.count, now: context.date)
+                if settings.homePane == .messages {
+                    ConversationList(now: context.date)
+                } else if items.isEmpty {
                     empty
                 } else {
                     ScrollView(.vertical) {
@@ -121,23 +124,50 @@ struct SmartStackColumn: View {
         )
     }
 
-    private func header(count: Int) -> some View {
-        HStack(spacing: 4) {
-            Text("À suivre")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.primary.opacity(0.5))
-            if count > 0 {
-                Text("\(count)")
-                    .font(.system(size: 11, weight: .bold).monospacedDigit())
-                    .foregroundStyle(.orange)
-            }
-            Spacer(minLength: 4)
-            if let now = weather.current, let place = settings.weatherPlace {
-                WeatherBadge(weather: now, place: place) { weather.openWeatherApp() }
+    private func header(count: Int, now: Date) -> some View {
+        HStack(spacing: 2) {
+            paneButton(.stack, count: count, color: .orange)
+            paneButton(.messages, count: unreadMessages(now: now), color: .blue)
+            Spacer(minLength: 0)
+            if let current = weather.current, let place = settings.weatherPlace {
+                // La pluie qui arrive n'est écrite que s'il reste de la place (l'infobulle la garde).
+                ViewThatFits(in: .horizontal) {
+                    WeatherBadge(weather: current, place: place) { weather.openWeatherApp() }
+                    WeatherBadge(weather: current, place: place, showsRain: false) { weather.openWeatherApp() }
+                }
             }
         }
-        .padding(.horizontal, 4)
+        .padding(.trailing, 4)
         .onAppear { weather.refreshIfStale() }
+    }
+
+    private func paneButton(_ pane: HomePane, count: Int, color: Color) -> some View {
+        Button {
+            withAnimation(.snappy) { settings.homePane = pane }
+        } label: {
+            HStack(spacing: 4) {
+                Text(pane.label)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.primary.opacity(settings.homePane == pane ? 0.95 : 0.6))
+                if count > 0 {
+                    Text("\(count)")
+                        .font(.system(size: 11, weight: .bold).monospacedDigit())
+                        .foregroundStyle(color)
+                }
+            }
+            .fixedSize()
+            .padding(.horizontal, 7)
+            .frame(height: 20)
+            .background(Capsule().fill(.primary.opacity(settings.homePane == pane ? 0.14 : 0)))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(settings.homePane == pane ? .isSelected : [])
+    }
+
+    private func unreadMessages(now: Date) -> Int {
+        inbox.social(history: alerts.history, lastActivated: model.lastActivated, now: now)
+            .reduce(iMessage.unread + whatsApp.unread) { $0 + $1.unread }
     }
 
     private var empty: some View {
@@ -166,9 +196,6 @@ private struct SmartStackRow: View {
     let now: Date
     @State private var hovering = false
     @State private var replying = false
-    @State private var replyText = ""
-    @State private var sending = false
-    @FocusState private var replyFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -198,7 +225,13 @@ private struct SmartStackRow: View {
                 trailing
             }
             if replying, let alert, let reply = alert.reply {
-                replyField(reply)
+                InlineReplyField(placeholder: reply.placeholder) { text in
+                    guard await reply.send(text) != .failed else { return false }
+                    withAnimation(.snappy) { model.dismiss(item) }
+                    return true
+                } close: {
+                    replying = false
+                }
             }
         }
         .padding(.horizontal, 5)
@@ -383,7 +416,6 @@ private struct SmartStackRow: View {
             if hovering || replying, alert?.reply != nil {
                 iconButton("arrowshape.turn.up.left.fill", help: String(localized: "Répondre")) {
                     replying.toggle()
-                    replyFocused = replying
                 }
             }
         case .pullRequest(_, _, _, let status) where status == .ready:
@@ -488,33 +520,6 @@ private struct SmartStackRow: View {
         }
     }
 
-    private func replyField(_ reply: NotchAlert.Reply) -> some View {
-        TextField(reply.placeholder, text: $replyText)
-            .textFieldStyle(.plain)
-            .font(.system(size: 11))
-            .padding(.horizontal, 7)
-            .frame(height: 22)
-            .background(Capsule().fill(.primary.opacity(0.08)))
-            .focused($replyFocused)
-            .disabled(sending)
-            .onSubmit { send(reply) }
-            .onExitCommand { replying = false }
-    }
-
-    private func send(_ reply: NotchAlert.Reply) {
-        let text = replyText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !sending else { return }
-        sending = true
-        Task {
-            let outcome = await reply.send(text)
-            sending = false
-            guard outcome != .failed else { return }
-            replyText = ""
-            replying = false
-            withAnimation(.snappy) { model.dismiss(item) }
-        }
-    }
-
     private func open() {
         switch item.kind {
         case .claudeWaiting(let sessionID, _, _):
@@ -543,6 +548,7 @@ private struct SmartStackRow: View {
 private struct WeatherBadge: View {
     let weather: WeatherNow
     let place: WeatherPlace
+    var showsRain = true
     let action: () -> Void
 
     var body: some View {
@@ -554,7 +560,7 @@ private struct WeatherBadge: View {
                 Text("\(Int(weather.temperature.rounded()))°")
                     .font(.system(size: 11, weight: .semibold).monospacedDigit())
                     .foregroundStyle(.primary.opacity(0.7))
-                if let rain {
+                if showsRain, let rain {
                     Text(rain)
                         .font(.system(size: 10.5))
                         .foregroundStyle(.cyan)

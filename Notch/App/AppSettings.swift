@@ -207,6 +207,11 @@ final class AppSettings {
         didSet { Self.save(homeCalendar.rawValue, as: "homeCalendar") }
     }
 
+    /// Onglet choisi dans la colonne « À suivre ».
+    var homePane: HomePane = .init(rawValue: AppSettings.saved("homePane", or: "")) ?? .stack {
+        didSet { Self.save(homePane.rawValue, as: "homePane") }
+    }
+
     /// Raccourcis de la maison montrés sur l'Accueil (leurs noms).
     static let maxHomeShortcuts = 4
     private(set) var homeShortcuts: [String] = AppSettings.saved("homeShortcuts", or: []) {

@@ -2,6 +2,7 @@ import SwiftUI
 
 enum NotchTab: String, CaseIterable {
     case home
+    case messages
     case calendar
     case reminders
     case clickUp
@@ -15,6 +16,7 @@ enum NotchTab: String, CaseIterable {
     var symbol: String {
         switch self {
         case .home: "music.note.house"
+        case .messages: "message"
         case .calendar: "calendar"
         case .reminders: "checklist"
         case .clickUp: "checkmark.rectangle.stack"
@@ -30,6 +32,7 @@ enum NotchTab: String, CaseIterable {
     var label: String {
         switch self {
         case .home: String(localized: "Accueil")
+        case .messages: String(localized: "Messages")
         case .calendar: String(localized: "Calendrier")
         case .reminders: String(localized: "Rappels")
         case .clickUp: String(localized: "ClickUp")
@@ -55,6 +58,15 @@ struct TopBar: View {
     @Environment(MusicController.self) private var music
     @Environment(ClickUpController.self) private var clickUp
     @Environment(AppPresence.self) private var presence
+    @Environment(IMessage.self) private var iMessage
+    @Environment(WhatsApp.self) private var whatsApp
+    @Environment(SmartStackModel.self) private var stack
+    @Environment(MessagesInbox.self) private var inbox
+
+    private var hasUnreadMessages: Bool {
+        iMessage.unread + whatsApp.unread > 0
+            || inbox.social(history: alerts.history, lastActivated: stack.lastActivated, now: Date()).contains { $0.unread > 0 }
+    }
 
     /// Onglets affichés : ceux d'une app (Calendrier, Rappels, Musique, Claude, ClickUp)
     /// seulement pendant qu'elle est ouverte.
@@ -94,6 +106,13 @@ struct TopBar: View {
                 .onGeometryChange(for: CGFloat.self, of: \.size.width) { chipsWidth = $0 }
         }
         .onChange(of: requiredWidth, initial: true) { vm.topBarWidth = requiredWidth }
+        .task {
+            // Pour les non-lus de Messenger et d'Instagram, quel que soit l'onglet.
+            while !Task.isCancelled {
+                inbox.refreshShared()
+                try? await Task.sleep(for: .seconds(3))
+            }
+        }
     }
 
     @State private var chipsWidth: CGFloat = 0
@@ -137,6 +156,8 @@ struct TopBar: View {
                     .overlay(alignment: .topTrailing) {
                         if tab == .claude, claudeCode.waitingCount > 0 {
                             Circle().fill(Color.claude).frame(width: 6, height: 6).offset(x: -3, y: 2)
+                        } else if tab == .messages, hasUnreadMessages, settings.tab != .messages {
+                            Circle().fill(.blue).frame(width: 6, height: 6).offset(x: -3, y: 2)
                         } else if tab == .notifications, alerts.unreadCount > 0, settings.tab != .notifications {
                             Circle().fill(.red).frame(width: 6, height: 6).offset(x: -3, y: 2)
                         }
