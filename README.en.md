@@ -11,6 +11,10 @@
 
 🇫🇷 [Version française](README.md) · 📖 [Wiki: the full guide (in French)](https://github.com/guillaumeprost/Encoche/wiki)
 
+<p align="center">
+  <img src="docs/screenshots/en/home.jpg" alt="The open notch on Home: music, agenda, Up next stack and Claude field">
+</p>
+
 ---
 
 Encoche lives in your screen's notch. Black at the top to blend in with the Mac's own notch, it opens into smoked glass when you hover over it. On a screen without a notch (an external display), it simulates one.
@@ -18,6 +22,18 @@ Encoche lives in your screen's notch. Black at the top to blend in with the Mac'
 ## Features
 
 ### In the open notch
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/en/messages.jpg" alt="Messages tab: latest conversations"></td>
+    <td width="50%"><img src="docs/screenshots/en/claude.jpg" alt="Claude tab: a Claude Code session at work"></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/en/music.jpg" alt="Music tab: the player and synced lyrics"></td>
+    <td width="50%"><img src="docs/screenshots/en/clickup.jpg" alt="ClickUp tab: today's tasks"></td>
+  </tr>
+</table>
+
 - **Home**: the current track with its controls, today's agenda, the **Up next** stack and a field to ask Claude a question. You can reorder the columns, and up to 4 favorite shortcuts show at the bottom. Up next gathers what needs your attention: messages (iMessage, WhatsApp, Messenger), mail, a meeting about to start, Claude waiting, PRs, Sentry issues, reminders and ClickUp tasks. The **Messages** tab, also next to Up next, lists your latest iMessage, WhatsApp, Messenger and Instagram conversations, with photos and quick replies (Messenger and Instagram: read by a personal companion app, no replies; without it, only Messenger messages that sent a notification). An item can be put off until **later** (1 hour or tomorrow morning), and a PR or Sentry issue handed over to **Claude Code**.
 - **Calendar**: the month on the left, the chosen day's agenda on the right, with buttons to join video calls.
 - **Reminders**: today's and overdue reminders, ready to tick off right in the notch.
@@ -34,6 +50,18 @@ Every tab except Home can be **turned off** in **Settings → Tabs**. A tab you 
 When music is loaded, a mini cover with play/pause and next shows at the top right, next to the **timer** button (Pomodoro, break, 1 to 60 minutes). **Drag a file onto the notch** to drop it on the Shelf.
 
 ### Around the closed notch
+
+<p align="center">
+  <img src="docs/screenshots/en/closed.jpg" alt="Live activities around the closed notch">
+</p>
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/en/permission.jpg" alt="A Claude Code permission request, to allow or deny from the notch"></td>
+    <td width="50%"><img src="docs/screenshots/en/message.jpg" alt="A WhatsApp message with a reply field and ready-made answers"></td>
+  </tr>
+</table>
+
 - **Live activities**: music, Claude Code at work (the little Claude Code character trots along on a command, looks up when it thinks, sweeps over the lines when it reads, types with both arms when it writes, shades its eyes when it searches the web and squashes down when it compacts), timer and Pomodoro, a meeting in less than 10 minutes, Focus mode, downloads, camera and microphone. The notch grows a little, and a second activity shows in a **bubble** beside it, like on iPhone.
 - **iPhone-style notifications**: all of the Mac's notifications show in the notch instead of macOS banners, on the main screen. On hover they expand and offer to dismiss; a click opens the app and dismisses the notification. When your screen is being **shared or recorded** (video call, screen capture), they show only the app name: no sender, no message, no photo.
 - **WhatsApp and Messages**: the sender's photo, a preview of photos and videos, a player for **voice messages** and their transcript, made on the Mac. On hover, reply or send a ready-made answer.

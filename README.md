@@ -11,6 +11,10 @@
 
 🇬🇧 [English version](README.en.md) · 📖 [Wiki : le guide complet](https://github.com/guillaumeprost/Encoche/wiki)
 
+<p align="center">
+  <img src="docs/screenshots/fr/home.jpg" alt="L'encoche ouverte sur l'Accueil : musique, agenda, pile À suivre et champ Claude">
+</p>
+
 ---
 
 Encoche vit dans l'encoche de l'écran. Noire en haut pour se fondre avec celle du Mac, elle s'ouvre au survol en verre fumé. Sur un écran sans encoche (écran externe), elle en simule une.
@@ -18,6 +22,18 @@ Encoche vit dans l'encoche de l'écran. Noire en haut pour se fondre avec celle 
 ## Fonctionnalités
 
 ### Dans l'encoche ouverte
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/fr/messages.jpg" alt="Onglet Messages : les dernières conversations"></td>
+    <td width="50%"><img src="docs/screenshots/fr/claude.jpg" alt="Onglet Claude : une session Claude Code en cours"></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/fr/music.jpg" alt="Onglet Musique : le lecteur et les paroles synchronisées"></td>
+    <td width="50%"><img src="docs/screenshots/fr/clickup.jpg" alt="Onglet ClickUp : les tâches du jour"></td>
+  </tr>
+</table>
+
 - **Accueil** : le morceau en cours avec ses commandes, l'agenda du jour, la pile **À suivre** et un champ pour poser une question à Claude. L'ordre des colonnes se règle, et jusqu'à 4 raccourcis favoris s'affichent en bas. « À suivre » réunit ce qui demande ton attention : messages (iMessage, WhatsApp, Messenger), mails, réunion qui commence, Claude qui attend, PR, problèmes Sentry, rappels et tâches ClickUp. L'onglet **Messages**, aussi présent à côté d'« À suivre », montre les dernières conversations d'iMessage, de WhatsApp, de Messenger et d'Instagram, avec photos et réponse rapide (Messenger et Instagram : lus par une app compagnon personnelle, sans réponse ; sans elle, seulement les messages Messenger notifiés). Un élément peut être remis à **plus tard** (1 heure ou demain matin), et une PR ou un problème Sentry confié à **Claude Code**.
 - **Calendrier** : le mois à gauche, l'agenda du jour choisi à droite, avec les boutons pour rejoindre les visios.
 - **Rappels** : les rappels du jour et ceux en retard, à cocher directement dans l'encoche.
@@ -34,6 +50,18 @@ Chaque onglet, sauf l'Accueil, se **désactive** dans **Réglages → Onglets**.
 Quand une musique est chargée, une mini-pochette avec lecture/pause et suivant s'affiche en haut à droite, à côté du bouton **minuteur** (Pomodoro, pause, 1 à 60 minutes). **Glisse un fichier sur l'encoche** pour le poser sur l'Étagère.
 
 ### Autour de l'encoche fermée
+
+<p align="center">
+  <img src="docs/screenshots/fr/closed.jpg" alt="Activités en direct autour de l'encoche fermée">
+</p>
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/fr/permission.jpg" alt="Une demande d'autorisation de Claude Code, à accepter ou refuser dans l'encoche"></td>
+    <td width="50%"><img src="docs/screenshots/fr/message.jpg" alt="Un message WhatsApp avec un champ de réponse et des réponses toutes faites"></td>
+  </tr>
+</table>
+
 - **Activités en direct** : musique, Claude Code qui travaille (le petit personnage de Claude Code trottine sur une commande, lève les yeux quand il réfléchit, balaie les lignes quand il lit, tape des deux bras quand il écrit, met la main en visière quand il cherche sur le web et s'écrase quand il compacte), minuteur et Pomodoro, réunion dans moins de 10 minutes, mode Concentration, téléchargements, caméra et micro. L'encoche s'agrandit un peu, et une deuxième activité s'affiche dans une **bulle** à côté, comme sur iPhone.
 - **Notifications façon iPhone** : toutes les notifications du Mac s'affichent dans l'encoche à la place des bannières de macOS, sur l'écran principal. Au survol, elles se déplient et proposent de les fermer ; un clic ouvre l'app et ferme la notification. Quand ton écran est **partagé ou enregistré** (visio, capture vidéo), elles n'affichent que le nom de l'app : ni expéditeur, ni message, ni photo.
 - **WhatsApp et Messages** : la photo de l'expéditeur, un aperçu des photos et vidéos, un lecteur pour les **vocaux** et leur transcription, faite sur le Mac. Au survol, réponds ou envoie une réponse toute faite.
