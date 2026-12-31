@@ -44,6 +44,20 @@ enum NotchTab: String, CaseIterable {
         case .claude: String(localized: "Claude")
         }
     }
+
+    /// Onglets qu'on peut désactiver dans les réglages : tous sauf l'Accueil, où l'on revient toujours.
+    static let optional = allCases.filter { $0 != .home }
+
+    /// Onglets désactivés, tels qu'enregistrés. Un onglet ajouté plus tard est donc activé.
+    static func disabled(from saved: [String]) -> Set<NotchTab> {
+        Set(saved.compactMap(NotchTab.init)).intersection(optional)
+    }
+
+    /// Onglets de la barre. Un onglet désactivé n'y est que pendant qu'il est affiché, quand une action
+    /// y a mené (fichier déposé, notification de Claude…).
+    static func shown(disabled: Set<NotchTab>, current: NotchTab, isAvailable: (NotchTab) -> Bool) -> [NotchTab] {
+        allCases.filter { isAvailable($0) && (!disabled.contains($0) || $0 == current) }
+    }
 }
 
 /// Bandeau du haut de l'encoche ouverte, de part et d'autre de l'encoche :
@@ -69,9 +83,9 @@ struct TopBar: View {
     }
 
     /// Onglets affichés : ceux d'une app (Calendrier, Rappels, Musique, Claude, ClickUp)
-    /// seulement pendant qu'elle est ouverte.
+    /// seulement pendant qu'elle est ouverte, et sans ceux désactivés dans les réglages.
     private var visibleTabs: [NotchTab] {
-        NotchTab.allCases.filter(presence.isVisible)
+        NotchTab.shown(disabled: settings.disabledTabs, current: settings.tab, isAvailable: presence.isVisible)
     }
 
     /// Onglets centrés ; avec une encoche physique, répartis de part et d'autre de la caméra.

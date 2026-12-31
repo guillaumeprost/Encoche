@@ -93,6 +93,7 @@ struct SettingsView: View {
     private func content(_ pane: SettingsPane) -> some View {
         switch pane {
         case .general: GeneralSettings()
+        case .tabs: TabSettings()
         case .home: HomeSettings()
         case .activities: ActivitySettings()
         case .notifications: NotificationSettings()

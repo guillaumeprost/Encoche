@@ -1,5 +1,28 @@
 import SwiftUI
 
+/// Onglets de l'encoche ouverte, à activer un par un.
+struct TabSettings: View {
+    @Environment(AppSettings.self) private var settings
+
+    var body: some View {
+        Section {
+            ForEach(NotchTab.optional, id: \.self) { tab in
+                Toggle(
+                    isOn: Binding(
+                        get: { !settings.disabledTabs.contains(tab) },
+                        set: { settings.setTab(tab, enabled: $0) })
+                ) {
+                    Label(tab.label, systemImage: tab.symbol)
+                }
+            }
+        } footer: {
+            Text(
+                "L'Accueil est toujours affiché. Calendrier, Rappels, ClickUp, Musique et Claude n'apparaissent que s'ils servent : app ouverte, lecture ou session en cours. Un onglet désactivé s'ouvre encore si une action y mène, comme un fichier déposé sur l'encoche."
+            )
+        }
+    }
+}
+
 /// Activités en direct : autour de l'encoche repliée, alertes, et pastilles de l'encoche ouverte.
 struct ActivitySettings: View {
     @Environment(AppSettings.self) private var settings

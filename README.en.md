@@ -29,6 +29,8 @@ Encoche lives in your screen's notch. Black at the top to blend in with the Mac'
 - **Notifications**: the notification history, kept across restarts, and a button to **summarize it with Claude**.
 - **Claude**: your token usage for the day and the week (broken down by project and by model on hover; a click shows your quotas and the **last 30 days' history**, day by day and by project), your 5 latest Claude Code sessions, with their progress, their agents, their conversation and how long they've been working, plus context fill and tokens used by each session, a field to **reply to a session** (drop a file on the session to attach it to your message, or right-click on the Shelf and the clipboard → "Send to Claude Code"), **start a Claude Code session** in one of your projects (new Terminal, iTerm, Ghostty or Warp tab) or ask a quick question. While a session is working, the clock in the field **queues** your request: it goes out when Claude is done, unless it asks you a question. The moon **puts the Mac to sleep** once everything is finished. When a task ends, the notification gives a recap (files changed, lines, tests). A file-edit request shows the changed lines before you approve it, and the notch warns you when your 5-hour or weekly quota goes past 80% then 95%.
 
+Every tab except Home can be **turned off** in **Settings → Tabs**. A tab you turn off leaves the bar, but still opens if an action leads to it (a dropped file, a click on a Claude notification).
+
 When music is loaded, a mini cover with play/pause and next shows at the top right, next to the **timer** button (Pomodoro, break, 1 to 60 minutes). **Drag a file onto the notch** to drop it on the Shelf.
 
 ### Around the closed notch
