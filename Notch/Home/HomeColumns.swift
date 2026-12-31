@@ -71,7 +71,7 @@ struct HomeColumns: Equatable {
 
     static let musicWidth: CGFloat = 310
     static let calendarWidth: CGFloat = 210
-    static let stackWidth: CGFloat = 220
+    static let stackWidth: CGFloat = 300
     /// Séparateur et espaces de part et d'autre.
     static let separatorWidth: CGFloat = 41
 

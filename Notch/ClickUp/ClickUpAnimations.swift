@@ -60,13 +60,12 @@ struct ClickUpSectionBar: View {
 struct ClickUpCheckbox: View {
     let checked: Bool
     let color: Color
-    let large: Bool
     let action: () -> Void
     @State private var ripple = false
     @State private var hovering = false
 
     var body: some View {
-        let size: CGFloat = large ? 16 : 13
+        let size: CGFloat = 16
         Button {
             if !checked {
                 ripple = false
@@ -81,12 +80,12 @@ struct ClickUpCheckbox: View {
                     .strokeBorder(color, lineWidth: 1.5)
                 if checked {
                     Image(systemName: "checkmark")
-                        .font(.system(size: large ? 9 : 8, weight: .heavy))
+                        .font(.system(size: 9, weight: .heavy))
                         .foregroundStyle(color)
                         .transition(.symbolEffect(.drawOn))
                 } else if hovering {
                     Image(systemName: "checkmark")
-                        .font(.system(size: large ? 9 : 8, weight: .heavy))
+                        .font(.system(size: 9, weight: .heavy))
                         .foregroundStyle(color.opacity(0.45))
                         .transition(.opacity)
                 }

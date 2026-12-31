@@ -6,8 +6,8 @@ import SwiftUI
 @MainActor
 final class NotchWindowController {
     /// Assez large pour l'accueil le plus large (élargi sur les écrans externes) et ses arrondis.
-    private static func panelSize(widthScale: CGFloat) -> CGSize {
-        CGSize(width: (NotchViewModel.maxOpenBodyWidth * widthScale).rounded(.up) + 60, height: 280)
+    private static func panelSize(widthScale: CGFloat, tallHeight: CGFloat = 0) -> CGSize {
+        CGSize(width: (NotchViewModel.maxOpenBodyWidth * widthScale).rounded(.up) + 60, height: 330 + tallHeight)
     }
 
     private let viewModel = NotchViewModel()
@@ -30,6 +30,7 @@ final class NotchWindowController {
     private var gestures = NotchGestures()
     private let panel: NotchPanel
     private var monitors: [Any] = []
+    private var resignObserver: (any NSObjectProtocol)?
     private var pendingToggle: Task<Void, Never>?
     private var screenFrame: NSRect = .zero
     /// Une app est en plein écran sur cet écran : l'encoche se range avec la barre de menus.
@@ -72,7 +73,7 @@ final class NotchWindowController {
         installMonitors()
 
         // Clic dans une autre app : on relâche la saisie et on referme si la souris est sortie.
-        NotificationCenter.default.addObserver(
+        resignObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.didResignKeyNotification, object: panel, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -98,8 +99,12 @@ final class NotchWindowController {
     /// Retire l'encoche (écran débranché).
     func invalidate() {
         pendingToggle?.cancel()
+        pendingRetract?.cancel()
         monitors.forEach(NSEvent.removeMonitor)
         monitors.removeAll()
+        if let resignObserver { NotificationCenter.default.removeObserver(resignObserver) }
+        // Le survol de cet écran ne doit plus retenir la notification affichée.
+        alerts.setHovering(false, from: ObjectIdentifier(self))
         panel.orderOut(nil)
         panel.close()
     }
@@ -116,8 +121,14 @@ final class NotchWindowController {
         viewModel.hasPhysicalNotch = screen.hasNotch
         viewModel.screenWidth = screen.frame.width
         viewModel.openWidthScale = screen.hasNotch ? 1 : CGFloat(settings.externalOpenWidth)
+        viewModel.homeHeight = screen.hasNotch ? .normal : settings.externalHomeHeight
+        viewModel.screenHeight = screen.frame.height
+        if let mac = NSScreen.screens.first(where: \.hasNotch) {
+            viewModel.macScreenHeight = mac.frame.height
+            viewModel.macNotchHeight = mac.notchSize.height
+        }
 
-        let size = Self.panelSize(widthScale: viewModel.openWidthScale)
+        let size = Self.panelSize(widthScale: viewModel.openWidthScale, tallHeight: viewModel.homeTallHeight)
         panel.setFrame(ScreenLayout.topCenter(size, in: screen.frame), display: true)
     }
 
@@ -293,6 +304,8 @@ final class NotchWindowController {
                     youTubeAds.skip()
                     return
                 }
+                // Activité d'un script qui a un lien : le clic l'ouvre.
+                if activity == .external, external.openCurrentLink() { return }
                 pendingToggle?.cancel()
                 pendingToggle = nil
                 settings.tab = activity.tab

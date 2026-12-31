@@ -57,13 +57,6 @@ struct MeetingControllerTests {
         #expect(MeetingController.isCallWindow("Réunion avec Alice | Microsoft Teams", titles: MeetingController.teamsWindowTitles))
         #expect(!MeetingController.isCallWindow("Conversation | Microsoft Teams", titles: MeetingController.teamsWindowTitles))
     }
-
-    @Test func meetCallTabsComeBeforeTheMeetHomePage() {
-        #expect(MeetingController.isMeetCall("https://meet.google.com/abc-defg-hij?authuser=0"))
-        #expect(!MeetingController.isMeetCall("https://meet.google.com/"))
-        #expect(!MeetingController.isMeetCall("https://meet.google.com/landing"))
-        #expect(!MeetingController.isMeetCall("https://www.google.com/"))
-    }
 }
 
 @Test func findsTheIconDeclaredInAPage() {

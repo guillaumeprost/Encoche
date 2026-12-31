@@ -15,7 +15,6 @@ struct SentryIssue: Identifiable, Equatable, Decodable {
     let permalink: URL
     /// Événements depuis l'apparition du problème.
     let count: Int
-    let userCount: Int
     let firstSeen: Date?
     let lastSeen: Date?
     /// « new », « escalating », « ongoing », « regressed »…
@@ -25,11 +24,11 @@ struct SentryIssue: Identifiable, Equatable, Decodable {
     var isEscalating: Bool { substatus == "escalating" }
 
     private enum CodingKeys: String, CodingKey {
-        case id, shortId, title, culprit, permalink, count, userCount, firstSeen, lastSeen, substatus, project
+        case id, shortId, title, culprit, permalink, count, firstSeen, lastSeen, substatus, project
     }
 
     init(
-        id: String, shortID: String, title: String, culprit: String? = nil, permalink: URL, count: Int, userCount: Int = 0,
+        id: String, shortID: String, title: String, culprit: String? = nil, permalink: URL, count: Int,
         firstSeen: Date? = nil, lastSeen: Date? = nil, substatus: String? = nil, project: Project
     ) {
         self.id = id
@@ -38,7 +37,6 @@ struct SentryIssue: Identifiable, Equatable, Decodable {
         self.culprit = culprit
         self.permalink = permalink
         self.count = count
-        self.userCount = userCount
         self.firstSeen = firstSeen
         self.lastSeen = lastSeen
         self.substatus = substatus
@@ -58,7 +56,6 @@ struct SentryIssue: Identifiable, Equatable, Decodable {
         } else {
             count = (try? container.decode(Int.self, forKey: .count)) ?? 0
         }
-        userCount = (try? container.decode(Int.self, forKey: .userCount)) ?? 0
         firstSeen = (try? container.decode(String.self, forKey: .firstSeen)).flatMap(SentryWatch.date(from:))
         lastSeen = (try? container.decode(String.self, forKey: .lastSeen)).flatMap(SentryWatch.date(from:))
         substatus = try? container.decode(String.self, forKey: .substatus)
@@ -101,7 +98,7 @@ final class SentryWatch {
     @ObservationIgnored private var token: String?
     @ObservationIgnored private var organizations: [Organization] = []
     @ObservationIgnored private var periodicRefresh: PeriodicRefresh?
-    @ObservationIgnored private var refreshing = false
+    @ObservationIgnored private var refreshTask: Task<Void, Never>?
 
     init() {
         Task { [weak self] in
@@ -127,10 +124,12 @@ final class SentryWatch {
         token = trimmed
         hasToken = true
         organizations = []
+        cancelRefresh()
         refresh()
     }
 
     func removeToken() {
+        cancelRefresh()
         Task { await Self.keychain.delete() }
         token = nil
         hasToken = false
@@ -145,36 +144,50 @@ final class SentryWatch {
     }
 
     func refresh() {
-        guard let token, !refreshing else { return }
-        refreshing = true
+        guard let token, refreshTask == nil else { return }
         if issues.isEmpty { state = .loading }
-        Task { [weak self] in
+        refreshTask = Task { [weak self] in
             await self?.load(token: token)
-            self?.refreshing = false
+            // Annulé : un relevé avec le nouveau jeton a pris la place.
+            if !Task.isCancelled { self?.refreshTask = nil }
         }
+    }
+
+    private func cancelRefresh() {
+        refreshTask?.cancel()
+        refreshTask = nil
     }
 
     private func load(token: String) async {
         do {
             if organizations.isEmpty {
-                organizations = try await get(
+                let found: [Organization] = try await get(
                     Self.controlURL.appending(path: "api/0/organizations/"), query: [.init(name: "member", value: "1")],
                     token: token)
+                guard !Task.isCancelled else { return }
+                organizations = found
                 organizationNames = organizations.map { $0.name ?? $0.slug }
             }
             var fresh: [SentryIssue] = []
             var escalating: [SentryIssue] = []
+            var failures: [any Error] = []
             for organization in organizations {
                 let url = organization.regionURL.appending(path: "api/0/organizations/\(organization.slug)/issues/")
-                fresh += try await issues(url, query: "is:unresolved firstSeen:-24h", token: token)
-                escalating += try await issues(url, query: "is:unresolved is:escalating", token: token)
+                // Une organisation inaccessible (SSO exigé…) ne cache pas les autres.
+                do {
+                    fresh += try await issues(url, query: "is:unresolved firstSeen:-24h", token: token)
+                    escalating += try await issues(url, query: "is:unresolved is:escalating", token: token)
+                } catch {
+                    failures.append(error)
+                }
             }
-            guard self.token == token else { return }
+            guard !Task.isCancelled else { return }
+            if let error = failures.first, failures.count == organizations.count { throw error }
             let picked = Self.pick(new: fresh, escalating: escalating)
             if picked != issues { issues = picked }
             state = .ready
         } catch {
-            guard self.token == token else { return }
+            guard !Task.isCancelled else { return }
             // Les organisations seront relues au prochain essai (jeton changé, région déplacée…).
             organizations = []
             state = .failed(error.localizedDescription)

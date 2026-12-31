@@ -234,8 +234,10 @@ final class YouTubeAds {
         let enhanced = "AXEnhancedUserInterface" as CFString
         var changed: [AXUIElement] = []
         defer { for app in changed { AXUIElementSetAttributeValue(app, enhanced, kCFBooleanFalse) } }
-        // Chrome met environ 2 s à exposer une page YouTube : on attend jusqu'à 5 s environ.
+        // Chrome met environ 2 s à exposer une page YouTube : on n'insiste pas au-delà de 6 s.
+        let deadline = Date().addingTimeInterval(6)
         for attempt in 0..<(browser == PictureInPicture.safari ? 3 : 16) {
+            guard Date() < deadline else { return false }
             if let button = skipButton(in: browser, within: 1.5)
                 ?? skipButton(in: browser, within: 1.5, allSpaces: true)
             {

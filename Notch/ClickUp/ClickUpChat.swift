@@ -35,6 +35,8 @@ final class ClickUpChat {
     /// Canal ouvert dans l'onglet.
     private(set) var selected: ClickUpChannel?
     private(set) var messages: [ClickUpMessage] = []
+    /// Première lecture du canal ouvert faite : sans message, il est vraiment vide.
+    private(set) var hasLoadedMessages = false
     private(set) var isSending = false
     var draft = ""
     /// Dernière visite de chaque canal, pour signaler les nouveaux messages.
@@ -123,6 +125,7 @@ final class ClickUpChat {
     func open(_ channel: ClickUpChannel) {
         selected = channel
         messages = []
+        hasLoadedMessages = false
         draft = ""
         markSeen(channel)
     }
@@ -148,6 +151,7 @@ final class ClickUpChat {
             let items = json["data"] as? [[String: Any]] ?? json["messages"] as? [[String: Any]] ?? []
             let loaded = Self.chronological(items.compactMap(Self.makeMessage))
             if loaded != messages { messages = loaded }
+            hasLoadedMessages = true
             markSeen(channel)
             error = nil
         } catch {

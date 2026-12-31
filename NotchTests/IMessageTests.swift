@@ -31,6 +31,20 @@ struct IMessageTests {
         #expect(IMessage.pick([direct], thread: nil, text: "On…") == nil)
     }
 
+    @Test func theSenderSettlesTheSameTextFromTwoPeople() {
+        var marie = direct
+        (marie.guid, marie.identifier, marie.sender) = ("any;-;+33600000001", "+33600000001", "+33600000001")
+        let names = { (handle: String) in handle == "+33600000001" ? ["Marie Dupont"] : ["Paul Martin"] }
+        func pick(_ sender: String?, _ chats: [IMessage.Chat]) -> IMessage.Chat? {
+            IMessage.pick(chats, thread: nil, text: "On se voit demain ?", sender: sender, names: names)
+        }
+        #expect(pick("Marie", [direct, marie]) == marie)
+        #expect(pick("Paul Martin", [direct, marie]) == direct)
+        #expect(pick(nil, [direct, marie]) == nil)
+        // Un seul message a ce texte, mais Contacts dit qu'il vient de quelqu'un d'autre.
+        #expect(pick("Léa", [marie]) == nil)
+    }
+
     @Test func directMessage() throws {
         let message = try #require(
             IMessage.message(title: "Caroline", subtitle: nil, body: "On se voit demain ?", chat: direct))

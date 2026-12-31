@@ -86,6 +86,8 @@ enum ClaudeReply {
 
         case (terminalID, let tty?):
             // Terminal : on affiche le bon onglet, puis on colle et on valide.
+            // Sans l'Accessibilité, macOS ignore les touches envoyées : le message se perdrait sans bruit.
+            guard AXIsProcessTrusted() else { return .failed(String(localized: "Accessibilité non autorisée")) }
             guard await selectTerminalTab(tty: tty) else { return .failed(String(localized: "Onglet Terminal introuvable")) }
             try? await Task.sleep(for: .milliseconds(250))
             await paste(message, thenReturn: true, to: pid_t(app.processIdentifier))
@@ -140,6 +142,8 @@ enum ClaudeReply {
             return await AppleScriptRunner.run(script, cached: false)?.stringValue == "ok"
                 ? .sent(app: appName) : .failed(String(localized: "Onglet Ghostty introuvable"))
         case (terminalID, let tty?):
+            // Sans l'Accessibilité, macOS ignore les touches envoyées : le message se perdrait sans bruit.
+            guard AXIsProcessTrusted() else { return .failed(String(localized: "Accessibilité non autorisée")) }
             guard await selectTerminalTab(tty: tty) else { return .failed(String(localized: "Onglet Terminal introuvable")) }
             try? await Task.sleep(for: .milliseconds(250))
             AX.press(key: escape, to: appPID)

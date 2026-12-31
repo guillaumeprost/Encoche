@@ -9,6 +9,7 @@ final class SmartStackModel {
     private static let summariesKey = "smartStackDismissedSummaries"
     private static let snoozedKey = "smartStackSnoozed"
     private static let sentryFoldersKey = "smartStackSentryFolders"
+    private static let lastActivatedKey = "smartStackLastActivated"
 
     /// Les résumés retirés sont gardés d'un lancement à l'autre (pour ne pas revenir le jour même).
     private(set) var dismissed: Set<String> = Set(UserDefaults.standard.stringArray(forKey: SmartStackModel.summariesKey) ?? [])
@@ -19,7 +20,8 @@ final class SmartStackModel {
     private(set) var sentryFolders =
         UserDefaults.standard.dictionary(forKey: SmartStackModel.sentryFoldersKey) as? [String: String] ?? [:]
     /// Dernière fois que chaque app a été au premier plan (un mail est vu quand on ouvre l'app).
-    private(set) var lastActivated: [String: Date] = [:]
+    private(set) var lastActivated =
+        UserDefaults.standard.dictionary(forKey: SmartStackModel.lastActivatedKey) as? [String: Date] ?? [:]
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
     init() {
@@ -28,9 +30,14 @@ final class SmartStackModel {
             NSWorkspace.shared.notificationCenter.addObserver(forName: $0, object: nil, queue: .main) { [weak self] notification in
                 let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
                 guard let bundleID = app?.bundleIdentifier, SmartStack.seenWhenOpened.contains(bundleID) else { return }
-                MainActor.assumeIsolated { self?.lastActivated[bundleID] = Date() }
+                MainActor.assumeIsolated { self?.markSeen(bundleID) }
             }
         }
+    }
+
+    private func markSeen(_ bundleID: String) {
+        lastActivated[bundleID] = Date()
+        UserDefaults.standard.set(lastActivated, forKey: Self.lastActivatedKey)
     }
 
     func dismiss(_ item: SmartStack.Item) {
@@ -74,7 +81,7 @@ struct SmartStackColumn: View {
     var body: some View {
         TimelineView(.everyMinute) { context in
             let items = SmartStack.items(input(now: context.date))
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 8) {
                 header(count: items.count, now: context.date)
                 if settings.homePane == .messages {
                     ConversationList(now: context.date)
@@ -82,8 +89,8 @@ struct SmartStackColumn: View {
                     empty
                 } else {
                     ScrollView(.vertical) {
-                        VStack(spacing: 3) {
-                            ForEach(items) { item in
+                        VStack(spacing: 5) {
+                            ForEach(items, id: \.rowID) { item in
                                 SmartStackRow(item: item, now: context.date)
                                     .transition(.opacity.combined(with: .move(edge: .trailing)))
                             }
@@ -102,7 +109,7 @@ struct SmartStackColumn: View {
         let period = settings.stackSummary ? SmartStack.summaryPeriod(now) : nil
         // Le calendrier n'est lu que quand un résumé peut s'afficher.
         let summaryDay = period == .evening ? Calendar.current.date(byAdding: .day, value: 1, to: now) : now
-        let summaryMeetings = period == nil ? [] : summaryDay.map { calendar.meetings(on: $0).map(\.start) } ?? []
+        let summaryMeetings = period == nil ? [] : summaryDay.map { calendar.meetingStarts(on: $0) } ?? []
         return SmartStack.Input(
             now: now,
             sessions: claudeCode.sessions,
@@ -125,7 +132,7 @@ struct SmartStackColumn: View {
     }
 
     private func header(count: Int, now: Date) -> some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 5) {
             paneButton(.stack, count: count, color: .orange)
             paneButton(.messages, count: unreadMessages(now: now), color: .blue)
             Spacer(minLength: 0)
@@ -142,27 +149,28 @@ struct SmartStackColumn: View {
     }
 
     private func paneButton(_ pane: HomePane, count: Int, color: Color) -> some View {
-        Button {
+        let isSelected = settings.homePane == pane
+        return Button {
             withAnimation(.snappy) { settings.homePane = pane }
         } label: {
-            HStack(spacing: 4) {
+            HStack(spacing: 5) {
                 Text(pane.label)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.primary.opacity(settings.homePane == pane ? 0.95 : 0.6))
+                    .foregroundStyle(isSelected ? .white : .primary.opacity(0.7))
                 if count > 0 {
                     Text("\(count)")
-                        .font(.system(size: 11, weight: .bold).monospacedDigit())
-                        .foregroundStyle(color)
+                        .monospacedDigit()
+                        .foregroundStyle(isSelected ? .white : color)
                 }
             }
+            .font(.system(size: 12, weight: .semibold))
             .fixedSize()
-            .padding(.horizontal, 7)
-            .frame(height: 20)
-            .background(Capsule().fill(.primary.opacity(settings.homePane == pane ? 0.14 : 0)))
+            .padding(.horizontal, 10)
+            .frame(height: 23)
+            .background(Capsule().fill(isSelected ? AnyShapeStyle(.blue) : AnyShapeStyle(.primary.opacity(0.1))))
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .accessibilityAddTraits(settings.homePane == pane ? .isSelected : [])
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private func unreadMessages(now: Date) -> Int {
@@ -173,9 +181,9 @@ struct SmartStackColumn: View {
     private var empty: some View {
         VStack(spacing: 4) {
             Image(systemName: "checkmark.circle")
-                .font(.system(size: 15))
+                .font(.system(size: 20))
             Text("Rien à signaler")
-                .font(.system(size: 11))
+                .font(.system(size: 12))
         }
         .foregroundStyle(.primary.opacity(0.4))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -198,30 +206,33 @@ private struct SmartStackRow: View {
     @State private var replying = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 7) {
-                icon.frame(width: 22, height: 22)
-                VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 9) {
+                icon.frame(width: 34, height: 34)
+                VStack(alignment: .leading, spacing: 1.5) {
                     HStack(spacing: 4) {
                         Text(title)
-                            .font(.system(size: 11.5, weight: .semibold))
+                            .font(.system(size: 12.5, weight: tint == nil ? .semibold : .bold))
                             .lineLimit(1)
-                        if let badge {
-                            Text(badge)
-                                .font(.system(size: 9.5, weight: .bold).monospacedDigit())
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 4)
-                                .background(Capsule().fill(Color.blue))
+                        Spacer(minLength: 2)
+                        if let time, !showsActions {
+                            Text(time)
+                                .font(.system(size: 10.5, weight: tint == nil ? .regular : .semibold).monospacedDigit())
+                                .foregroundStyle(tint ?? .primary.opacity(0.5))
+                                .fixedSize()
                         }
                     }
-                    if let subtitle {
-                        Text(subtitle)
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(subtitleColor)
-                            .lineLimit(isSummary ? 2 : 1)
+                    HStack(spacing: 4) {
+                        if let subtitle, !subtitle.isEmpty {
+                            subtitleText(subtitle)
+                                .font(.system(size: 11.5, weight: subtitleColor == nil ? .regular : .semibold))
+                                .foregroundStyle(subtitleColor ?? .primary.opacity(tint == nil ? 0.7 : 0.95))
+                                .lineLimit(isSummary ? 2 : 1)
+                        }
+                        Spacer(minLength: 0)
+                        if let count, !showsActions { UnreadBadge(count: count) }
                     }
                 }
-                Spacer(minLength: 0)
                 trailing
             }
             if replying, let alert, let reply = alert.reply {
@@ -234,12 +245,9 @@ private struct SmartStackRow: View {
                 }
             }
         }
-        .padding(.horizontal, 5)
-        .padding(.vertical, 4)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(.primary.opacity(hovering ? 0.1 : 0.05))
-        )
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .rowBackground(tint: tint, hovering: hovering, radius: 11)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture(perform: open)
@@ -256,6 +264,36 @@ private struct SmartStackRow: View {
     }
 
     // MARK: - Contenu
+
+    /// Les boutons du survol prennent la place de l'heure.
+    private var showsActions: Bool { (hovering || replying) && (item.isSnoozable || item.isDismissible) }
+
+    /// Teinte de ce qui attend une réaction maintenant ; le reste garde un fond neutre.
+    private var tint: Color? {
+        switch item.kind {
+        case .claudeWaiting: .claude
+        case .message: .blue
+        case .meeting(_, let isNow) where item.rank == 1: isNow ? .green : .orange
+        default: nil
+        }
+    }
+
+    /// Heure du message, ou échéance du rappel.
+    private var time: String? {
+        switch item.kind {
+        case .message: return alert.map { Conversation.shortDate($0.date, now: now) }
+        case .reminder(let reminder):
+            guard let due = reminder.due else { return nil }
+            let isToday = Calendar.current.isDate(due, inSameDayAs: now)
+            return reminder.hasTime || !isToday ? Conversation.shortDate(due, now: now) : nil
+        default: return nil
+        }
+    }
+
+    private func subtitleText(_ subtitle: String) -> some View {
+        guard case .message = item.kind else { return MessagePreview(parts: (nil, subtitle)) }
+        return MessagePreview(parts: Conversation.parts(of: subtitle, isGroup: alert?.avatar?.isGroup == true))
+    }
 
     /// Notification du message (masquée pendant un partage d'écran).
     private var alert: NotchAlert? {
@@ -277,7 +315,11 @@ private struct SmartStackRow: View {
             symbol(event.meetingURL == nil ? "calendar" : "video.fill", event.color)
         case .message:
             if let alert {
-                AlertIcon(icon: alert.icon, avatar: alert.avatar, badgeSize: 10)
+                if case .app(let bundleID) = alert.icon, let avatar = avatar(for: alert, bundleID: bundleID) {
+                    ConversationAvatar(avatar: avatar, bundleID: bundleID, badgeSize: 15)
+                } else {
+                    AlertIcon(icon: alert.icon)
+                }
             }
         case .pullRequest(_, _, _, let status):
             symbol("arrow.triangle.pull", prColor(status))
@@ -286,14 +328,14 @@ private struct SmartStackRow: View {
                 reminders.toggle(reminder)
             } label: {
                 Circle().strokeBorder(reminder.color, lineWidth: 1.5)
-                    .frame(width: 14, height: 14)
-                    .frame(width: 22, height: 22)
+                    .frame(width: 20, height: 20)
+                    .frame(width: 34, height: 34)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help("Marquer comme terminé")
         case .clickUp:
-            ClickUpLogo().padding(4)
+            ClickUpLogo().padding(5)
         case .sentry(let issue):
             symbol("ladybug.fill", issue.isEscalating ? .red : .purple)
         case .summary(let summary):
@@ -301,11 +343,18 @@ private struct SmartStackRow: View {
         }
     }
 
+    /// Les notifications de Messenger n'ont pas de photo : au moins les initiales, comme dans Messages.
+    private func avatar(for alert: NotchAlert, bundleID: String) -> AlertAvatar? {
+        if let avatar = alert.avatar { return avatar }
+        guard !alerts.hidesContent, SmartStack.messengerApps.contains(bundleID) else { return nil }
+        return AlertAvatar(name: alert.title)
+    }
+
     private func symbol(_ name: String, _ color: Color) -> some View {
         ZStack {
             Circle().fill(color.opacity(0.2))
             Image(systemName: name)
-                .font(.system(size: 10.5, weight: .semibold))
+                .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(color)
         }
     }
@@ -333,9 +382,9 @@ private struct SmartStackRow: View {
         if case .summary = item.kind { true } else { false }
     }
 
-    private var badge: String? {
-        guard case .message(_, let count) = item.kind, count > 1 else { return nil }
-        return "\(count)"
+    private var count: Int? {
+        guard case .message(_, let count) = item.kind else { return nil }
+        return count
     }
 
     private var subtitle: String? {
@@ -354,8 +403,7 @@ private struct SmartStackRow: View {
             return title
         case .reminder(let reminder):
             if reminder.isOverdue(now: now) { return String(localized: "En retard") }
-            guard reminder.hasTime, let due = reminder.due else { return reminder.list }
-            return due.formatted(date: .omitted, time: .shortened)
+            return reminder.list
         case .clickUp(let late, let today):
             return [
                 late > 0 ? String(localized: "\(late) en retard") : nil,
@@ -370,12 +418,12 @@ private struct SmartStackRow: View {
         }
     }
 
-    private var subtitleColor: Color {
+    /// Couleur du détail quand il presse ; `nil` : la couleur ordinaire.
+    private var subtitleColor: Color? {
         switch item.kind {
         case .reminder(let reminder) where reminder.isOverdue(now: now): .red
         case .clickUp(let late, _) where late > 0: .red
-        case .meeting(_, false) where item.rank == 1: .orange
-        default: .secondary
+        default: nil
         }
     }
 
@@ -409,7 +457,7 @@ private struct SmartStackRow: View {
             if let url = event.meetingURL {
                 Button("Rejoindre") { NSWorkspace.shared.open(url) }
                     .buttonStyle(.borderedProminent)
-                    .controlSize(.mini)
+                    .controlSize(.small)
                     .tint(.green)
             }
         case .message:
@@ -457,9 +505,9 @@ private struct SmartStackRow: View {
 
     private func rowIcon(_ name: String, color: Color = .primary.opacity(0.6)) -> some View {
         Image(systemName: name)
-            .font(.system(size: 9, weight: .bold))
+            .font(.system(size: 10, weight: .bold))
             .foregroundStyle(color)
-            .frame(width: 18, height: 18)
+            .frame(width: 22, height: 22)
             .background(Circle().fill(.primary.opacity(0.1)))
             .contentShape(Circle())
     }

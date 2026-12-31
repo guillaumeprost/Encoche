@@ -121,7 +121,7 @@ enum ClickUpQuickAdd {
             } else if let date = parseDayMonth(folded, today: today, calendar: calendar) {
                 dropConnector()
                 day = date
-            } else if folded == "dans", index + 2 < words.count, let count = Int(words[index + 1]),
+            } else if folded == "dans", index + 2 < words.count, let count = Int(words[index + 1]), (0...3650).contains(count),
                 let unit = dayCount(fold(words[index + 2]))
             {
                 dropConnector()

@@ -99,6 +99,46 @@ struct ConversationTests {
         #expect(SharedInbox.conversations(services, isRunning: false).first?.unread == 0)
     }
 
+    @Test func separatesTheAuthorFromTheMessage() {
+        func parts(_ preview: String, group: Bool) -> [String?] {
+            let conversation = Conversation(
+                id: "1", bundleID: "x", title: "T", preview: preview, date: Date(), avatar: AlertAvatar(name: "T", isGroup: group))
+            return [conversation.previewParts.author, conversation.previewParts.text]
+        }
+        #expect(parts("Léa : Coucou", group: true) == ["Léa", "Coucou"])
+        #expect(parts("Lucas: Bien vu", group: true) == ["Lucas", "Bien vu"])
+        let messenger = Conversation(
+            id: "1", bundleID: "x", title: "T", preview: "Lucas: Bien vu", date: Date(), avatar: AlertAvatar(name: "T"), service: .messenger
+        )
+        #expect(messenger.previewParts.author == "Lucas")
+        #expect(parts("Au menu : pizza", group: false) == [nil, "Au menu : pizza"])
+        #expect(parts("Rdv 12:30", group: true) == [nil, "Rdv 12:30"])
+        #expect(parts("https://exemple.fr", group: true) == [nil, "https://exemple.fr"])
+    }
+
+    @Test func unreadComeFirstThenEverything() {
+        func conversation(_ id: String, unread: Int, app: String = "a") -> Conversation {
+            Conversation(id: id, bundleID: app, title: id, preview: "", date: Date(), unread: unread, avatar: AlertAvatar(name: id))
+        }
+        let read = [conversation("1", unread: 0), conversation("2", unread: 0, app: "b")]
+        let some = read + [conversation("3", unread: 2)]
+        typealias Filter = ConversationList.Filter
+        #expect(Filter.effective(nil, in: some) == .unread)
+        #expect(Filter.effective(nil, in: read) == .all)
+        // Un choix tient, sauf s'il ne montre plus rien.
+        #expect(Filter.effective(.all, in: some) == .all)
+        #expect(Filter.effective(.unread, in: read) == .all)
+        #expect(Filter.effective(.source("b"), in: some) == .source("b"))
+        #expect(Filter.effective(.source("c"), in: some) == .all)
+    }
+
+    @Test func presenceIsNotAMessage() {
+        #expect(SharedInbox.isPresence("Léa Martin est en ligne"))
+        #expect(SharedInbox.isPresence("2 en ligne aujourd’hui"))
+        #expect(!SharedInbox.isPresence("Tu es en ligne ?"))
+        #expect(!SharedInbox.isPresence("Coucou"))
+    }
+
     @Test func ignoresAvatarsOutsideTheSharedFolder() throws {
         let data = Data(shared.replacingOccurrences(of: "a.jpg", with: "../a.jpg").utf8)
         let conversation = try #require(SharedInbox.conversations(SharedInbox.decode(data), isRunning: true).first)

@@ -302,8 +302,8 @@ struct HomeTab: View {
     @ViewBuilder
     private func view(for column: HomeColumn) -> some View {
         switch column {
-        case .music: ExpandedMusicView().frame(width: HomeColumns.musicWidth)
-        case .calendar: CalendarView()
+        case .music: ExpandedMusicView(extraHeight: vm.homeTallHeight).frame(width: HomeColumns.musicWidth)
+        case .calendar: CalendarView(large: vm.homeTallHeight >= NotchViewModel.largeHomeThreshold)
         // Plus de place (écran externe élargi) : la pile en prend sa part avec le calendrier.
         case .stack: SmartStackColumn().frame(minWidth: HomeColumns.stackWidth, maxWidth: .infinity)
         }

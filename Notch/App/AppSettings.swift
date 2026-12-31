@@ -30,11 +30,33 @@ final class AppSettings {
 
     /// Largeur de l'encoche ouverte sur les écrans sans encoche physique (écrans externes), souvent
     /// bien plus larges que celui du Mac. Le contenu garde sa taille : il gagne de la place.
-    var externalOpenWidth: Double = AppSettings.saved("externalOpenWidth", or: 1.3) {
+    var externalOpenWidth: Double = AppSettings.saved("externalOpenWidth", or: 1.15) {
         didSet { Self.save(externalOpenWidth, as: "externalOpenWidth") }
     }
 
     static let externalOpenWidths: [Double] = [1, 1.15, 1.3, 1.5]
+
+    /// Hauteur de l'Accueil sur les écrans externes.
+    enum HomeHeight: String, CaseIterable, Identifiable {
+        case normal
+        /// La même part de la hauteur de l'écran que sur l'écran du Mac.
+        case likeMac
+        case tall
+
+        var id: String { rawValue }
+
+        var label: String {
+            switch self {
+            case .normal: String(localized: "Normale")
+            case .likeMac: String(localized: "Proportionnelle, comme sur le Mac")
+            case .tall: String(localized: "Grande")
+            }
+        }
+    }
+
+    var externalHomeHeight = HomeHeight(rawValue: AppSettings.saved("externalHomeHeight", or: "")) ?? .likeMac {
+        didSet { Self.save(externalHomeHeight.rawValue, as: "externalHomeHeight") }
+    }
 
     /// L'ancien réglage « Liquid Glass » (oui / non) est repris tel quel.
     private static func initialNotchStyle() -> NotchStyle {
@@ -368,8 +390,8 @@ final class AppSettings {
         UserDefaults.standard.set(value, forKey: key)
     }
 
-    /// Ouvre la fenêtre de réglages (branché par l'app au lancement).
-    @ObservationIgnored var openSettings: () -> Void = {}
+    /// Ouvre la fenêtre de réglages, sur un panneau précis au besoin (branché par l'app au lancement).
+    @ObservationIgnored var openSettings: (SettingsPane?) -> Void = { _ in }
 
     /// Dernier onglet ouvert, retrouvé à la prochaine ouverture.
     var tab: NotchTab = UserDefaults.standard.string(forKey: "tab").flatMap(NotchTab.init) ?? .home {

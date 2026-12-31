@@ -419,6 +419,8 @@ final class ClaudePhone {
     ) -> Bool {
         switch tool {
         case "Bash":
+            // Seule la commande est montrée : une autre option (bac à sable désactivé…) ne s'autorise pas à distance.
+            guard Set(input.keys).isSubset(of: ["command", "description", "timeout"]) else { return false }
             return (input["command"] as? String).map(canAllow(command:)) ?? false
         case "Read", "Edit", "MultiEdit", "Write", "NotebookEdit":
             guard let path = input["file_path"] as? String ?? input["notebook_path"] as? String,

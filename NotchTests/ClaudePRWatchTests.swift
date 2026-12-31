@@ -36,6 +36,24 @@ struct ClaudePRWatchTests {
         #expect(external.checks == .pending)
     }
 
+    @MainActor
+    @Test func anErrorIsNotAMissingPullRequest() throws {
+        let alerts = AlertCenter()
+        let watch = ClaudePRWatch(claudeCode: ClaudeCodeMonitor(listens: false), settings: AppSettings(), alerts: alerts)
+        // Déjà là au premier regard : rien à annoncer.
+        watch.apply(["/p": .found(try pr(running))])
+        #expect(alerts.current == nil)
+        // Hors ligne : on garde ce qu'on savait, et rien n'est « ouvert » au retour.
+        watch.apply(["/p": .failed])
+        #expect(watch.pullRequests["/p"]?.number == 12)
+        watch.apply(["/p": .found(try pr(running))])
+        #expect(alerts.current == nil)
+        watch.apply(["/p": .none])
+        #expect(watch.pullRequests["/p"] == nil)
+        watch.apply(["/p": .found(try pr(running))])
+        #expect(alerts.current != nil)
+    }
+
     @Test func announcesTransitionsOnce() throws {
         let pending = try pr(running)
         #expect(ClaudePRWatch.changes(from: nil, to: pending) == [.opened])

@@ -226,7 +226,9 @@ struct AppServices {
                 guard !alertCenter.hasRecent(title: title, body: body) else { return true }
                 if let alert = watcher.messageAlert(from: content) {
                     // Résumé d'un message que la base des notifications a déjà donné en entier.
-                    if !alertCenter.hasRecent(title: alert.title, body: alert.body) { alertCenter.post(alert) }
+                    if !alertCenter.hasRecent(title: alert.title, body: alert.body) {
+                        alertCenter.post(alert, silently: callMode.isActive)
+                    }
                     return true
                 }
             }
@@ -234,7 +236,7 @@ struct AppServices {
             if bundleID == CalendarController.calendarBundleID,
                 let invitation = calendarController.invitationAlert(title: title)
             {
-                alertCenter.post(invitation)
+                alertCenter.post(invitation, silently: callMode.isActive)
                 return true
             }
             alertCenter.post(
@@ -244,7 +246,7 @@ struct AppServices {
                     title: title,
                     body: body,
                     action: bundleID.map { .openApp(bundleID: $0) }
-                ))
+                ), silently: callMode.isActive)
             return true
         }
         bannerSuppressor.start()
@@ -266,7 +268,7 @@ struct AppServices {
         health = SystemHealth()
         health.alerts = alerts
         health.notificationAccess = { watcher.access }
-        health.openSettings = { settings.openSettings() }
+        health.openSettings = { settings.openSettings(.permissions) }
 
         // Nouvelle version sur GitHub : proposée une fois par jour au plus.
         updater = Updater()

@@ -63,17 +63,6 @@ struct ClickUpTests {
         #expect(list.map(\.id) == ["yesterday", "all-day-urgent", "all-day-low", "timed", "doing"])
     }
 
-    @Test func picksClosedStatusThenDone() {
-        let statuses: [[String: Any]] = [
-            ["status": "to do", "type": "open"],
-            ["status": "complete", "type": "done"],
-            ["status": "Closed", "type": "closed"],
-        ]
-        #expect(ClickUpController.doneStatus(in: statuses) == "Closed")
-        #expect(ClickUpController.doneStatus(in: Array(statuses.prefix(2))) == "complete")
-        #expect(ClickUpController.doneStatus(in: [statuses[0]]) == nil)
-    }
-
     @Test func hexColor() {
         #expect(Color(hex: "#7b68ee") != nil)
         #expect(Color(hex: "nope") == nil)

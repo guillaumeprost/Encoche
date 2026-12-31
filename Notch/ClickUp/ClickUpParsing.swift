@@ -112,16 +112,6 @@ extension ClickUpController {
         return activeStatuses?.contains(task.status.lowercased()) ?? true
     }
 
-    /// Le statut « terminé » d'une liste : de type « closed », sinon « done ».
-    nonisolated static func doneStatus(in statuses: [[String: Any]]) -> String? {
-        for type in ["closed", "done"] {
-            if let status = statuses.first(where: { $0["type"] as? String == type })?["status"] as? String {
-                return status
-            }
-        }
-        return nil
-    }
-
     /// En retard d'abord, puis la journée (sans heure, puis par heure), puis en cours sans échéance ;
     /// à égalité, la plus prioritaire.
     nonisolated static func order(

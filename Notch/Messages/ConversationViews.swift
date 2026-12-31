@@ -17,7 +17,29 @@ struct ConversationList: View {
     @Environment(AlertCenter.self) private var alerts
 
     let now: Date
+    /// Dans l'onglet : filtres, et lignes plus grandes sur plusieurs colonnes.
     var isWide = false
+    /// Filtre choisi à la main ; `nil` : les non lus s'il y en a, sinon tout.
+    @State private var chosen: Filter?
+
+    enum Filter: Hashable {
+        case all, unread
+        case source(String)
+
+        func matches(_ conversation: Conversation) -> Bool {
+            switch self {
+            case .all: true
+            case .unread: conversation.unread > 0
+            case .source(let source): conversation.source == source
+            }
+        }
+
+        /// Le filtre choisi tant qu'il montre quelque chose : une fois tout lu, on revient à « Tous ».
+        static func effective(_ chosen: Filter?, in conversations: [Conversation]) -> Filter {
+            let filter = chosen ?? .unread
+            return conversations.contains(where: filter.matches) ? filter : .all
+        }
+    }
 
     var body: some View {
         let conversations = conversations
@@ -27,16 +49,18 @@ struct ConversationList: View {
             } else if conversations.isEmpty {
                 if inbox.isLoaded { placeholder("message", String(localized: "Aucun message")) } else { Color.clear }
             } else {
-                ScrollView(.vertical) {
-                    if isWide {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 230), spacing: 6, alignment: .top)], spacing: 6) {
-                            rows(conversations)
-                        }
-                    } else {
-                        VStack(spacing: 3) { rows(conversations) }
+                if isWide {
+                    VStack(alignment: .leading, spacing: 8) {
+                        let filter = Filter.effective(chosen, in: conversations)
+                        ConversationFilters(conversations: conversations, filter: filter) { chosen = $0 }
+                        wideList(conversations.filter(filter.matches))
                     }
+                } else {
+                    ScrollView(.vertical) {
+                        VStack(spacing: 5) { rows(conversations) }
+                    }
+                    .scrollIndicators(.never)
                 }
-                .scrollIndicators(.never)
             }
         }
         .animation(.snappy, value: conversations)
@@ -50,7 +74,16 @@ struct ConversationList: View {
     }
 
     private func rows(_ conversations: [Conversation]) -> some View {
-        ForEach(conversations) { ConversationRow(conversation: $0, now: now) }
+        ForEach(conversations) { ConversationRow(conversation: $0, now: now, large: isWide) }
+    }
+
+    private func wideList(_ conversations: [Conversation]) -> some View {
+        ScrollView(.vertical) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 270), spacing: 8, alignment: .top)], spacing: 6) {
+                rows(conversations)
+            }
+        }
+        .scrollIndicators(.never)
     }
 
     private var conversations: [Conversation] {
@@ -68,6 +101,160 @@ struct ConversationList: View {
     }
 }
 
+/// Filtres de l'onglet : toutes, non lues, ou une seule messagerie.
+private struct ConversationFilters: View {
+    let conversations: [Conversation]
+    let filter: ConversationList.Filter
+    let select: (ConversationList.Filter) -> Void
+
+    var body: some View {
+        let unread = conversations.filter { $0.unread > 0 }.count
+        // Une conversation par messagerie, dans un ordre qui ne bouge pas.
+        let sources = Dictionary(conversations.map { ($0.source, $0) }, uniquingKeysWith: { first, _ in first })
+            .values.sorted { $0.source < $1.source }
+        HStack(spacing: 6) {
+            // Tout est lu : rien à filtrer.
+            if unread > 0 {
+                chip(.unread) {
+                    HStack(spacing: 5) {
+                        Text("Non lus")
+                        Text("\(unread)").foregroundStyle(filter == .unread ? .white : .blue).monospacedDigit()
+                    }
+                }
+            }
+            chip(.all) { Text("Tous") }
+            Spacer(minLength: 0)
+            if sources.count > 1 {
+                ForEach(sources) { conversation in
+                    let source = ConversationList.Filter.source(conversation.source)
+                    Button {
+                        select(filter == source ? .all : source)
+                    } label: {
+                        SourceIcon(service: conversation.service, bundleID: conversation.bundleID)
+                            .frame(width: 18, height: 18)
+                            .padding(4)
+                            .background(Circle().fill(.primary.opacity(filter == source ? 0.25 : 0)))
+                            .opacity(isDimmed(source) ? 0.4 : 1)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(conversation.sourceName)
+                }
+            }
+        }
+        .animation(.snappy, value: filter)
+    }
+
+    private func isDimmed(_ source: ConversationList.Filter) -> Bool {
+        if case .source = filter { filter != source } else { false }
+    }
+
+    private func chip(_ value: ConversationList.Filter, @ViewBuilder label: () -> some View) -> some View {
+        Button {
+            select(value)
+        } label: {
+            label()
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(filter == value ? AnyShapeStyle(.white) : AnyShapeStyle(.primary.opacity(0.7)))
+                .padding(.horizontal, 11)
+                .frame(height: 24)
+                .background(Capsule().fill(filter == value ? AnyShapeStyle(.blue) : AnyShapeStyle(.primary.opacity(0.1))))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// Icône de la messagerie d'une conversation. L'app maison, qui réunit Messenger et Instagram, a sa
+/// propre icône : leurs logos la remplacent.
+private struct SourceIcon: View {
+    var service: SharedInbox.Service?
+    let bundleID: String
+
+    var body: some View {
+        if service == .instagram {
+            Image(.instagramLogo).resizable().accessibilityLabel(Text(verbatim: "Instagram"))
+        } else if service == .messenger || SmartStack.messengerApps.contains(bundleID) {
+            Image(.messengerLogo).resizable().accessibilityLabel(Text(verbatim: "Messenger"))
+        } else {
+            AlertIcon(icon: .app(bundleID: bundleID))
+        }
+    }
+}
+
+/// Photo (ou initiales) d'une conversation, avec le logo de sa messagerie.
+struct ConversationAvatar: View {
+    let avatar: AlertAvatar
+    var service: SharedInbox.Service?
+    let bundleID: String
+    let badgeSize: CGFloat
+
+    var body: some View {
+        AvatarView(avatar: avatar)
+            .overlay(alignment: .bottomTrailing) {
+                SourceIcon(service: service, bundleID: bundleID)
+                    .frame(width: badgeSize, height: badgeSize)
+                    .shadow(color: .black.opacity(0.5), radius: 1.5)
+                    .offset(x: badgeSize * 0.2, y: badgeSize * 0.15)
+            }
+    }
+}
+
+/// Aperçu d'un message : dans un groupe, le nom de l'auteur ressort devant.
+struct MessagePreview: View {
+    let parts: (author: String?, text: String)
+
+    var body: some View {
+        if let author = parts.author {
+            Text("\(Text(verbatim: author).fontWeight(.semibold)) : \(Text(verbatim: parts.text))")
+        } else {
+            Text(verbatim: parts.text)
+        }
+    }
+}
+
+/// Nombre de messages non lus.
+struct UnreadBadge: View {
+    let count: Int
+    var size: CGFloat = 10.5
+
+    var body: some View {
+        Text("\(count)")
+            .font(.system(size: size, weight: .bold).monospacedDigit())
+            .foregroundStyle(.white)
+            .padding(.horizontal, size * 0.55)
+            .padding(.vertical, 1)
+            .background(Capsule().fill(.blue))
+            .fixedSize()
+    }
+}
+
+extension View {
+    /// Fond d'une ligne de l'Accueil ou de l'onglet Messages, teinté quand elle demande l'attention.
+    func rowBackground(tint: Color?, hovering: Bool, radius: CGFloat) -> some View {
+        background(
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .fill(
+                    tint.map { AnyShapeStyle($0.opacity(hovering ? 0.3 : 0.2)) } ?? AnyShapeStyle(.primary.opacity(hovering ? 0.12 : 0.06)))
+        )
+    }
+}
+
+extension Conversation {
+    fileprivate var sourceName: String {
+        switch service {
+        case .instagram: "Instagram"
+        case .messenger: "Messenger"
+        case nil:
+            switch bundleID {
+            case WhatsApp.bundleID: "WhatsApp"
+            case IMessage.bundleID: "Messages"
+            default: "Messenger"
+            }
+        }
+    }
+}
+
 /// Une conversation : photo, nom, dernier message et son image. Un clic l'ouvre, la flèche y répond.
 private struct ConversationRow: View {
     @Environment(IMessage.self) private var iMessage
@@ -76,6 +263,8 @@ private struct ConversationRow: View {
 
     let conversation: Conversation
     let now: Date
+    /// Lignes de l'onglet, plus grandes que celles de l'Accueil.
+    var large = false
     @State private var hovering = false
     @State private var replying = false
 
@@ -83,32 +272,29 @@ private struct ConversationRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 8) {
-                icon.frame(width: 30, height: 30)
-                VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: large ? 11 : 9) {
+                icon.frame(width: large ? 40 : 34, height: large ? 40 : 34)
+                VStack(alignment: .leading, spacing: large ? 2 : 1.5) {
                     HStack(spacing: 4) {
                         Text(conversation.title)
-                            .font(.system(size: 11.5, weight: isUnread ? .bold : .semibold))
+                            .font(.system(size: large ? 13.5 : 12.5, weight: isUnread ? .bold : .semibold))
                             .lineLimit(1)
                         Spacer(minLength: 2)
                         Text(conversation.dateLabel ?? Conversation.shortDate(conversation.date, now: now))
-                            .font(.system(size: 9.5).monospacedDigit())
-                            .foregroundStyle(isUnread ? AnyShapeStyle(.blue) : AnyShapeStyle(.tertiary))
+                            .font(.system(size: large ? 11 : 10.5, weight: isUnread ? .semibold : .regular).monospacedDigit())
+                            .foregroundStyle(isUnread ? AnyShapeStyle(.blue) : AnyShapeStyle(.primary.opacity(0.5)))
                             .fixedSize()
                     }
                     HStack(spacing: 4) {
-                        Text(conversation.preview)
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(isUnread ? .primary : .secondary)
-                            .lineLimit(1)
+                        if !conversation.preview.isEmpty {
+                            MessagePreview(parts: conversation.previewParts)
+                                .font(.system(size: large ? 12 : 11.5))
+                                .foregroundStyle(.primary.opacity(isUnread ? 0.95 : 0.7))
+                                .lineLimit(large ? 2 : 1)
+                        }
                         Spacer(minLength: 0)
                         if isUnread {
-                            Text("\(conversation.unread)")
-                                .font(.system(size: 9.5, weight: .bold).monospacedDigit())
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 4.5)
-                                .background(Capsule().fill(.blue))
-                                .fixedSize()
+                            UnreadBadge(count: conversation.unread, size: large ? 11 : 10.5)
                         }
                     }
                 }
@@ -117,16 +303,16 @@ private struct ConversationRow: View {
                         replying.toggle()
                     } label: {
                         Image(systemName: "arrowshape.turn.up.left.fill")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(.primary.opacity(0.6))
-                            .frame(width: 20, height: 20)
+                            .font(.system(size: large ? 11 : 10, weight: .bold))
+                            .foregroundStyle(.primary.opacity(0.7))
+                            .frame(width: large ? 26 : 22, height: large ? 26 : 22)
                             .background(Circle().fill(.primary.opacity(0.1)))
                             .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
                     .help("Répondre")
                 } else if let media = conversation.media {
-                    MediaThumbnailView(media: media, size: 30)
+                    MediaThumbnailView(media: media, size: large ? 38 : 34)
                 }
             }
             if replying {
@@ -137,26 +323,21 @@ private struct ConversationRow: View {
                 }
             }
         }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 5)
-        .background(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(.primary.opacity(hovering ? 0.1 : 0.05))
-        )
+        .padding(.horizontal, large ? 9 : 8)
+        .padding(.vertical, large ? 6 : 5)
+        // Même hauteur avec une ou deux lignes de message : les colonnes restent alignées.
+        .frame(minHeight: large ? 62 : nil)
+        .rowBackground(tint: isUnread ? .blue : nil, hovering: hovering, radius: large ? 12 : 11)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture(perform: open)
         .help("Ouvrir la conversation")
     }
 
-    @ViewBuilder
     private var icon: some View {
-        if conversation.service == .instagram {
-            AvatarView(avatar: conversation.avatar)
-                .overlay(alignment: .bottomTrailing) { InstagramBadge().frame(width: 13, height: 13).offset(x: 2.6, y: 2) }
-        } else {
-            AlertIcon(icon: .app(bundleID: conversation.bundleID), avatar: conversation.avatar, badgeSize: 13)
-        }
+        ConversationAvatar(
+            avatar: conversation.avatar, service: conversation.service, bundleID: conversation.bundleID,
+            badgeSize: large ? 17 : 15)
     }
 
     private func open() {
@@ -174,17 +355,6 @@ private struct ConversationRow: View {
             }
         await inbox.refresh()
         return sent
-    }
-}
-
-/// Pastille d'Instagram, dont l'app maison porte l'icône de Messenger.
-private struct InstagramBadge: View {
-    var body: some View {
-        RoundedRectangle(cornerRadius: 3.5, style: .continuous)
-            .fill(LinearGradient(colors: [.orange, .pink, .purple], startPoint: .bottomLeading, endPoint: .topTrailing))
-            .overlay { Image(systemName: "camera").font(.system(size: 6.5, weight: .bold)).foregroundStyle(.white) }
-            .shadow(color: .black.opacity(0.5), radius: 1.5)
-            .accessibilityLabel(Text(verbatim: "Instagram"))
     }
 }
 

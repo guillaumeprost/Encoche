@@ -15,7 +15,6 @@ final class ClaudeCodeMonitor {
 
     private(set) var sessions: [ClaudeCodeSession] = []
     private(set) var permissions: [PendingPermission] = []
-    /// Dernier appel d'outil annoncé par session (PreToolUse), pour relier la demande qui suit.
     /// Derniers appels d'outils annoncés par session (PreToolUse), pour relier la demande qui suit
     /// au bon appel, même quand des agents travaillent en parallèle.
     @ObservationIgnored private var recentToolUses: [String: [ToolUse]] = [:]
@@ -233,20 +232,42 @@ final class ClaudeCodeMonitor {
         await ClaudeReply.reveal(process: pid, sessionTitle: title, cliID: id)
     }
 
+    /// Session prête à recevoir un message. Pendant une demande d'autorisation, le texte et son Entrée
+    /// valideraient le choix affiché (souvent « Oui ») : rien ne part.
+    private func recipient(_ sessionID: String, asChoice: Bool = false) -> Result<(ClaudeCodeSession, pid_t), SendRefusal> {
+        guard let session = sessions.first(where: { $0.id == sessionID }) else {
+            return .failure(.init(reason: String(localized: "Session introuvable")))
+        }
+        guard session.state != .inactive, let pid = session.pid else {
+            return .failure(.init(reason: String(localized: "Session fermée")))
+        }
+        guard asChoice || session.state != .waiting else {
+            return .failure(.init(reason: String(localized: "Réponds d'abord à la demande de Claude")))
+        }
+        return .success((session, pid))
+    }
+
+    private struct SendRefusal: Error { let reason: String }
+
     /// Envoie un message à la session : tapé dans son terminal, écrit dans sa conversation de
     /// l'app Claude (ou, pour un choix, clic sur son bouton), sinon collé dans son app.
     func reply(_ text: String, to sessionID: String, asChoice: Bool = false) async -> ClaudeReply.Outcome {
-        guard let session = sessions.first(where: { $0.id == sessionID }) else { return .failed(String(localized: "Session introuvable")) }
-        guard session.state != .inactive, let pid = session.pid else { return .failed(String(localized: "Session fermée")) }
-        return await ClaudeReply.send(text, toProcess: pid, sessionTitle: session.title, cliID: sessionID, asChoice: asChoice)
+        switch recipient(sessionID, asChoice: asChoice) {
+        case .failure(let refusal): return .failed(refusal.reason)
+        case .success((let session, let pid)):
+            return await ClaudeReply.send(text, toProcess: pid, sessionTitle: session.title, cliID: sessionID, asChoice: asChoice)
+        }
     }
 
     /// Envoie un message sans que tu sois là : seulement s'il part à coup sûr dans la bonne conversation.
     /// `afterLimit` : Claude Code peut afficher son menu de limite atteinte, refermé d'abord (Échap)
     /// pour ne rien y choisir.
     func sendUnattended(_ text: String, to sessionID: String, afterLimit: Bool = false) async -> ClaudeReply.Outcome {
-        guard let session = sessions.first(where: { $0.id == sessionID }) else { return .failed(String(localized: "Session introuvable")) }
-        guard session.state != .inactive, let pid = session.pid else { return .failed(String(localized: "Session fermée")) }
+        let (session, pid): (ClaudeCodeSession, pid_t)
+        switch recipient(sessionID) {
+        case .failure(let refusal): return .failed(refusal.reason)
+        case .success(let found): (session, pid) = found
+        }
         if afterLimit, !ClaudeReply.isInClaudeApp(pid) {
             guard case .sent = await ClaudeReply.interrupt(process: pid) else { return .failed(String(localized: "Session inaccessible")) }
             try? await Task.sleep(for: .milliseconds(600))
@@ -574,6 +595,7 @@ final class ClaudeCodeMonitor {
         }
 
         if name == "SessionEnd" {
+            recentToolUses[id] = nil
             // Gardée dans le sélecteur des dernières sessions.
             update(id) {
                 $0.state = .inactive
@@ -617,6 +639,7 @@ final class ClaudeCodeMonitor {
                 session.detail = nil
                 session.currentTool = nil
                 session.workStartedAt = Date()
+                session.promptedAt = Date()
                 session.prompt = prompt?.isEmpty == false ? prompt : session.prompt
                 session.agents = []
                 session.activity = []
@@ -1016,6 +1039,13 @@ final class ClaudeCodeMonitor {
         for session in sorted where session.state != .inactive || kept.count < Self.recentLimit {
             kept.append(session)
         }
-        if kept.count != sessions.count { sessions = kept }
+        guard kept.count != sessions.count else { return }
+        sessions = kept
+        // Rien à garder des sessions oubliées (les paramètres des outils peuvent être lourds).
+        let ids = Set(kept.map(\.id))
+        recentToolUses = recentToolUses.filter { ids.contains($0.key) }
+        compactTrigger = compactTrigger.filter { ids.contains($0.key) }
+        contextReadAt = contextReadAt.filter { ids.contains($0.key) }
+        contextAlerted.formIntersection(ids)
     }
 }

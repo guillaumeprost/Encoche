@@ -21,7 +21,7 @@ struct AlertBannerView: View {
                     .entrance(shown, delay: 0.22)
             }
             if let reply = alert.reply, hovered || alerts.isEditing {
-                AlertReplyField(reply: reply)
+                AlertReplyField(alertID: alert.id, reply: reply)
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
             if !alert.buttons.isEmpty {
@@ -230,6 +230,7 @@ extension View {
 /// rapides partent d'un clic. Une fois envoyée, une coche « Envoyé » prend la place du texte.
 private struct AlertReplyField: View {
     @Environment(AlertCenter.self) private var alerts
+    let alertID: UUID
     let reply: NotchAlert.Reply
     @State private var text = ""
     @State private var sending = false
@@ -351,7 +352,8 @@ private struct AlertReplyField: View {
             focused = false
             // Le temps de voir la coche, puis la notification s'en va.
             try? await Task.sleep(for: .milliseconds(result == .sent ? 900 : 1400))
-            alerts.dismiss()
+            // Seulement la sienne : une autre a pu prendre sa place entre-temps.
+            alerts.dismiss(alertID: alertID)
         }
     }
 }

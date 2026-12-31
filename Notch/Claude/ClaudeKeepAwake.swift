@@ -115,10 +115,32 @@ final class ClaudeKeepAwake {
             Self.shouldStartSaver(
                 holding: isHolding, idle: idle, delay: delay, saverRunning: saverRunning, alreadyStarted: startedSaver)
         else { return }
+        // Film, visio… : une autre app garde l'écran allumé, macOS n'aurait pas lancé l'économiseur.
+        guard !Self.isDisplayHeldByAnotherApp() else { return }
         startedSaver = true
         NSWorkspace.shared.openApplication(
             at: URL(fileURLWithPath: "/System/Library/CoreServices/ScreenSaverEngine.app"),
             configuration: NSWorkspace.OpenConfiguration())
+    }
+
+    /// Une autre app empêche-t-elle l'écran de s'éteindre ?
+    private static func isDisplayHeldByAnotherApp() -> Bool {
+        var result: Unmanaged<CFDictionary>?
+        guard IOPMCopyAssertionsByProcess(&result) == kIOReturnSuccess,
+            let assertions = result?.takeRetainedValue() as? [Int: [[String: Any]]]
+        else { return false }
+        return holdsDisplay(assertions, except: Int(getpid()))
+    }
+
+    nonisolated static func holdsDisplay(_ assertions: [Int: [[String: Any]]], except pid: Int) -> Bool {
+        let types = [kIOPMAssertionTypePreventUserIdleDisplaySleep, kIOPMAssertionTypeNoDisplaySleep]
+        return assertions.contains { owner, list in
+            owner != pid
+                && list.contains { assertion in
+                    (assertion[kIOPMAssertionTypeKey] as? String).map(types.contains) == true
+                        && assertion[kIOPMAssertionLevelKey] as? Int != kIOPMAssertionLevelOff
+                }
+        }
     }
 
     private func setHoldingSystem(_ hold: Bool) {

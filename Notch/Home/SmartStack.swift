@@ -29,6 +29,10 @@ enum SmartStack {
         /// Plus petit : plus haut dans la pile.
         let rank: Int
         let date: Date
+        /// Conversation d'un message : la ligne reste en place (et la réponse en cours de saisie)
+        /// quand un nouveau message change `id`.
+        var thread: String?
+        var rowID: String { thread ?? id }
         /// Peut être retiré de la pile (jusqu'à la prochaine nouveauté).
         var isDismissible: Bool {
             switch kind {
@@ -148,7 +152,8 @@ enum SmartStack {
     /// Clé du jour, pour qu'un résumé retiré ne revienne pas avant le lendemain.
     static func dayKey(_ date: Date, calendar: Calendar = .current) -> String {
         let parts = calendar.dateComponents([.year, .month, .day], from: date)
-        return "\(parts.year ?? 0)-\(parts.month ?? 0)-\(parts.day ?? 0)"
+        // Avec les zéros : les clés se trient dans l'ordre des jours.
+        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
     }
 
     static func items(_ input: Input) -> [Item] {
@@ -269,7 +274,7 @@ enum SmartStack {
         _ input: Input, apps: Set<String>, limit: Int, rank: Int, isUnread: (String, NotchAlert) -> Bool
     ) -> [Item] {
         var seen: [String: Int] = [:]
-        var picked: [(alert: NotchAlert, count: Int)] = []
+        var picked: [(alert: NotchAlert, count: Int, thread: String)] = []
         for alert in input.history {
             guard case .app(let bundleID) = alert.icon, apps.contains(bundleID),
                 isUnread(bundleID, alert),
@@ -283,17 +288,20 @@ enum SmartStack {
                 continue
             }
             seen[thread] = picked.count
-            picked.append((alert, alert.stackCount))
+            picked.append((alert, alert.stackCount, thread))
         }
         // Pas plus de conversations que de messages non lus dans l'app (quand elle le dit).
         var perApp: [String: Int] = [:]
-        return picked.compactMap { alert, count in
+        return picked.compactMap { alert, count, thread in
             guard case .app(let bundleID) = alert.icon else { return nil }
             let shown = perApp[bundleID, default: 0]
             if let unread = input.unread[bundleID], shown >= unread { return nil }
             perApp[bundleID] = shown + 1
+            // Certains de ces messages peuvent être déjà lus : la pastille de l'app fait foi.
+            let unread = min(count, input.unread[bundleID] ?? count)
             return Item(
-                id: "message:\(alert.id)", kind: .message(alertID: alert.id, count: count), rank: rank, date: alert.date)
+                id: "message:\(alert.id)", kind: .message(alertID: alert.id, count: unread), rank: rank, date: alert.date,
+                thread: "thread:\(thread)")
         }
         .prefix(limit)
         .map { $0 }

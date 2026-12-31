@@ -32,6 +32,33 @@ struct Conversation: Identifiable, Equatable, Sendable {
         return "\(sender) : \(text)"
     }
 
+    /// Auteur et texte du dernier message, pour les distinguer.
+    var previewParts: (author: String?, text: String) {
+        Self.parts(of: preview, isGroup: avatar.isGroup, fromWebsite: service != nil)
+    }
+
+    /// « Léa : Coucou » → (« Léa », « Coucou »). Dans une conversation à deux, seul « Vous » est un
+    /// auteur ; le reste appartient au message.
+    static func parts(of preview: String, isGroup: Bool, fromWebsite: Bool = false) -> (author: String?, text: String) {
+        guard let colon = preview.firstIndex(of: ":") else { return (nil, preview) }
+        let after = preview.index(after: colon)
+        let author = preview[..<colon].trimmingCharacters(in: .whitespaces)
+        let text = preview[after...].trimmingCharacters(in: .whitespaces)
+        // L'app maison ne reconnaît pas tous les groupes : « Lucas: … » (un prénom collé aux
+        // deux-points, comme l'écrit Messenger) y désigne aussi l'auteur.
+        let isAttachedFirstName =
+            fromWebsite && author.first?.isUppercase == true && author.allSatisfy { $0.isLetter || $0 == "-" }
+            && preview[..<colon].last?.isWhitespace == false
+        // « 12:30 » et « https://… » ne sont pas des auteurs.
+        guard after < preview.endIndex, preview[after].isWhitespace, !text.isEmpty, !author.isEmpty, author.count <= 30,
+            isGroup || author == String(localized: "Vous") || isAttachedFirstName
+        else { return (nil, preview) }
+        return (author, text)
+    }
+
+    /// Messagerie d'où vient la conversation, pour le filtre de l'onglet.
+    var source: String { service?.rawValue ?? bundleID }
+
     /// Texte sur une ligne, sans les marques des pièces jointes ; `nil` s'il ne reste rien.
     static func oneLine(_ text: String?) -> String? {
         guard let text else { return nil }

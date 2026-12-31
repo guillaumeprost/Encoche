@@ -181,10 +181,12 @@ final class Updater {
         let script = """
             while /bin/kill -0 "$1" 2>/dev/null; do /bin/sleep 0.2; done
             /bin/rm -rf "$2.old"
-            if /bin/mv "$2" "$2.old" && /usr/bin/ditto "$3" "$2"; then
-              /bin/rm -rf "$2.old"
-            else
-              /bin/rm -rf "$2"; /bin/mv "$2.old" "$2"
+            if /bin/mv "$2" "$2.old"; then
+              if /usr/bin/ditto "$3" "$2"; then
+                /bin/rm -rf "$2.old"
+              else
+                /bin/rm -rf "$2"; /bin/mv "$2.old" "$2"
+              fi
             fi
             /usr/bin/open "$2"
             /bin/rm -rf "$4"

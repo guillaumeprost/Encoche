@@ -34,19 +34,31 @@ final class ExternalActivities {
     }
 
     /// Activités en cours, la plus récemment mise à jour d'abord.
-    private(set) var activities: [Activity] = []
+    private(set) var activities: [Activity] = [] {
+        didSet { updateTimer() }
+    }
     var current: Activity? { activities.first }
 
     @ObservationIgnored var alerts: AlertCenter?
     @ObservationIgnored private var timer: Timer?
+    @ObservationIgnored private let startsTimer: Bool
     /// Durée d'affichage de ✓ ou ✗ avant que l'activité ne parte.
     nonisolated static let finishedDisplay: TimeInterval = 4
     nonisolated static let maxActivities = 8
 
     init(startsTimer: Bool = true) {
-        guard startsTimer else { return }
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.expire() }
+        self.startsTimer = startsTimer
+    }
+
+    /// Chaque seconde, tant qu'il y a une activité.
+    private func updateTimer() {
+        if activities.isEmpty {
+            timer?.invalidate()
+            timer = nil
+        } else if startsTimer, timer == nil {
+            timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.expire() }
+            }
         }
     }
 
@@ -89,9 +101,10 @@ final class ExternalActivities {
         return nil
     }
 
-    /// Un clic sur l'activité : ouvre son lien.
-    func open(_ activity: Activity) {
-        if let url = activity.url { NSWorkspace.shared.open(url) }
+    /// Un clic sur l'activité ouvre son lien ; `false` si elle n'en a pas.
+    func openCurrentLink() -> Bool {
+        guard let url = current?.url else { return false }
+        return NSWorkspace.shared.open(url)
     }
 
     func expire(now: Date = Date()) {
@@ -195,7 +208,6 @@ struct CollapsedExternalView: View {
             }
             .animation(.snappy, value: activity.state)
             .help([activity.title, activity.detail].compactMap { $0 }.joined(separator: " · "))
-            .onTapGesture { external.open(activity) }
         }
     }
 

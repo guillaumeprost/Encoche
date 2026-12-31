@@ -296,7 +296,6 @@ private struct SessionDetail: View {
     }
 }
 
-/// Interrompt la session (Échap dans Claude Code), avec une confirmation d'un second clic.
 /// PR de la branche de la session et l'état de sa CI ; un clic l'ouvre sur GitHub.
 private struct PullRequestBadge: View {
     let pr: ClaudePRWatch.PullRequest
@@ -343,6 +342,7 @@ private struct PullRequestBadge: View {
     }
 }
 
+/// Interrompt la session (Échap dans Claude Code), avec une confirmation d'un second clic.
 private struct StopSessionButton: View {
     @Environment(ClaudeCodeMonitor.self) private var monitor
     let session: ClaudeCodeSession

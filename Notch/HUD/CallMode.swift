@@ -9,7 +9,8 @@ final class CallMode {
     private var pausedMusic = false
 
     /// Le mode visio est en marche (les notifications de macOS restent discrètes).
-    private(set) var isActive = false
+    var isActive: Bool { inCall && isEnabled() }
+    private var inCall = false
 
     init(music: MusicController, calendar: CalendarController, isEnabled: @escaping () -> Bool) {
         self.music = music
@@ -20,7 +21,7 @@ final class CallMode {
     func callStarted() {
         calendar.refreshCurrentMeeting()
         guard isEnabled() else { return }
-        isActive = true
+        inCall = true
         if music.isPlaying {
             music.playPause()
             pausedMusic = true
@@ -28,7 +29,7 @@ final class CallMode {
     }
 
     func callEnded() {
-        isActive = false
+        inCall = false
         // Relancée seulement si personne ne l'a reprise ou changée entre-temps.
         if pausedMusic, !music.isPlaying { music.playPause() }
         pausedMusic = false

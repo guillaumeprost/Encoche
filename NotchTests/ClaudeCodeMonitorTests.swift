@@ -427,6 +427,25 @@ struct ClaudeCodeMonitorTests {
     }
 }
 
+/// Lecture des transcriptions par morceaux.
+struct ClaudeUsageReadingTests {
+    @Test(arguments: [1, 3, 7, 1000])
+    func readsOnlyCompleteLinesWhateverTheChunk(size: Int) throws {
+        let folder = TemporaryFolder()
+        try FileManager.default.createDirectory(at: folder.url, withIntermediateDirectories: true)
+        let url = folder.file("t.jsonl")
+        try Data("un\ndeux\n\ntrois\nen cours".utf8).write(to: url)
+        var read = Data()
+        #expect(ClaudeUsage.readLines(of: url, chunkSize: size) { read.append($0) } == 15)
+        #expect(String(decoding: read, as: UTF8.self) == "un\ndeux\n\ntrois\n")
+        // La suite reprend là où on s'est arrêté.
+        try Data("un\ndeux\n\ntrois\nen cours\n".utf8).write(to: url)
+        read = Data()
+        #expect(ClaudeUsage.readLines(of: url, from: 15, chunkSize: size) { read.append($0) } == 9)
+        #expect(String(decoding: read, as: UTF8.self) == "en cours\n")
+    }
+}
+
 /// Lecture des requêtes HTTP envoyées par les hooks.
 struct HookServerTests {
     private func request(_ body: String, path: String = "/claude-code", method: String = "POST", length: Int? = nil) -> Data {
@@ -439,6 +458,14 @@ struct HookServerTests {
         #expect(path == "/claude-code")
         #expect(headers[HookServer.pidHeader.lowercased()] == "42")
         #expect(String(decoding: body, as: UTF8.self) == #"{"a":1}"#)
+    }
+
+    @Test func readsAnyContentLengthWithoutCrashing() throws {
+        for value in ["-5", "", ":", "abc"] {
+            let raw = Data("POST /claude-code HTTP/1.1\r\nContent-Length: \(value)\r\n\r\n".utf8)
+            #expect(try #require(HookServer.parse(raw)).2.isEmpty)
+        }
+        #expect(HookServer.parse(Data("POST /claude-code HTTP/1.1\r\ncontent-length:4\r\n\r\n{".utf8)) == nil)
     }
 
     @Test func waitsForTheWholeBody() {

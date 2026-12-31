@@ -75,6 +75,7 @@ final class CalendarController {
     @ObservationIgnored var alerts: AlertCenter?
     /// Préparer une réunion avec Claude (bouton du rappel d'une minute avant).
     @ObservationIgnored var onPrepare: (@MainActor (ClaudePrompts.Meeting) -> Void)?
+    @ObservationIgnored private var startsByDay: [Date: [Date]] = [:]
     @ObservationIgnored private var remindedIDs: Set<String> = []
     @ObservationIgnored private var reminderTimer: Timer?
     @ObservationIgnored private var countdownEnd: Task<Void, Never>?
@@ -313,6 +314,17 @@ final class CalendarController {
             .map(Self.meeting(from:))
     }
 
+    /// Débuts de ces événements, gardés jusqu'au prochain changement du calendrier : l'Accueil les
+    /// demande à chaque rendu.
+    func meetingStarts(on day: Date) -> [Date] {
+        let key = calendar.startOfDay(for: day)
+        if let starts = startsByDay[key] { return starts }
+        let starts = meetings(on: day).map(\.start)
+        startsByDay = startsByDay.filter { $0.key >= calendar.startOfDay(for: Date()) }
+        startsByDay[key] = starts
+        return starts
+    }
+
     private static func meeting(from event: EKEvent) -> ClaudePrompts.Meeting {
         ClaudePrompts.Meeting(
             title: event.title?.isEmpty == false ? event.title! : String(localized: "Sans titre"),
@@ -346,6 +358,7 @@ final class CalendarController {
     // MARK: - Chargement
 
     func reload() {
+        startsByDay = [:]
         guard access == .granted, let dayEnd = calendar.date(byAdding: .day, value: 1, to: selectedDay) else {
             events = []
             return

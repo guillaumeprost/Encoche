@@ -125,8 +125,6 @@ final class ClickUpController {
     }
     private(set) var isCreating = false
     @ObservationIgnored private var loadingLists = false
-    /// L'Accueil demande d'ouvrir l'onglet le champ prêt à taper.
-    var wantsNewTaskFocus = false
 
     /// Appelé quand l'app ClickUp se ferme (pour quitter son onglet).
     @ObservationIgnored var onAppQuit: () -> Void = {}
@@ -141,7 +139,7 @@ final class ClickUpController {
     @ObservationIgnored private(set) var userID: Int?
     @ObservationIgnored private(set) var teamIDs: [String] = []
     @ObservationIgnored private var refreshTimer: Timer?
-    @ObservationIgnored private var refreshing = false
+    @ObservationIgnored private var refreshTask: Task<Void, Never>?
     /// Début de la dernière relecture.
     @ObservationIgnored private var lastRefresh: Date?
     /// Délai minimum entre deux relectures déclenchées en quittant ClickUp.
@@ -227,6 +225,9 @@ final class ClickUpController {
     }
 
     private func resetAccount() {
+        refreshTask?.cancel()
+        refreshTask = nil
+        lastRefresh = nil
         cache = ClickUpCache()
         ClickUpCache.clear()
         lists = []
@@ -351,12 +352,12 @@ final class ClickUpController {
 
     /// Relit mes tâches ; avec `interval`, seulement si la dernière relecture est plus ancienne.
     func refresh(unlessWithin interval: TimeInterval = 0) {
-        guard isActive, token != nil, !refreshing else { return }
+        guard isActive, token != nil, refreshTask == nil else { return }
         guard Self.shouldRefresh(lastRefresh: lastRefresh, now: Date(), minimumInterval: interval) else { return }
         lastRefresh = Date()
-        refreshing = true
-        Task {
-            defer { refreshing = false }
+        refreshTask = Task {
+            // Annulé (jeton changé) : une autre relecture a pu prendre la place.
+            defer { if !Task.isCancelled { refreshTask = nil } }
             do {
                 try await loadAccountIfNeeded()
                 var list: [ClickUpTask] = []
@@ -367,6 +368,7 @@ final class ClickUpController {
                     recent += try await fetchRecentTasks(team: team)
                     if current == nil { current = try? await fetchCurrentTracking(team: team) }
                 }
+                try Task.checkCancellation()
                 apply(list)
                 let mostRecent = Self.mostRecent(recent)
                 if mostRecent != recentTasks { recentTasks = mostRecent }
@@ -375,8 +377,10 @@ final class ClickUpController {
                 await loadStatuses(lists: Set(tasks.map(\.listID)))
                 await loadComments(for: Array(mostRecent.prefix(10)))
             } catch ClickUpError.unauthorized {
+                guard !Task.isCancelled else { return }
                 state = .failed(String(localized: "Jeton refusé par ClickUp"))
             } catch {
+                guard !Task.isCancelled else { return }
                 // Hors ligne un instant : on garde la liste affichée.
                 if tasks.isEmpty { state = .failed(String(localized: "ClickUp injoignable")) }
                 NSLog("[Encoche] ClickUp refresh failed: \(error.localizedDescription)")
@@ -394,12 +398,14 @@ final class ClickUpController {
         let before = (userID, teamIDs)
         if userID == nil {
             let json = try await request("user")
+            try Task.checkCancellation()
             let user = json["user"] as? [String: Any]
             userID = user?["id"] as? Int
             userName = user?["username"] as? String ?? user?["email"] as? String
         }
         if teamIDs.isEmpty {
             let json = try await request("team")
+            try Task.checkCancellation()
             let teams = json["teams"] as? [[String: Any]] ?? []
             teamIDs = teams.compactMap { $0["id"] as? String }
             members = Self.makeMembers(teams)
@@ -813,6 +819,7 @@ final class ClickUpController {
         (tasks.filter { $0.isLate(now: now) }, tasks.filter { !$0.isLate(now: now) })
     }
 
+    /// Le statut « terminé » d'une liste : de type « closed », sinon « done ».
     private func doneStatus(list: String) async throws -> String {
         let statuses = try await listStatuses(list)
         guard let status = statuses.first(where: { $0.type == "closed" }) ?? statuses.first(where: { $0.type == "done" })

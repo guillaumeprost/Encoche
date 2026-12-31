@@ -1,7 +1,15 @@
 import SwiftUI
 
+/// Accueil : ses colonnes, et ce que montre « À suivre ».
+struct HomeSettings: View {
+    var body: some View {
+        HomeColumnsSettingsSection()
+        HomeStackSettingsSection()
+    }
+}
+
 /// Accueil : l'ordre des colonnes, et quand les montrer.
-struct HomeColumnsSettingsSection: View {
+private struct HomeColumnsSettingsSection: View {
     @Environment(AppSettings.self) private var settings
 
     var body: some View {
@@ -23,7 +31,7 @@ struct HomeColumnsSettingsSection: View {
                 }
             }
         } header: {
-            Text("Accueil · Colonnes")
+            Text("Colonnes")
         } footer: {
             Text(
                 "De haut en bas ici, de gauche à droite dans l'encoche. Pour ajouter un raccourci à l'Accueil (4 au plus), clic droit dessus dans l'onglet Raccourcis."
@@ -51,15 +59,13 @@ struct HomeColumnsSettingsSection: View {
     }
 }
 
-/// Accueil : ce qui va dans « À suivre », la météo et Sentry.
-struct HomeStackSettingsSection: View {
+/// Accueil : ce qui va dans « À suivre », et la météo.
+private struct HomeStackSettingsSection: View {
     @Environment(AppSettings.self) private var settings
     @Environment(WeatherController.self) private var weather
-    @Environment(SentryWatch.self) private var sentry
     @State private var city = ""
     @State private var searching = false
     @State private var notFound = false
-    @State private var token = ""
 
     var body: some View {
         @Bindable var settings = settings
@@ -87,11 +93,8 @@ struct HomeStackSettingsSection: View {
             } else {
                 LabeledContent {
                     HStack {
-                        // Dans un formulaire groupé, le titre d'un champ devient une étiquette (sans
-                        // texte d'exemple) : on le cache et on montre « Ville » dans le champ.
                         TextField("Ville", text: $city, prompt: Text("Ville"))
-                            .labelsHidden()
-                            .textFieldStyle(.roundedBorder)
+                            .fieldInRow()
                             .onSubmit(searchCity)
                             .frame(width: 160)
                         Button("Ajouter", action: searchCity)
@@ -105,38 +108,8 @@ struct HomeStackSettingsSection: View {
                             : String(localized: "Temps et pluie à venir en haut de la pile (Open-Meteo)."))
                 }
             }
-
-            if sentry.hasToken {
-                LabeledContent("Sentry") {
-                    switch sentry.state {
-                    case .failed(let message): StatusLabel(granted: false, text: message)
-                    case .ready:
-                        StatusLabel(
-                            granted: true,
-                            text: sentry.organizationNames.isEmpty
-                                ? String(localized: "Relié") : sentry.organizationNames.joined(separator: ", "))
-                    case .idle, .loading: ProgressView().controlSize(.small)
-                    }
-                }
-                Button("Délier Sentry", role: .destructive) { sentry.removeToken() }
-            } else {
-                LabeledContent {
-                    Button("Obtenir un jeton…", action: sentry.openTokenPage)
-                } label: {
-                    Text("Sentry")
-                    Text(
-                        "Un jeton personnel avec les droits « org:read », « project:read » et « event:read ». Les nouveaux problèmes du jour et ceux en hausse vont dans la pile."
-                    )
-                }
-                HStack {
-                    SecureField("sntryu_…", text: $token)
-                        .onSubmit(saveToken)
-                    Button("Enregistrer", action: saveToken)
-                        .disabled(token.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
-            }
         } header: {
-            Text("Accueil · À suivre")
+            Text("À suivre")
         }
     }
 
@@ -154,10 +127,5 @@ struct HomeStackSettingsSection: View {
             city = ""
             weather.setPlace(place)
         }
-    }
-
-    private func saveToken() {
-        sentry.setToken(token)
-        token = ""
     }
 }

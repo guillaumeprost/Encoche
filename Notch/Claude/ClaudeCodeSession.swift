@@ -19,6 +19,8 @@ struct ClaudeCodeSession: Identifiable, Equatable {
     var updatedAt: Date
     /// Début de la demande en cours (pour afficher depuis combien de temps Claude travaille).
     var workStartedAt: Date?
+    /// Dernière demande reçue par Claude Code (gardée une fois la réponse finie).
+    var promptedAt: Date?
     /// Processus Claude Code (envoyé par les hooks) : sert à retrouver son app.
     var pid: pid_t?
     /// Titre donné à la session par Claude Code (lu dans la transcription).

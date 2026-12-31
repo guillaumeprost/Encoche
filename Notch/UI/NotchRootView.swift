@@ -181,7 +181,7 @@ struct NotchRootView: View {
         .contextMenu {
             @Bindable var focusGuard = focusGuard
             Toggle("Gardien anti-distraction", isOn: $focusGuard.isEnabled)
-            Button("Réglages…") { settings.openSettings() }
+            Button("Réglages…") { settings.openSettings(nil) }
             Divider()
             Button("Quitter Encoche") { NSApp.terminate(nil) }
         }
@@ -223,6 +223,8 @@ struct NotchRootView: View {
             .onChange(of: music.track, initial: true) { if settings.karaoke { extras.refreshLyrics() } }
             .onChange(of: settings.karaoke) { if settings.karaoke { extras.refreshLyrics() } }
             .onChange(of: alerts.current?.id, initial: true) { updateAlert() }
+            // Un message s'empile sur la notification affichée : même identifiant, autre contenu.
+            .onChange(of: alerts.current?.stackCount) { updateAlert() }
             .onChange(of: alerts.current?.buttons.map(\.id)) { updateAlert() }
             .onChange(of: alerts.isHovered) { updateAlert() }
             .onChange(of: alerts.isEditing) { updateAlert() }

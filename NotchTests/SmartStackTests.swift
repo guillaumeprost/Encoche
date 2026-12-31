@@ -47,6 +47,24 @@ struct SmartStackTests {
         #expect(ids[3] == "reminder:r")
     }
 
+    @Test func dayKeysSortLikeDays() {
+        let calendar = Calendar(identifier: .gregorian)
+        func key(_ month: Int, _ day: Int) -> String {
+            SmartStack.dayKey(calendar.date(from: DateComponents(year: 2026, month: month, day: day))!, calendar: calendar)
+        }
+        #expect(key(1, 5) == "2026-01-05")
+        #expect(key(9, 30) < key(10, 1))
+    }
+
+    @Test func aConversationKeepsItsRowWhenAMessageArrives() {
+        var input = SmartStack.Input(now: now)
+        input.unread = [IMessage.bundleID: 2]
+        input.history = [message("Marie", minutesAgo: 3, thread: "m")]
+        let before = SmartStack.items(input).map(\.rowID)
+        input.history.insert(message("Marie", minutesAgo: 1, thread: "m"), at: 0)
+        #expect(SmartStack.items(input).map(\.rowID) == before)
+    }
+
     @Test func laterMeetingGoesBelowMessagesAndFarMeetingIsLeftOut() {
         var input = SmartStack.Input(now: now)
         input.history = [message("Marie")]

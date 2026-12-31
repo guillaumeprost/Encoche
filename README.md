@@ -27,13 +27,14 @@ Encoche vit dans l'encoche de l'écran. Noire en haut pour se fondre avec celle 
 - **Presse-papier** : l'historique de ce que tu as copié (textes, images, fichiers), avec des éléments à épingler. Les mots de passe des gestionnaires sont ignorés. Clic droit pour **demander à Claude** : expliquer, traduire, corriger un texte, comprendre une erreur, décrire une image ou résumer un fichier.
 - **ClickUp** (quand l'app ClickUp est ouverte, ou tout le temps au choix) : tes tâches en retard, du jour et en cours, à terminer d'un clic. Le champ de création comprend la date, l'heure, la priorité et la liste : « Relire la PR demain 14h !urgent #Mobile » (aussi « vendredi », « 24/12 », « dans 2 semaines », « sans date »). Clic droit sur une tâche pour **changer son statut**, la **reporter** (à une date et une heure précises au besoin), lancer un **Pomodoro chronométré dans ClickUp** (le chrono suit la pause et la fin du minuteur) ou un simple chrono, et la confier à **Claude** : la résumer, la **découper en sous-tâches** à cocher avant de les créer, ou **démarrer une session Claude Code** dessus dans un de tes projets. La section **Activité** montre le dernier commentaire de chaque tâche et signale quand on te mentionne. La section **Chat** liste tes canaux et messages privés, avec leurs derniers messages et un champ pour répondre. Une alerte prévient quelques minutes avant l'échéance d'une tâche, et une erreur de ClickUp s'affiche en haut de l'onglet au lieu de passer inaperçue. Le jeton d'API se règle dans les réglages et reste dans le trousseau.
 - **Notifications** : l'historique des notifications, conservé d'un redémarrage à l'autre, et un bouton pour le **résumer avec Claude**.
-- **Claude** : ta consommation de tokens du jour et de la semaine (détaillée par projet et par modèle au survol ; un clic affiche les quotas et l'**historique des 30 derniers jours**, jour par jour et par projet), tes 5 dernières sessions Claude Code, avec leur progression, leurs agents, leur conversation et depuis combien de temps elles travaillent, le remplissage du contexte et les tokens consommés par chaque session, un champ pour **répondre à une session** (glisse un fichier sur la session pour le joindre à ton message, ou clic droit sur l'Étagère et le presse-papier → « Envoyer à Claude Code »), **démarrer une session Claude Code** dans un de tes projets (nouvel onglet de Terminal ou d'iTerm) ou poser une question rapide. Pendant qu'une session travaille, l'horloge du champ met ta demande **en file d'attente** : elle part quand Claude a fini, sauf s'il te pose une question. La lune **endort le Mac** une fois tout terminé. À la fin d'une tâche, la notification fait le bilan (fichiers modifiés, lignes, tests). Une demande de modification de fichier montre les lignes changées avant que tu l'autorises, et l'encoche te prévient quand ton quota de 5 heures ou de la semaine dépasse 80 % puis 95 %.
+- **Claude** : ta consommation de tokens du jour et de la semaine (détaillée par projet et par modèle au survol ; un clic affiche les quotas et l'**historique des 30 derniers jours**, jour par jour et par projet), tes 5 dernières sessions Claude Code, avec leur progression, leurs agents, leur conversation et depuis combien de temps elles travaillent, le remplissage du contexte et les tokens consommés par chaque session, un champ pour **répondre à une session** (glisse un fichier sur la session pour le joindre à ton message, ou clic droit sur l'Étagère et le presse-papier → « Envoyer à Claude Code »), **démarrer une session Claude Code** dans un de tes projets (nouvel onglet de Terminal, d'iTerm, de Ghostty ou de Warp) ou poser une question rapide. Pendant qu'une session travaille, l'horloge du champ met ta demande **en file d'attente** : elle part quand Claude a fini, sauf s'il te pose une question. La lune **endort le Mac** une fois tout terminé. À la fin d'une tâche, la notification fait le bilan (fichiers modifiés, lignes, tests). Une demande de modification de fichier montre les lignes changées avant que tu l'autorises, et l'encoche te prévient quand ton quota de 5 heures ou de la semaine dépasse 80 % puis 95 %.
 
 Quand une musique est chargée, une mini-pochette avec lecture/pause et suivant s'affiche en haut à droite, à côté du bouton **minuteur** (Pomodoro, pause, 1 à 60 minutes). **Glisse un fichier sur l'encoche** pour le poser sur l'Étagère.
 
 ### Autour de l'encoche fermée
 - **Activités en direct** : musique, Claude Code qui travaille (le petit personnage de Claude Code trottine sur une commande, lève les yeux quand il réfléchit, balaie les lignes quand il lit, tape des deux bras quand il écrit, met la main en visière quand il cherche sur le web et s'écrase quand il compacte), minuteur et Pomodoro, réunion dans moins de 10 minutes, mode Concentration, téléchargements, caméra et micro. L'encoche s'agrandit un peu, et une deuxième activité s'affiche dans une **bulle** à côté, comme sur iPhone.
 - **Notifications façon iPhone** : toutes les notifications du Mac s'affichent dans l'encoche à la place des bannières de macOS, sur l'écran principal. Au survol, elles se déplient et proposent de les fermer ; un clic ouvre l'app et ferme la notification. Quand ton écran est **partagé ou enregistré** (visio, capture vidéo), elles n'affichent que le nom de l'app : ni expéditeur, ni message, ni photo.
+- **WhatsApp et Messages** : la photo de l'expéditeur, un aperçu des photos et vidéos, un lecteur pour les **vocaux** et leur transcription, faite sur le Mac. Au survol, réponds ou envoie une réponse toute faite.
 - **Activités de tes scripts** : n'importe quel programme peut afficher une activité dans l'encoche (build, tests, déploiement…) avec le script [`scripts/encoche`](scripts/encoche) ou un simple `curl` (voir plus bas).
 - **Claude Code** : quand Claude demande une autorisation ou pose une question, tu **réponds depuis l'encoche**. Quand il sort du mode plan, l'encoche montre son **plan** : **Lire**, **Affiner** (il continue de planifier) ou **Valider** (dans l'onglet Claude, aussi « Valider, éditions auto »). Il te prévient quand le **contexte** d'une session dépasse 85 %, avec un bouton pour la compacter. **Toujours** autorise une règle pour le projet (préfixe de commande, domaine, outil), affichée avant le clic et jamais proposée pour `rm`, `sudo`, `kill` ou une commande qui en lance une autre (`env`, `bash -c`, `xargs`…). Un bouton **+N** passe aux demandes qui attendent derrière, un clic sur la notification ouvre la session dans l'encoche, et le bouton **stop** (deux clics) l'interrompt comme Échap. Ses réponses proposées en fin de tâche deviennent des boutons. Pas de notification quand tu es déjà dans l'app de la session (app Claude, terminal).
 - **Pull requests** : l'encoche suit la PR de la branche de chaque session (avec la commande `gh`) et prévient quand elle s'ouvre, quand la **CI passe ou échoue**, quand quelqu'un la **commente** et quand elle est **fusionnée**. Sur un échec ou un commentaire, **Faire corriger par Claude** renvoie le travail à la session. La pastille de la PR (✓, ✗ ou en cours) s'affiche à côté de la session.
@@ -48,9 +49,9 @@ Quand une musique est chargée, une mini-pochette avec lecture/pause et suivant 
 - **Écran de verrouillage** : un cadenas dans l'encoche qui s'ouvre au déverrouillage, les activités sous l'horloge, le lecteur de musique au-dessus de la photo de profil, et un son au choix. Une carte montre ce que fait Claude Code, et l'économiseur d'écran est remplacé par une scène Claude : son travail en direct, ou la mascotte endormie et les dernières sessions.
 
 ### Et aussi
-- Une encoche sur **chaque écran**.
+- Une encoche sur **chaque écran**. Sur un écran externe, la largeur de l'encoche ouverte et la hauteur de l'Accueil se règlent ; par défaut, l'Accueil y prend la même part de la hauteur de l'écran que sur le Mac.
 - Masquée quand une app est **en plein écran**, elle redescend avec la barre de menus quand la souris touche le haut de l'écran.
-- **Réglages** (clic droit sur l'encoche → Réglages…) : style de l'encoche (noir, verre noir, Liquid Glass), activités, écran de verrouillage, l'état de chaque autorisation, et un **diagnostic** des mécanismes internes de macOS dont dépend Encoche.
+- **Réglages** (clic droit sur l'encoche → Réglages…), rangés par panneaux dans une barre latérale : style de l'encoche (noir, verre noir, Liquid Glass), activités, écran de verrouillage, l'état de chaque autorisation, et un **diagnostic** des mécanismes internes de macOS dont dépend Encoche.
 - **Mises à jour** : Encoche cherche chaque jour une nouvelle version et propose de l'installer d'un clic (désactivable).
 - **En français ou en anglais**, selon la langue du Mac.
 - Très légère : environ 0,1 % de processeur au repos.
@@ -104,20 +105,24 @@ Encoche te guide pour chacune. Leur état est visible dans ses réglages.
 
 ### Hooks Claude Code
 
-Dans **Réglages → Claude → Installer les hooks**, Encoche ajoute ses hooks à `~/.claude/settings.json`. Une sauvegarde est faite dans `settings.json.notch-backup`. Les hooks envoient les événements des sessions à Encoche en local (`127.0.0.1:47823`). Rien ne sort du Mac.
+Dans **Réglages → Claude Code → Installer les hooks**, Encoche ajoute ses hooks à `~/.claude/settings.json`. Une sauvegarde est faite dans `settings.json.notch-backup`. Les hooks envoient les événements des sessions à Encoche en local (`127.0.0.1:47823`). Rien ne sort du Mac.
 
 Pour répondre à une session : dans Terminal, iTerm ou Ghostty, la réponse est tapée et envoyée dans le bon onglet. Dans Warp, qui ne se pilote pas, elle est collée : valide-la avec Entrée. Dans l'app Claude, elle part en arrière-plan dans la bonne conversation, sans quitter ce que tu fais ; si l'envoi échoue, l'app s'ouvre sur la conversation. Dans un éditeur, elle est collée et attend que tu appuies sur Entrée, car la bonne conversation ne peut pas être visée à coup sûr.
 
 ### Services en ligne
 
-Quatre fonctions interrogent un service public, sans compte ni clé :
+Ces fonctions interrogent un service public, sans compte ni clé :
 
 - **Paroles** : [LRCLIB](https://lrclib.net) reçoit le titre, l'artiste, l'album et la durée du morceau.
 - **Suite de l'album** (quand la file de Musique n'est pas lisible) : la recherche iTunes d'Apple reçoit le titre, l'artiste et l'album.
+- **Pochettes animées** : la même recherche, puis la page de l'album sur Apple Music.
 - **Mises à jour** (une fois par jour, désactivable) : l'API de GitHub est lue pour connaître la dernière version publiée. Rien n'est envoyé.
 - **Météo** (si tu choisis une ville) : [Open-Meteo](https://open-meteo.com) reçoit le nom cherché, puis les coordonnées de la ville.
 
-**Sentry** (facultatif) est lu avec ton jeton personnel, gardé dans le trousseau.
+Ces services sont facultatifs et ne servent que si tu les relies. Leurs jetons restent dans le trousseau :
+
+- **ClickUp** et **Sentry** : consultés avec ton jeton personnel.
+- **ntfy** : reçoit les notifications envoyées à ton téléphone, sur le sujet et le serveur de ton choix.
 
 Le suivi des pull requests passe par ta commande `gh`, avec ta connexion GitHub : rien ne sort du Mac par Encoche elle-même.
 
@@ -148,7 +153,7 @@ Champs : `id` et `title` (obligatoires), `symbol` (un SF Symbol), `color` (`blue
 
 ### Désinstallation
 
-1. Dans les réglages d'Encoche, section **Claude**, clique sur **Désinstaller les hooks** (sinon Claude Code continue d'appeler un serveur absent, sans conséquence).
+1. Dans les réglages d'Encoche, panneau **Claude Code**, clique sur **Désinstaller les hooks** (sinon Claude Code continue d'appeler un serveur absent, sans conséquence).
 2. Quitte Encoche (clic droit sur l'encoche → Quitter Encoche) et mets `/Applications/Encoche.app` à la corbeille.
 3. Si tu veux effacer ses données (historiques, captures de l'Étagère) : le dossier `~/Library/Application Support/Notch`.
 4. Depuis le code source, le certificat « Notch Local Signing » peut être supprimé dans Trousseaux d'accès.
@@ -156,7 +161,7 @@ Champs : `id` et `title` (obligatoires), `symbol` (un SF Symbol), `color` (`blue
 ### Limites connues
 
 - La **file d'attente** de Musique est lue dans son panneau « File d'attente » : il doit être ouvert dans la fenêtre Musique (Encoche propose un bouton pour l'ouvrir). Spotify ne partage pas sa file.
-- L'affichage sur l'**écran de verrouillage**, la file de Musique, le mode Concentration, les lecteurs autres que Musique et Spotify et les bannières de macOS reposent sur des mécanismes non documentés : une mise à jour de macOS peut les casser. Encoche te prévient alors une fois au lancement, et la section **Diagnostic** de ses réglages montre ce qui ne répond plus.
+- L'affichage sur l'**écran de verrouillage**, la file de Musique, le mode Concentration, les lecteurs autres que Musique et Spotify et les bannières de macOS reposent sur des mécanismes non documentés : une mise à jour de macOS peut les casser. Encoche te prévient alors une fois au lancement, et le panneau **Autorisations** de ses réglages (section Diagnostic) montre ce qui ne répond plus.
 - Le masquage des notifications pendant un **partage d'écran** repose aussi sur un mécanisme non documenté de macOS.
 - Les **mises à jour en un clic** ne marchent que pour une copie installée depuis une version publiée : une copie compilée depuis le code a son propre certificat, et se met à jour avec `git pull` puis `./scripts/install.sh`.
 - Les lecteurs autres que Musique et Spotify passent par [mediaremote-adapter](https://github.com/ungive/mediaremote-adapter) (licence BSD, copié dans `Vendor/`), qui donne accès au « À l'écoute » de macOS.
@@ -194,7 +199,8 @@ swift scripts/make-icon.swift
 | `Notch/Music` | Musique et Spotify, paroles, file d'attente |
 | `Notch/Calendar` | Calendrier et rappels de réunion |
 | `Notch/Clipboard` | Historique du presse-papier |
-| `Notch/Home` | Onglet Raccourcis |
+| `Notch/Home` | Accueil : colonnes, pile « À suivre » (`SmartStack`), météo, Sentry ; onglet Raccourcis |
+| `Notch/Messages` | Onglet Messages : conversations d'iMessage, de WhatsApp, de Messenger et d'Instagram |
 | `Notch/Shelf` | Étagère et captures d'écran |
 | `Notch/Notifications` | Notifications macOS, bannières, historique |
 | `Notch/Claude` | Questions à Claude, sessions Claude Code, réponses, règles « Toujours », hooks, suivi des PR (`ClaudePRWatch`) |
@@ -204,7 +210,7 @@ swift scripts/make-icon.swift
 | `Notch/Volume` | Volume et touches du clavier |
 | `Notch/LockScreen` | Écran de verrouillage |
 | `Notch/Timer` | Minuteur et Pomodoro |
-| `Notch/Settings` | Fenêtre de réglages, diagnostic (`SystemHealth`) |
+| `Notch/Settings` | Fenêtre de réglages : liste des panneaux (`SettingsPane`), un fichier par thème, diagnostic (`SystemHealth`) |
 | `Notch/Reminders` | Rappels du jour |
 | `NotchTests` | Tests unitaires (Swift Testing) |
 | `Vendor/MediaRemoteAdapter` | Accès au « À l'écoute » de macOS (projet open source) |

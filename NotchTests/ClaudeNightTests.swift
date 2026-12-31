@@ -66,6 +66,9 @@ struct ClaudeNightDecisionTests {
         let fiveHour = ClaudeQuota.Limit(used: 0.9, resetsAt: soon)
         #expect(ClaudeNight.resumeDate(unknown, fiveHour: fiveHour, week: nil, now: now) == soon.addingTimeInterval(60))
         #expect(ClaudeNight.resumeDate(unknown, fiveHour: nil, week: nil, now: now) == nil)
+        // Relevé périmé : cette limite est déjà passée.
+        let stale = ClaudeQuota.Limit(used: 0.9, resetsAt: now.addingTimeInterval(-60))
+        #expect(ClaudeNight.resumeDate(unknown, fiveHour: stale, week: nil, now: now) == nil)
     }
 }
 
@@ -118,6 +121,32 @@ final class ClaudeNightLoopTests {
         await night.tick(now: start.addingTimeInterval(50))
         #expect(sent == ["deux", "trois"])
         #expect(night.queue.isEmpty)
+    }
+
+    @Test func aQuickAnswerIsNotAFailedStart() async {
+        let start = Date()
+        event("UserPromptSubmit")
+        night.enqueue("deux", for: "s")
+        event("Stop", ["last_assistant_message": "Fini."])
+        await night.tick(now: start)
+        await night.tick(now: start.addingTimeInterval(10))
+        #expect(sent == ["deux"])
+        // Commencée et finie entre deux passages.
+        event("UserPromptSubmit", ["prompt": "deux"])
+        event("Stop", ["last_assistant_message": "Fini."])
+        await night.tick(now: start.addingTimeInterval(20))
+        await night.tick(now: start.addingTimeInterval(90))
+        #expect(night.holds["s"] == nil)
+    }
+
+    @Test func neverTypesOverAPermissionRequest() async {
+        event("UserPromptSubmit")
+        event("Notification", ["message": "Claude needs your permission to use Bash"])
+        #expect(monitor.sessions.first?.state == .waiting)
+        guard case .failed = await monitor.reply("salut", to: "s") else {
+            Issue.record("Le message est parti sur la demande d'autorisation")
+            return
+        }
     }
 
     @Test func waitsWhileYouTypeAndPausesOnAQuestion() async {
@@ -308,6 +337,11 @@ struct ClaudePhoneTests {
         #expect(
             !ClaudePhone.canAllow(
                 tool: "Write", input: ["file_path": "/Users/moi/Library/LaunchAgents/x.plist"], cwd: cwd, home: "/Users/moi"))
+    }
+
+    @Test func onlyThePlainCommandCanBeAllowed() {
+        #expect(allows("Bash", ["command": "git status", "description": "État", "timeout": 1000]))
+        #expect(!allows("Bash", ["command": "git status", "dangerouslyDisableSandbox": true]))
     }
 
     private func preview(_ tool: String, _ input: [String: Any]) -> (text: String, isComplete: Bool) {

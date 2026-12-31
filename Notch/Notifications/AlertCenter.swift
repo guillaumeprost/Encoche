@@ -128,7 +128,7 @@ final class AlertCenter {
 
     /// La notification telle qu'elle s'affiche sous l'encoche (masquée pendant un partage d'écran).
     var displayed: NotchAlert? { hidesContent ? current?.redacted : current }
-    /// Notifications reçues, plus récentes d'abord. En mémoire seulement : rien n'est écrit sur le disque.
+    /// Notifications reçues, plus récentes d'abord, gardées d'un lancement à l'autre.
     private(set) var history: [NotchAlert] = []
     private(set) var unreadCount = 0
     private static let historyLimit = 100

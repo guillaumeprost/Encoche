@@ -1,6 +1,46 @@
 {
   "sourceLanguage" : "fr",
   "strings" : {
+    "Accessibilité non autorisée" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accessibility not allowed"
+          }
+        }
+      }
+    },
+    "Réponds d'abord à la demande de Claude" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Answer Claude's request first"
+          }
+        }
+      }
+    },
+    "Grande" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tall"
+          }
+        }
+      }
+    },
+    "Proportionnelle, comme sur le Mac" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proportional, like on the Mac"
+          }
+        }
+      }
+    },
     "Vous : %@" : {
       "localizations" : {
         "en" : {
@@ -297,16 +337,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Move down"
-          }
-        }
-      }
-    },
-    "Accueil · Colonnes" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Home · Columns"
           }
         }
       }
@@ -853,32 +883,12 @@
         }
       }
     },
-    "Un jeton personnel avec les droits « org:read », « project:read » et « event:read ». Les nouveaux problèmes du jour et ceux en hausse vont dans la pile." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A personal token with the “org:read”, “project:read” and “event:read” scopes. Today's new issues and escalating ones go in the stack."
-          }
-        }
-      }
-    },
     "sntryu_…" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "sntryu_…"
-          }
-        }
-      }
-    },
-    "Accueil · À suivre" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Home · Up next"
           }
         }
       }
@@ -1026,16 +1036,6 @@
         }
       }
     },
-    "Largeur sur les écrans externes" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Width on external displays"
-          }
-        }
-      }
-    },
     "Ouvrir dans Rappels" : {
       "localizations" : {
         "en" : {
@@ -1122,16 +1122,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "See ClickUp tasks"
-          }
-        }
-      }
-    },
-    "Élargit l'encoche ouverte sur les écrans sans encoche, souvent plus larges que celui du Mac." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Widens the open notch on displays without a notch, which are often wider than the Mac's."
           }
         }
       }
@@ -2517,16 +2507,6 @@
         }
       }
     },
-    "Activé, après 30 secondes sur un site ou une app de la liste, une pince sort de l'encoche pour fermer l'onglet ou l'app. Clique sur elle pour la chasser : elle revient 2 min plus tard si tu y es encore, puis 1 min plus tard, et la troisième fois elle ne se laisse plus chasser. Safari, Chrome, Arc, Brave, Edge, Vivaldi et Opera, grâce à l'autorisation Accessibilité." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "On. After 30 seconds on a site or app in the list, a claw comes out of the notch to close the tab or the app. Click it to shoo it away: it comes back 2 min later if you're still there, then 1 min later, and the third time it won't be shooed away anymore. Works with Safari, Chrome, Arc, Brave, Edge, Vivaldi and Opera, thanks to the Accessibility permission."
-          }
-        }
-      }
-    },
     "Activer la caméra (%@)" : {
       "localizations" : {
         "en" : {
@@ -2653,16 +2633,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Show your calendar here"
-          }
-        }
-      }
-    },
-    "Affichées autour de l'encoche repliée, comme la musique, la caméra et le micro." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Shown around the collapsed notch, like music, camera and microphone."
           }
         }
       }
@@ -2794,16 +2764,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Oh, leaving already?"
-          }
-        }
-      }
-    },
-    "AirPods dans l'encoche ouverte" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "AirPods in the expanded notch"
           }
         }
       }
@@ -3044,16 +3004,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Artist"
-          }
-        }
-      }
-    },
-    "Au survol d'un message, un champ de réponse et ces réponses rapides apparaissent : un clic envoie. Messages répond aussi dans les groupes, sans s'ouvrir (macOS demande une fois d'autoriser Encoche à piloter Messages) ; WhatsApp, seulement dans les conversations à deux. Sur un message de groupe, la cloche barrée le fait taire une heure." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "When you hover over a message, a reply field and these quick replies appear: one click sends. Messages also replies in groups, without opening (macOS asks once to allow Encoche to control Messages); WhatsApp only in one-on-one conversations. On a group message, the crossed-out bell mutes it for an hour."
           }
         }
       }
@@ -4046,16 +3996,6 @@
         }
       }
     },
-    "Clique « Passer » dès que YouTube le propose, dans Safari ou Chrome. Sinon, le bouton « Passer la pub » apparaît dans l'onglet Musique. Demande l'accès à l'Accessibilité, et « Autoriser le JavaScript des Apple Events » dans les réglages Développeur du navigateur." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Click “Skip” as soon as YouTube offers it, in Safari or Chrome. Otherwise, the “Skip ad” button appears in the Music tab. Requires Accessibility access, and “Allow JavaScript from Apple Events” in the browser's Developer settings."
-          }
-        }
-      }
-    },
     "Clique pour autoriser Encoche dans « Accès complet au disque »." : {
       "localizations" : {
         "en" : {
@@ -4694,7 +4634,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Last search: %@"
+            "value" : "Last checked: %@"
           }
         }
       }
@@ -5164,7 +5104,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Encoche open"
+            "value" : "Open notch"
           }
         }
       }
@@ -5741,16 +5681,6 @@
         }
       }
     },
-    "Installe l'app ntfy sur ton téléphone et abonne-toi au même sujet. Quand l'économiseur tourne ou que le Mac est verrouillé, tu reçois le nom du projet et ce que Claude demande. Sur ntfy.sh, quiconque connaît le sujet peut lire les messages : garde un sujet généré. Répondre à distance exige un sujet protégé par un jeton (ton propre serveur, ou un sujet réservé), ainsi que le sujet de même nom suivi de « -reponse ». Les boutons contiennent le jeton de réponse : il doit seulement pouvoir écrire sur « -reponse ». Il est inutile si ce sujet est ouvert à tous en écriture seule. Seuls les lectures et modifications dans le projet, les tests et la compilation peuvent être autorisés ; le reste peut seulement être refusé." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Install the ntfy app on your phone and subscribe to the same topic. When the screen saver is running or the Mac is locked, you get the project name and what Claude is asking. On ntfy.sh, anyone who knows the topic can read the messages: keep a generated topic. Replying remotely requires a topic protected by a token (your own server, or a reserved topic), as well as the topic of the same name followed by “-reponse”. The buttons contain the reply token: it should only be able to write to “-reponse”. It's pointless if that topic is open to everyone for write-only access. Only reading and editing within the project, tests and builds can be allowed; anything else can only be denied."
-          }
-        }
-      }
-    },
     "Installe la CLI Claude Code et connecte-toi pour poser des questions avec ton abonnement." : {
       "localizations" : {
         "en" : {
@@ -6215,16 +6145,6 @@
         }
       }
     },
-    "Le Mac ne se met pas en veille (Claude serait mis en pause) et l'économiseur montre son travail : tâche en cours, plan, temps écoulé. Le reste du temps, il remplace l'économiseur de macOS (mascotte endormie, dernières sessions). L'écran peut s'éteindre 3 minutes après la fin. Fermer l'écran du MacBook le met quand même en veille." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The Mac won't go to sleep (Claude would be paused) and the screen saver shows its work: current task, plan, elapsed time. The rest of the time, it replaces the macOS screen saver (sleeping mascot, latest sessions). The display may turn off 3 minutes after it finishes. Closing the MacBook lid still puts it to sleep."
-          }
-        }
-      }
-    },
     "le mode Concentration n'est plus suivi" : {
       "localizations" : {
         "en" : {
@@ -6568,16 +6488,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hide macOS banners"
-          }
-        }
-      }
-    },
-    "Masquer les notifications pendant un partage d'écran" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hide notifications during screen sharing"
           }
         }
       }
@@ -6963,26 +6873,6 @@
         }
       }
     },
-    "Non lus Messages dans l'encoche ouverte" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Unread Messages in the open notch"
-          }
-        }
-      }
-    },
-    "Non lus WhatsApp dans l'encoche ouverte" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Unread WhatsApp in the open notch"
-          }
-        }
-      }
-    },
     "Normale" : {
       "comment" : "Priorité ClickUp",
       "localizations" : {
@@ -7117,16 +7007,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "New task (tomorrow 2pm !urgent #list)…"
-          }
-        }
-      }
-    },
-    "Nouvelle tâche ClickUp" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "New ClickUp task"
           }
         }
       }
@@ -7522,16 +7402,6 @@
         }
       }
     },
-    "Pendant que Claude travaille" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "While Claude is working"
-          }
-        }
-      }
-    },
     "Pendant ton absence : %@" : {
       "localizations" : {
         "en" : {
@@ -7688,16 +7558,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "For picture-in-picture, turn on “Allow JavaScript from Apple Events” in %@ › Settings › Developer."
-          }
-        }
-      }
-    },
-    "Pour les touches volume / luminosité et masquer les bannières." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "For the volume / brightness keys and hiding banners."
           }
         }
       }
@@ -7912,16 +7772,6 @@
         }
       }
     },
-    "Quand l'app ClickUp est ouverte : un onglet avec tes tâches du jour, en retard et en cours (à créer, reporter, changer de statut ou chronométrer), l'activité et ses commentaires, le chat, et les mêmes tâches sur l'Accueil." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "When the ClickUp app is open: a tab with your tasks for today, overdue and in progress (create, postpone, change status or time them), activity and its comments, chat, and the same tasks on Home."
-          }
-        }
-      }
-    },
     "Que doit faire Claude Code dans %@ ?" : {
       "localizations" : {
         "en" : {
@@ -8127,7 +7977,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Search"
+            "value" : "Check"
           }
         }
       }
@@ -9532,16 +9382,6 @@
         }
       }
     },
-    "Transcrire les vocaux (sur le Mac, rien n'est envoyé)" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Transcribe voice notes (on the Mac, nothing is sent)"
-          }
-        }
-      }
-    },
     "Trop de demandes (429)" : {
       "localizations" : {
         "en" : {
@@ -9588,26 +9428,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "You're replying in a small window housed in a Mac's notch. Be direct and concise: a few sentences or a short list are enough in most cases. No headings or tables; bold, italics and inline `code` display correctly. Reply in the language of the question."
-          }
-        }
-      }
-    },
-    "Un appui sur ⌃⌥M coupe ou réactive le micro ; maintenu micro coupé, il te laisse parler le temps de l'appui. Le mode visio met la musique en pause et range les notifications de macOS sans les afficher pendant l'appel. Quand ton écran est partagé ou enregistré, les notifications n'affichent que le nom de l'app : ni expéditeur, ni message, ni photo." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pressing ⌃⌥M mutes or unmutes the mic; held while muted, it lets you talk for as long as you press. Video call mode pauses the music and tucks away macOS notifications without showing them during the call. When your screen is shared or recorded, notifications show only the app name: no sender, no message, no photo."
-          }
-        }
-      }
-    },
-    "Un cadenas dans l'encoche et la musique en cours quand le Mac est verrouillé." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A padlock in the notch and the current music when the Mac is locked."
           }
         }
       }
@@ -9794,16 +9614,6 @@
         }
       }
     },
-    "Vidéos" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Videos"
-          }
-        }
-      }
-    },
     "Vider l'étagère (les fichiers ne sont pas supprimés)" : {
       "localizations" : {
         "en" : {
@@ -9885,26 +9695,6 @@
         }
       }
     },
-    "Voir les tâches en retard" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "See overdue tasks"
-          }
-        }
-      }
-    },
-    "Volume et luminosité" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Volume and brightness"
-          }
-        }
-      }
-    },
     "VPN" : {
       "localizations" : {
         "en" : {
@@ -9945,16 +9735,6 @@
         }
       }
     },
-    "VPN dans l'encoche ouverte" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "VPN in the open notch"
-          }
-        }
-      }
-    },
     "Vu-mètre du micro" : {
       "localizations" : {
         "en" : {
@@ -9971,6 +9751,526 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "WhatsApp and Messages"
+          }
+        }
+      }
+    },
+    "Tous" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All"
+          }
+        }
+      }
+    },
+    "Non lus" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unread"
+          }
+        }
+      }
+    },
+    "Vous" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You"
+          }
+        }
+      }
+    },
+    "Abonne-toi au même sujet dans l'app ntfy. Sur ntfy.sh, quiconque connaît le sujet peut lire les messages : garde un sujet généré." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Subscribe to the same topic in the ntfy app. On ntfy.sh, anyone who knows the topic can read the messages: keep a generated topic."
+          }
+        }
+      }
+    },
+    "AirPods et leur batterie" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AirPods and their battery"
+          }
+        }
+      }
+    },
+    "Alertes" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alerts"
+          }
+        }
+      }
+    },
+    "Anti-distraction" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Distraction guard"
+          }
+        }
+      }
+    },
+    "Apparence" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appearance"
+          }
+        }
+      }
+    },
+    "Apps" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apps"
+          }
+        }
+      }
+    },
+    "Après 30 secondes sur un site ou une app de la liste, une pince sort de l'encoche pour fermer l'onglet ou l'app. Clique dessus pour la chasser : la troisième fois, elle ne se laisse plus faire." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "After 30 seconds on a site or app in the list, a claw comes out of the notch to close the tab or the app. Click it to shoo it away: the third time, it won't budge."
+          }
+        }
+      }
+    },
+    "Au survol d'un message, un clic les envoie. Dans les groupes, seulement avec Messages. macOS demande une fois d'autoriser Encoche à piloter Messages." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When you hover over a message, one click sends them. In groups, only with Messages. macOS asks once to allow Encoche to control Messages."
+          }
+        }
+      }
+    },
+    "Autorisations" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permissions"
+          }
+        }
+      }
+    },
+    "Autour de l'encoche repliée" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Around the collapsed notch"
+          }
+        }
+      }
+    },
+    "Avec les droits « org:read », « project:read » et « event:read »." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "With the “org:read”, “project:read” and “event:read” scopes."
+          }
+        }
+      }
+    },
+    "ClickUp et Sentry" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ClickUp and Sentry"
+          }
+        }
+      }
+    },
+    "Colonnes" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Columns"
+          }
+        }
+      }
+    },
+    "Commandes" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Controls"
+          }
+        }
+      }
+    },
+    "Dans Safari ou Chrome, avec « Autoriser le JavaScript des Apple Events » activé dans les réglages Développeur du navigateur. Sinon, le bouton « Passer la pub » apparaît dans l'onglet Musique." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In Safari or Chrome, with “Allow JavaScript from Apple Events” turned on in the browser's Developer settings. Otherwise, the “Skip ad” button appears in the Music tab."
+          }
+        }
+      }
+    },
+    "Dans l'encoche ouverte" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In the open notch"
+          }
+        }
+      }
+    },
+    "En ton absence" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "While you're away"
+          }
+        }
+      }
+    },
+    "Encoche" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Encoche"
+          }
+        }
+      }
+    },
+    "Hauteur de l'Accueil" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Home height"
+          }
+        }
+      }
+    },
+    "Il faut un sujet protégé par un jeton (ton propre serveur, ou un sujet réservé), et un second du même nom suivi de « -reponse ». Les boutons contiennent le jeton de réponse : il doit seulement pouvoir écrire sur « -reponse ». Il est inutile si ce sujet est ouvert à tous en écriture seule.\n\nSeuls les lectures et modifications dans le projet, les tests et la compilation peuvent être autorisés ; le reste peut seulement être refusé." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This requires a topic protected by a token (your own server, or a reserved topic), and a second one of the same name followed by “-reponse”. The buttons contain the reply token: it should only be able to write to “-reponse”. It isn't needed if that topic is open to everyone for write-only access.\n\nOnly reading and editing within the project, tests and builds can be allowed; anything else can only be denied."
+          }
+        }
+      }
+    },
+    "L'écran peut s'éteindre 3 minutes après la fin. Fermer l'écran du MacBook le met quand même en veille." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The display may turn off 3 minutes after it finishes. Closing the MacBook lid still puts it to sleep."
+          }
+        }
+      }
+    },
+    "Largeur de l'encoche ouverte" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open notch width"
+          }
+        }
+      }
+    },
+    "Le nom du projet et ce que Claude demande, dans l'app ntfy." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The project name and what Claude is asking, in the ntfy app."
+          }
+        }
+      }
+    },
+    "Les nouveaux problèmes du jour et ceux en hausse, dans « À suivre »." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Today's new issues and escalating ones, in “Up next”."
+          }
+        }
+      }
+    },
+    "Liaison" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connection"
+          }
+        }
+      }
+    },
+    "Masquer le contenu pendant un partage d'écran" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide content during screen sharing"
+          }
+        }
+      }
+    },
+    "Met la musique en pause et range les notifications sans les afficher." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pauses the music and tucks away notifications without showing them."
+          }
+        }
+      }
+    },
+    "Micro" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Microphone"
+          }
+        }
+      }
+    },
+    "Micro coupé, garde-le enfoncé pour parler le temps de l'appui." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "While muted, hold it down to talk for as long as you press."
+          }
+        }
+      }
+    },
+    "Musique et vidéo" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Music and video"
+          }
+        }
+      }
+    },
+    "Non lus dans l'encoche ouverte" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unread in the open notch"
+          }
+        }
+      }
+    },
+    "Pendant l'appel" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "During the call"
+          }
+        }
+      }
+    },
+    "Pour les touches volume et luminosité, masquer les bannières, les pubs YouTube et l'anti-distraction." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "For the volume and brightness keys, hiding banners, YouTube ads and the distraction guard."
+          }
+        }
+      }
+    },
+    "Prévenir" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alert me"
+          }
+        }
+      }
+    },
+    "Réponses rapides" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quick replies"
+          }
+        }
+      }
+    },
+    "Résumés" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Summaries"
+          }
+        }
+      }
+    },
+    "Sessions" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sessions"
+          }
+        }
+      }
+    },
+    "Sites" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sites"
+          }
+        }
+      }
+    },
+    "Sons" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sounds"
+          }
+        }
+      }
+    },
+    "Sur le Mac : rien n'est envoyé." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On the Mac: nothing is sent."
+          }
+        }
+      }
+    },
+    "Tes tâches, leur activité et le chat dans un onglet, et les tâches du jour sur l'Accueil." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your tasks, their activity and chat in a tab, and today's tasks on Home."
+          }
+        }
+      }
+    },
+    "Transcrire les vocaux" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transcribe voice notes"
+          }
+        }
+      }
+    },
+    "Tâche en cours, plan et temps écoulé ; les dernières sessions le reste du temps." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Current task, plan and elapsed time; the latest sessions the rest of the time."
+          }
+        }
+      }
+    },
+    "Veille" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sleep"
+          }
+        }
+      }
+    },
+    "WhatsApp" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WhatsApp"
+          }
+        }
+      }
+    },
+    "YouTube" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YouTube"
+          }
+        }
+      }
+    },
+    "Économiseur d'écran" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Screen saver"
+          }
+        }
+      }
+    },
+    "Écran partagé ou enregistré : seul le nom de l'app s'affiche." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Screen shared or recorded: only the app name is shown."
+          }
+        }
+      }
+    },
+    "Écrans externes" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "External displays"
           }
         }
       }

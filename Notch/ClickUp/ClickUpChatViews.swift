@@ -162,6 +162,8 @@ private struct ClickUpChannelView: View {
             Group {
                 if let error = chat.error {
                     Text(error).font(.system(size: 12))
+                } else if chat.hasLoadedMessages {
+                    Text("Aucun message").font(.system(size: 12))
                 } else {
                     ProgressView().controlSize(.small)
                 }

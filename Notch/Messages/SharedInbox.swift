@@ -52,12 +52,20 @@ enum SharedInbox {
                 guard let title = Conversation.oneLine(item.title) else { return nil }
                 return Conversation(
                     id: "\(service.rawValue):\(item.id)", bundleID: bundleID, title: title,
-                    preview: Conversation.oneLine(item.preview) ?? String(localized: "Message"),
+                    preview: isPresence(item.preview) ? "" : Conversation.oneLine(item.preview) ?? String(localized: "Message"),
                     date: item.date, dateLabel: item.age, unread: item.unread && isRunning ? 1 : 0,
                     avatar: AlertAvatar(name: title, isGroup: item.isGroup, imagePath: item.avatar.flatMap(avatarPath)),
                     service: service, url: url(service, id: item.id))
             }
         }
+    }
+
+    /// Instagram écrit parfois la présence (« Léa est en ligne ») à la place du dernier message.
+    static func isPresence(_ preview: String) -> Bool {
+        let text = Conversation.oneLine(preview)?.lowercased() ?? ""
+        return text == "en ligne" || text == "active now" || [" est en ligne", " is active", " is online"].contains(where: text.hasSuffix)
+            || text.wholeMatch(of: /\d+ (en ligne|active|online)( .{0,15})?/) != nil
+            || ["en ligne il y a ", "actif il y a ", "active il y a "].contains(where: text.hasPrefix)
     }
 
     /// Un nom de fichier seulement, jamais un chemin qui sort du dossier.
