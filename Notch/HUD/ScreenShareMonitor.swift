@@ -6,13 +6,11 @@ import Observation
 ///
 /// macOS ne publie pas d'API pour le savoir. SkyLight (le serveur de fenêtres) répond à
 /// `SLSIsScreenWatcherPresent`, que les apps de visio et ScreenCaptureKit allument. Symbole
-/// introuvable après une mise à jour : `isAvailable` passe à `false` et rien n'est masqué.
+/// introuvable après une mise à jour : rien n'est masqué, et le diagnostic (`SystemHealth`) le signale.
 @Observable
 @MainActor
 final class ScreenShareMonitor {
     private(set) var isSharing = false
-    /// Le mécanisme de macOS répond (affiché dans le diagnostic des réglages).
-    let isAvailable: Bool
 
     @ObservationIgnored var onChange: (@MainActor (Bool) -> Void)?
     @ObservationIgnored private var timer: Timer?
@@ -22,8 +20,7 @@ final class ScreenShareMonitor {
 
     init() {
         watcherPresent = Self.loadSymbol()
-        isAvailable = watcherPresent != nil
-        guard isAvailable else { return }
+        guard watcherPresent != nil else { return }
         refresh()
         // Lecture très légère : une fois toutes les 2 s suffit pour masquer avant la notification suivante.
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in

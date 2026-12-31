@@ -58,6 +58,8 @@ final class MeetingController {
     @ObservationIgnored var onCallEnd: (@MainActor () -> Void)?
     /// Volume d'entrée à rétablir quand l'appareil ne sait pas se couper (pas de « mute »).
     @ObservationIgnored private var savedVolume: Float32?
+    /// Micro coupé par Encoche : c'est lui qu'on rouvre, même si le micro par défaut a changé.
+    @ObservationIgnored private var mutedDevice: AudioObjectID?
     @ObservationIgnored private var endTask: Task<Void, Never>?
     /// Raccourci maintenu : moment de l'appui, et micro coupé à ce moment-là.
     @ObservationIgnored private var shortcutPress: (date: Date, wasMuted: Bool)?
@@ -87,6 +89,24 @@ final class MeetingController {
 
     init() {
         isMuted = Self.inputMuted() ?? false
+        var address = AudioHardware.address(kAudioHardwarePropertyDefaultInputDevice)
+        AudioObjectAddPropertyListenerBlock(AudioHardware.system, &address, DispatchQueue.main) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.inputDeviceChanged() }
+        }
+    }
+
+    /// Casque branché ou retiré pendant l'appel : le nouveau micro reprend l'état affiché, et l'ancien
+    /// ne reste pas coupé.
+    private func inputDeviceChanged() {
+        guard isMuted, let old = mutedDevice else {
+            isMuted = Self.inputMuted() ?? false
+            return
+        }
+        guard let new = AudioHardware.defaultDevice(.input), new != old else { return }
+        setMuted(false)
+        // Ancien micro débranché : il n'y a plus rien à rouvrir.
+        (isMuted, mutedDevice, savedVolume) = (false, nil, nil)
+        setMuted(true)
     }
 
     // MARK: - Micro
@@ -95,7 +115,7 @@ final class MeetingController {
     func toggleMute() { setMuted(!isMuted) }
 
     func setMuted(_ target: Bool, showHUD: Bool = false) {
-        guard target != isMuted, let device = AudioHardware.defaultDevice(.input) else { return }
+        guard target != isMuted, let device = (target ? nil : mutedDevice) ?? AudioHardware.defaultDevice(.input) else { return }
         if Self.setMute(target, on: device) {
             isMuted = target
         } else if target {
@@ -106,6 +126,7 @@ final class MeetingController {
             isMuted = false
             savedVolume = nil
         }
+        mutedDevice = isMuted ? device : nil
         if showHUD { hud?.show(.microphone) }
     }
 
@@ -320,11 +341,6 @@ final class MeetingController {
     /// Onglet d'une réunion Meet (meet.google.com/abc-defg-hij), pas l'accueil.
     nonisolated static let meetCallCondition =
         "u contains \"meet.google.com/\" and u does not contain \"/landing\" and u is not \"https://meet.google.com/\""
-
-    /// Même règle en Swift (tests).
-    nonisolated static func isMeetCall(_ url: String) -> Bool {
-        url.contains("meet.google.com/") && !url.contains("/landing") && url != "https://meet.google.com/"
-    }
 
     // MARK: - Reconnaissance de l'app
 

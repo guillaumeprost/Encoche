@@ -211,9 +211,7 @@ private struct SessionDetail: View {
     private func permissionButtons(_ permission: PendingPermission) -> some View {
         if permission.isPlan {
             planButtons(permission)
-        } else if permission.toolName == "AskUserQuestion",
-            let question = ClaudeCodeMonitor.singleQuestion(in: permission.input)
-        {
+        } else if let question = permission.currentQuestion {
             questionButtons(permission, question: question)
         } else {
             toolButtons(permission)
@@ -221,7 +219,7 @@ private struct SessionDetail: View {
     }
 
     /// Question de Claude : sa question et un bouton par réponse ; « Autre… » pour répondre dans le terminal.
-    private func questionButtons(_ permission: PendingPermission, question: (text: String, options: [String])) -> some View {
+    private func questionButtons(_ permission: PendingPermission, question: ClaudeCodeMonitor.Question) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(question.text)
                 .font(.system(size: 12.5, weight: .medium))
@@ -232,7 +230,15 @@ private struct SessionDetail: View {
                     monitor.focus(permission.sessionID)
                 }
                 ForEach(Array(question.options.enumerated()), id: \.offset) { index, label in
-                    smallButton(label, color: .claude, filled: index == 0) { monitor.decide(permission, .answer(label)) }
+                    if question.allowsMultiple {
+                        let isSelected = permission.selection.contains(label)
+                        smallButton(isSelected ? "✓ \(label)" : label, color: .claude) { monitor.decide(permission, .toggle(label)) }
+                    } else {
+                        smallButton(label, color: .claude, filled: index == 0) { monitor.decide(permission, .answer(label)) }
+                    }
+                }
+                if !permission.selection.isEmpty {
+                    smallButton(String(localized: "Valider"), color: .claude, filled: true) { monitor.decide(permission, .submitAnswers) }
                 }
             }
         }
@@ -290,7 +296,6 @@ private struct SessionDetail: View {
     }
 }
 
-/// Interrompt la session (Échap dans Claude Code), avec une confirmation d'un second clic.
 /// PR de la branche de la session et l'état de sa CI ; un clic l'ouvre sur GitHub.
 private struct PullRequestBadge: View {
     let pr: ClaudePRWatch.PullRequest
@@ -337,6 +342,7 @@ private struct PullRequestBadge: View {
     }
 }
 
+/// Interrompt la session (Échap dans Claude Code), avec une confirmation d'un second clic.
 private struct StopSessionButton: View {
     @Environment(ClaudeCodeMonitor.self) private var monitor
     let session: ClaudeCodeSession

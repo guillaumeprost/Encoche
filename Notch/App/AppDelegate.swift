@@ -34,7 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         let services = AppServices()
         let settingsWindow = SettingsWindowController(services: services)
-        services.settings.openSettings = { settingsWindow.show() }
+        services.settings.openSettings = { settingsWindow.show($0) }
         self.settingsWindow = settingsWindow
         // Après le branchement des réglages : la notification « ne répond plus » les ouvre.
         // Un peu plus tard : la base des notifications a eu le temps d'être ouverte.

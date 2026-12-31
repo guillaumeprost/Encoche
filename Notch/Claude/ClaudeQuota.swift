@@ -497,22 +497,4 @@ struct ClaudeQuotaPanel: View {
             return path
         }
     }
-
-    /// Jauge horizontale arrondie.
-    private struct Bar: View {
-        let fraction: Double
-        let tint: Color
-        let height: CGFloat
-
-        var body: some View {
-            GeometryReader { geometry in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(.primary.opacity(0.1))
-                    Capsule().fill(tint)
-                        .frame(width: max(geometry.size.width * min(max(fraction, 0), 1), height))
-                }
-            }
-            .frame(height: height)
-        }
-    }
 }

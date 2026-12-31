@@ -220,6 +220,26 @@ final class WhatsApp {
         return AlertMedia.make(kind: type.flatMap { kinds[$0] }, path: file.path, duration: duration.flatMap(Double.init))
     }
 
+    /// Autres identifiants de la même personne : WhatsApp la désigne par son numéro
+    /// (`…@s.whatsapp.net`) ou par un identifiant interne (`…@lid`), selon l'endroit.
+    nonisolated static func aliases(of id: String) -> [String] {
+        guard id.hasSuffix("@lid") || id.hasSuffix("@s.whatsapp.net") else { return [] }
+        let chats = SQLiteReader.rows(
+            in: chatDatabaseURL,
+            "SELECT ZCONTACTJID, ZCONTACTIDENTIFIER FROM ZWACHATSESSION WHERE ZCONTACTJID = ? OR ZCONTACTIDENTIFIER = ?",
+            [id, id])
+        let contacts = SQLiteReader.rows(
+            in: chatDatabaseURL.deletingLastPathComponent().appendingPathComponent("ContactsV2.sqlite"),
+            "SELECT ZLID, ZWHATSAPPID FROM ZWAADDRESSBOOKCONTACT WHERE ZLID = ? OR ZWHATSAPPID = ?", [id, id])
+        return otherIDs(of: id, in: chats + contacts)
+    }
+
+    nonisolated static func otherIDs(of id: String, in rows: [[String?]]) -> [String] {
+        var result: [String] = []
+        for other in rows.joined().compactMap({ $0 }) where other != id && !result.contains(other) { result.append(other) }
+        return result
+    }
+
     /// « 33612345678@s.whatsapp.net » → « +33612345678 » (les `…@lid` ne contiennent pas de numéro).
     nonisolated static func phone(inJID jid: String?) -> String? {
         guard let jid, jid.hasSuffix("@s.whatsapp.net") else { return nil }
@@ -241,15 +261,6 @@ final class WhatsApp {
             query += "&text=\(encoded)"
         }
         return URL(string: "whatsapp://send?\(query)")
-    }
-
-    /// Ouvre la conversation (numéro connu), sinon WhatsApp.
-    func openChat(phone: String?) {
-        if let phone, let url = Self.chatURL(phone: phone) {
-            NSWorkspace.shared.open(url)
-        } else {
-            open()
-        }
     }
 
     func open() {

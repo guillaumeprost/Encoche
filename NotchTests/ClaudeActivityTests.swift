@@ -162,11 +162,11 @@ struct QuestionAnsweredElsewhereTests {
             {"type":"user","message":{"content":[{"type":"text","text":"[Request interrupted by user]"}]}}
             {"type":"system","content":"x"}
             """
-        #expect(ClaudeCodeMonitor.endsWithInterruption(interrupted))
+        #expect(ClaudeCodeMonitor.ending(of: interrupted) == .interrupted)
         let resumed = interrupted + "\n" + #"{"type":"assistant","message":{"content":[{"type":"text","text":"Ok"}]}}"#
-        #expect(!ClaudeCodeMonitor.endsWithInterruption(resumed))
+        #expect(ClaudeCodeMonitor.ending(of: resumed) != .interrupted)
         let toolUse = #"{"type":"user","message":{"content":"[Request interrupted by user for tool use]"}}"#
-        #expect(ClaudeCodeMonitor.endsWithInterruption(toolUse))
+        #expect(ClaudeCodeMonitor.ending(of: toolUse) == .interrupted)
     }
 
     @Test func elapsedTimeReadsNaturally() {

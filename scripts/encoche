@@ -25,7 +25,8 @@ json_string() {
 }
 
 send() {
-  curl -s -m 2 -o /dev/null -X POST -H "Content-Type: application/json" --data-binary "$1" "$URL" 2>/dev/null || true
+  # Jamais par un proxy : l'activité reste sur le Mac.
+  curl -s -m 2 --noproxy '*' -o /dev/null -X POST -H "Content-Type: application/json" --data-binary "$1" "$URL" 2>/dev/null || true
 }
 
 # Champs optionnels : --symbol, --color, --detail, --url, --progress, --ttl
@@ -33,10 +34,11 @@ options() {
   local out=""
   while [[ $# -gt 0 ]]; do
     case $1 in
-      --symbol | --color | --detail | --url) out+=",\"${1#--}\":$(json_string "${2:-}")"; shift 2 ;;
-      --progress | --ttl) out+=",\"${1#--}\":${2:-0}"; shift 2 ;;
-      *) shift ;;
+      --symbol | --color | --detail | --url) out+=",\"${1#--}\":$(json_string "${2:-}")"; shift ;;
+      --progress | --ttl) out+=",\"${1#--}\":${2:-0}"; shift ;;
     esac
+    # Une option sans valeur, en dernier : plus rien à retirer.
+    [[ $# -gt 0 ]] && shift
   done
   printf '%s' "$out"
 }
@@ -81,6 +83,8 @@ case $command in
     shift 2
     id="run-$$"
     send "{\"id\":\"$id\",\"title\":$(json_string "$title"),\"symbol\":\"terminal.fill\",\"detail\":$(json_string "$*"),\"ttl\":86400}"
+    # Interrompue (Ctrl-C) : l'activité ne reste pas affichée.
+    trap 'send "{\"id\":\"$id\",\"state\":\"end\"}"; exit 130' INT TERM
     "$@"
     status=$?
     if [[ $status -eq 0 ]]; then

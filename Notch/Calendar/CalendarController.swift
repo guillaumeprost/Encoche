@@ -60,6 +60,8 @@ final class CalendarController {
     private(set) var currentMeeting: CalendarEvent?
     /// Prochaine réunion juste après celle en cours (un quart d'heure au plus après sa fin).
     private(set) var followingMeeting: CalendarEvent?
+    /// Prochain événement (avec horaire) de l'heure qui vient, pour la pile de l'Accueil.
+    private(set) var nextMeeting: CalendarEvent?
     /// Prévenir de la fin de la réunion : seulement pendant une visio.
     @ObservationIgnored var isInCall: (@MainActor () -> Bool)?
     static let endWarning: TimeInterval = 5 * 60
@@ -73,6 +75,7 @@ final class CalendarController {
     @ObservationIgnored var alerts: AlertCenter?
     /// Préparer une réunion avec Claude (bouton du rappel d'une minute avant).
     @ObservationIgnored var onPrepare: (@MainActor (ClaudePrompts.Meeting) -> Void)?
+    @ObservationIgnored private var startsByDay: [Date: [Date]] = [:]
     @ObservationIgnored private var remindedIDs: Set<String> = []
     @ObservationIgnored private var reminderTimer: Timer?
     @ObservationIgnored private var countdownEnd: Task<Void, Never>?
@@ -160,6 +163,7 @@ final class CalendarController {
         let now = Date()
         updateUpcomingMeeting(now: now)
         updateCurrentMeeting(now: now)
+        updateNextMeeting(now: now)
         checkMeetingEnd(now: now)
         // Commence dans la minute (ou vient de commencer, si l'app était occupée).
         let predicate = store.predicateForEvents(
@@ -173,6 +177,15 @@ final class CalendarController {
             remindedIDs.insert(key)
             postReminder(for: event, startsIn: start)
         }
+    }
+
+    private func updateNextMeeting(now: Date) {
+        let predicate = store.predicateForEvents(withStart: now, end: now.addingTimeInterval(3600), calendars: nil)
+        let next = store.events(matching: predicate)
+            .filter { !$0.isAllDay && $0.startDate > now }
+            .min { $0.startDate < $1.startDate }
+            .map(Self.makeEvent)
+        if next != nextMeeting { nextMeeting = next }
     }
 
     /// Événement (avec horaire) qui commence dans les 10 prochaines minutes.
@@ -301,6 +314,17 @@ final class CalendarController {
             .map(Self.meeting(from:))
     }
 
+    /// Débuts de ces événements, gardés jusqu'au prochain changement du calendrier : l'Accueil les
+    /// demande à chaque rendu.
+    func meetingStarts(on day: Date) -> [Date] {
+        let key = calendar.startOfDay(for: day)
+        if let starts = startsByDay[key] { return starts }
+        let starts = meetings(on: day).map(\.start)
+        startsByDay = startsByDay.filter { $0.key >= calendar.startOfDay(for: Date()) }
+        startsByDay[key] = starts
+        return starts
+    }
+
     private static func meeting(from event: EKEvent) -> ClaudePrompts.Meeting {
         ClaudePrompts.Meeting(
             title: event.title?.isEmpty == false ? event.title! : String(localized: "Sans titre"),
@@ -334,6 +358,7 @@ final class CalendarController {
     // MARK: - Chargement
 
     func reload() {
+        startsByDay = [:]
         guard access == .granted, let dayEnd = calendar.date(byAdding: .day, value: 1, to: selectedDay) else {
             events = []
             return

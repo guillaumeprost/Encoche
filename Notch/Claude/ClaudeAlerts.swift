@@ -57,22 +57,34 @@ enum ClaudeAlerts {
         return alert
     }
 
-    /// Question de Claude à une seule réponse : la question et ses choix.
-    /// Plusieurs questions ou choix multiples : `nil`, la réponse se fait dans le terminal.
+    /// Question de Claude : son texte et un bouton par réponse. Plusieurs questions se suivent dans la
+    /// même notification ; à plusieurs réponses, on coche puis on valide.
     static func question(_ permission: PendingPermission, decide: @escaping Decide, focus: @escaping Focus) -> NotchAlert? {
-        guard let (text, labels) = ClaudeCodeMonitor.singleQuestion(in: permission.input) else { return nil }
+        guard let question = permission.currentQuestion else { return nil }
+        let count = permission.questions.count
         var alert = NotchAlert(
             icon: .symbol("questionmark.bubble.fill", .claude),
-            source: "Claude Code",
+            source: count > 1 ? "\(permission.questionIndex + 1)/\(count)" : "Claude Code",
             title: String(localized: "\(permission.projectName) te demande"),
-            body: text,
+            body: question.text,
             action: .run(focus)
         )
         let other = NotchAlert.Button(label: String(localized: "Autre…"), role: .normal) {
             decide(.terminal)
             focus()
         }
-        alert.buttons = [other] + optionButtons(labels) { decide(.answer($0)) }
+        if question.allowsMultiple {
+            alert.buttons =
+                [other]
+                + question.options.map { label in
+                    .init(label: permission.selection.contains(label) ? "✓ \(label)" : label, role: .normal) { decide(.toggle(label)) }
+                }
+            if !permission.selection.isEmpty {
+                alert.buttons.append(.init(label: String(localized: "Valider"), role: .primary) { decide(.submitAnswers) })
+            }
+        } else {
+            alert.buttons = [other] + optionButtons(question.options) { decide(.answer($0)) }
+        }
         return alert
     }
 

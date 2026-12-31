@@ -33,18 +33,17 @@ struct MicLevelTests {
     }
 }
 
+@MainActor
 struct HomeColumnsTests {
     @Test func keepsTheUsualHomeWidth() {
-        // Musique, calendrier et rappels : la largeur d'avant (640 + 150 de corps, moins 48 de marges).
-        #expect(HomeColumns().contentWidth == 742)
-        #expect(HomeColumns(clickUp: true).contentWidth == 742 + HomeColumns.separatorWidth + HomeColumns.clickUpWidth)
+        // Musique, calendrier et pile « À suivre », séparés.
+        #expect(HomeColumns().contentWidth == 310 + 210 + 300 + 2 * HomeColumns.separatorWidth)
+        #expect(HomeColumns().contentWidth + NotchViewModel.contentPadding <= NotchViewModel.maxOpenBodyWidth)
     }
 
     @Test func shrinksWithTheClosedApps() {
-        #expect(HomeColumns(music: true, calendar: false, reminders: false).contentWidth == HomeColumns.musicWidth)
-        let none = HomeColumns(music: false, calendar: false, reminders: false)
-        #expect(none.isEmpty)
-        #expect(none.contentWidth == 0)
+        #expect(HomeColumns(music: true, calendar: false).contentWidth == 310 + 300 + HomeColumns.separatorWidth)
+        #expect(HomeColumns(music: false, calendar: false).contentWidth == HomeColumns.stackWidth)
     }
 }
 
@@ -248,5 +247,68 @@ struct VPNTunnelKeyTests {
         #expect(ClaudeScreenSaverContent.isNight(at(23), calendar: calendar))
         #expect(ClaudeScreenSaverContent.isNight(at(3), calendar: calendar))
         #expect(!ClaudeScreenSaverContent.isNight(at(12), calendar: calendar))
+    }
+}
+
+@MainActor
+struct ExternalWidthTests {
+    private func openHome(widthScale: CGFloat, screenWidth: CGFloat) -> CGFloat {
+        let vm = NotchViewModel()
+        vm.hasPhysicalNotch = false
+        vm.notchSize = CGSize(width: 190, height: 24)
+        vm.isOpen = true
+        vm.screenWidth = screenWidth
+        vm.openWidthScale = widthScale
+        return vm.shapeSize(showsActivity: false, tab: .home).width
+    }
+
+    @Test func widensTheOpenNotch() {
+        let normal = openHome(widthScale: 1, screenWidth: 2560)
+        let wide = openHome(widthScale: 1.3, screenWidth: 2560)
+        #expect(wide > normal * 1.25)
+    }
+
+    @Test func tallHomeOnlyGrowsTheHome() {
+        let vm = NotchViewModel()
+        vm.isOpen = true
+        let home = vm.shapeSize(showsActivity: false, tab: .home)
+        let shelf = vm.shapeSize(showsActivity: false, tab: .shelf)
+        vm.homeHeight = .tall
+        #expect(vm.homeTallHeight > 0)
+        #expect(vm.shapeSize(showsActivity: false, tab: .home).height == home.height + vm.homeTallHeight)
+        #expect(vm.shapeSize(showsActivity: false, tab: .home).width == home.width)
+        #expect(vm.shapeSize(showsActivity: false, tab: .shelf) == shelf)
+    }
+
+    @Test func homeTakesTheSameShareOfTheScreenAsOnTheMac() {
+        let mac = NotchViewModel()
+        mac.isOpen = true
+        mac.notchSize.height = 32
+        let external = NotchViewModel()
+        external.isOpen = true
+        external.notchSize.height = 30
+        external.screenHeight = 1080
+        external.homeHeight = .likeMac
+        let share = mac.shapeSize(showsActivity: false, tab: .home).height / 982
+        let height = external.shapeSize(showsActivity: false, tab: .home).height
+        #expect(abs(height / 1080 - share) < 0.001)
+        // Écran plus petit que celui du Mac : jamais sous la hauteur ordinaire.
+        external.screenHeight = 800
+        #expect(external.homeTallHeight == 0)
+    }
+
+    @Test func staysInsideTheScreen() {
+        #expect(openHome(widthScale: 1.5, screenWidth: 1000) <= 1000 - 2 * NotchViewModel.screenMargin + 0.5)
+    }
+}
+
+/// Une autre app garde l'écran allumé (film, visio) : l'économiseur n'est pas lancé.
+struct DisplayAssertionTests {
+    @Test func ignoresOurOwnAssertionAndOtherKinds() {
+        let display: [String: Any] = ["AssertType": "PreventUserIdleDisplaySleep", "AssertLevel": 255]
+        let system: [String: Any] = ["AssertType": "PreventUserIdleSystemSleep", "AssertLevel": 255]
+        #expect(ClaudePower.holdsDisplay([7: [system], 8: [display]], except: 1))
+        #expect(!ClaudePower.holdsDisplay([7: [system], 8: [display]], except: 8))
+        #expect(!ClaudePower.holdsDisplay([:], except: 1))
     }
 }

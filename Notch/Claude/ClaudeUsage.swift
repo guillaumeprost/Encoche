@@ -135,6 +135,35 @@ final class ClaudeUsage {
 
     // MARK: - Lecture
 
+    /// Donne à `body` les lignes complètes du fichier à partir de `offset`, par morceaux (une
+    /// transcription peut peser des centaines de mégaoctets) ; renvoie le nombre d'octets lus.
+    nonisolated static func readLines(
+        of url: URL, from offset: UInt64 = 0, chunkSize: Int = 8 << 20, _ body: (Data) -> Void
+    ) -> UInt64 {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return 0 }
+        defer { try? handle.close() }
+        try? handle.seek(toOffset: offset)
+        var consumed: UInt64 = 0
+        var pending = Data()
+        var hasMore = true
+        while hasMore {
+            autoreleasepool {
+                guard let chunk = try? handle.read(upToCount: chunkSize), !chunk.isEmpty else {
+                    hasMore = false
+                    return
+                }
+                pending.append(chunk)
+                guard let lastNewline = chunk.lastIndex(of: UInt8(ascii: "\n")) else { return }
+                let rest = chunk.distance(from: lastNewline, to: chunk.endIndex) - 1
+                let complete = pending.dropLast(rest)
+                body(complete)
+                consumed += UInt64(complete.count)
+                pending = Data(pending.suffix(rest))
+            }
+        }
+        return consumed
+    }
+
     /// Lecture des fichiers hors du fil principal, en gardant où on s'est arrêté dans chacun.
     private actor Scanner {
         private var offsets: [String: UInt64] = [:]
@@ -179,15 +208,12 @@ final class ClaudeUsage {
         /// Analyse les lignes complètes à partir de `offset` ; renvoie le nombre d'octets lus.
         /// Une dernière ligne en cours d'écriture est laissée pour la prochaine lecture.
         private func read(_ url: URL, from offset: UInt64) -> UInt64 {
-            guard let handle = try? FileHandle(forReadingFrom: url) else { return 0 }
-            defer { try? handle.close() }
-            try? handle.seek(toOffset: offset)
-            guard let data = try? handle.readToEnd(),
-                let lastNewline = data.lastIndex(of: UInt8(ascii: "\n"))
-            else { return 0 }
-            let complete = data[data.startIndex...lastNewline]
-            let marker = Data("\"usage\"".utf8)
+            ClaudeUsage.readLines(of: url, from: offset) { count($0, from: url) }
+        }
 
+        /// Ajoute la consommation de lignes complètes.
+        private func count(_ complete: Data, from url: URL) {
+            let marker = Data("\"usage\"".utf8)
             for line in complete.split(separator: UInt8(ascii: "\n")) where line.range(of: marker) != nil {
                 guard let entry = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
                     let message = entry["message"] as? [String: Any],
@@ -212,7 +238,6 @@ final class ClaudeUsage {
                 days[day, default: Day()].add(totals, project: project, model: ClaudeUsage.modelName(message["model"] as? String))
                 files[url.path] = (files[url.path] ?? Totals()) + totals
             }
-            return UInt64(complete.count)
         }
     }
 }

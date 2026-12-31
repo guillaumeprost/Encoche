@@ -47,6 +47,7 @@ struct NotchRootView: View {
                     ZStack {
                         switch settings.tab {
                         case .home: HomeTab().transition(tabTransition)
+                        case .messages: MessagesTab().transition(tabTransition)
                         case .calendar: CalendarTab().transition(tabTransition)
                         case .reminders: RemindersTab().transition(tabTransition)
                         case .clickUp: ClickUpTab().transition(tabTransition)
@@ -180,7 +181,7 @@ struct NotchRootView: View {
         .contextMenu {
             @Bindable var focusGuard = focusGuard
             Toggle("Gardien anti-distraction", isOn: $focusGuard.isEnabled)
-            Button("Réglages…") { settings.openSettings() }
+            Button("Réglages…") { settings.openSettings(nil) }
             Divider()
             Button("Quitter Encoche") { NSApp.terminate(nil) }
         }
@@ -193,6 +194,7 @@ struct NotchRootView: View {
         .animation(spring, value: settings.tab)
         .animation(spring, value: vm.showsAlert)
         .animation(spring, value: vm.alertExpanded)
+        .animation(spring, value: vm.alertExtraButtonRows)
         .animation(spring, value: vm.alertReplyHeight)
         .animation(spring, value: vm.alertMediaHeight)
         .animation(spring, value: vm.showsHUD)
@@ -221,6 +223,9 @@ struct NotchRootView: View {
             .onChange(of: music.track, initial: true) { if settings.karaoke { extras.refreshLyrics() } }
             .onChange(of: settings.karaoke) { if settings.karaoke { extras.refreshLyrics() } }
             .onChange(of: alerts.current?.id, initial: true) { updateAlert() }
+            // Un message s'empile sur la notification affichée : même identifiant, autre contenu.
+            .onChange(of: alerts.current?.stackCount) { updateAlert() }
+            .onChange(of: alerts.current?.buttons.map(\.id)) { updateAlert() }
             .onChange(of: alerts.isHovered) { updateAlert() }
             .onChange(of: alerts.isEditing) { updateAlert() }
             .onChange(of: alerts.hidesContent) { updateAlert() }
@@ -248,6 +253,7 @@ struct NotchRootView: View {
         let allowed = vm.isPrimaryScreen || !settings.notificationsOnPrimaryScreenOnly
         vm.showsAlert = allowed && alerts.displayed != nil
         vm.alertHasButtons = alerts.displayed?.buttons.isEmpty == false
+        vm.alertExtraButtonRows = max((alerts.displayed?.buttonRows.count ?? 0) - 1, 0)
         // Texte coupé à deux lignes : le survol le déplie.
         let media = alerts.displayed?.media
         let transcript = media.flatMap { $0.kind == .voice ? VoiceNotes.shared.transcripts[$0.url] : nil }

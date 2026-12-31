@@ -84,19 +84,20 @@ final class MediaThumbnails {
 /// Aperçu carré d'une photo ou d'une vidéo, à droite du message.
 struct MediaThumbnailView: View {
     let media: AlertMedia
+    var size: CGFloat = 44
 
     var body: some View {
         let image = MediaThumbnails.shared.image(for: media)
-        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: size / 5, style: .continuous)
         Color.white.opacity(0.08)
-            .frame(width: 44, height: 44)
+            .frame(width: size, height: size)
             .overlay {
                 if let image {
                     Image(nsImage: image)
                         .resizable()
                         .interpolation(.high)
                         .scaledToFill()
-                        .frame(width: 44, height: 44)
+                        .frame(width: size, height: size)
                         .transition(.opacity)
                 } else {
                     Image(systemName: media.kind == .video ? "video.fill" : "photo.fill")

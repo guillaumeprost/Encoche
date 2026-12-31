@@ -2,13 +2,15 @@ import SwiftUI
 
 struct CalendarView: View {
     @Environment(CalendarController.self) private var calendar
+    /// Événements agrandis, quand l'Accueil est haut.
+    var large = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             switch calendar.access {
             case .granted:
                 WeekStrip()
-                Agenda()
+                Agenda(large: large)
             case .notDetermined:
                 AccessPrompt(
                     message: String(localized: "Affiche ton agenda ici"),

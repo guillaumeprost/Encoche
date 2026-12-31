@@ -38,6 +38,12 @@ final class ClaudePRWatch {
         case feedback, merged
     }
 
+    /// Réponse de `gh` : une panne (hors ligne, limite atteinte…) ne veut pas dire « pas de PR ».
+    enum Reading: Equatable, Sendable {
+        case found(PullRequest)
+        case none, failed
+    }
+
     /// PR de chaque dossier de projet suivi.
     private(set) var pullRequests: [String: PullRequest] = [:]
 
@@ -46,8 +52,9 @@ final class ClaudePRWatch {
     private let alerts: AlertCenter
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var isPolling = false
-    /// Premier passage fait : les PR déjà là au lancement ne sont pas annoncées.
-    @ObservationIgnored private var hasPolled = false
+    /// Dossiers vus sans PR : la prochaine est donc nouvelle. Une PR déjà là au premier regard n'est
+    /// pas annoncée.
+    @ObservationIgnored private var withoutPR: Set<String> = []
 
     /// Une session finie depuis plus longtemps n'est plus suivie.
     nonisolated static let followWindow: TimeInterval = 3 * 3600
@@ -76,29 +83,41 @@ final class ClaudePRWatch {
                 .filter { $0.state != .inactive || now.timeIntervalSince($0.updatedAt) < Self.followWindow }
                 .map(\.cwd)
                 .filter { !$0.isEmpty })
+        // Plus suivie : son dernier état connu ne reste pas affiché.
+        if pullRequests.keys.contains(where: { !folders.contains($0) }) {
+            pullRequests = pullRequests.filter { folders.contains($0.key) }
+        }
+        withoutPR.formIntersection(folders)
         guard !folders.isEmpty else { return }
         isPolling = true
         Task {
-            var results: [String: PullRequest?] = [:]
-            await withTaskGroup(of: (String, PullRequest?).self) { group in
+            var results: [String: Reading] = [:]
+            await withTaskGroup(of: (String, Reading).self) { group in
                 for folder in folders {
                     group.addTask { (folder, await Self.fetch(gh: gh, in: folder)) }
                 }
-                for await (folder, pr) in group { results[folder] = pr }
+                for await (folder, reading) in group { results[folder] = reading }
             }
             apply(results)
             isPolling = false
         }
     }
 
-    private func apply(_ results: [String: PullRequest?]) {
-        for (folder, pr) in results {
-            let previous = pullRequests[folder]
-            pullRequests[folder] = pr
-            guard hasPolled, let pr else { continue }
-            for change in Self.changes(from: previous, to: pr) { announce(change, pr, folder: folder) }
+    func apply(_ results: [String: Reading]) {
+        for (folder, reading) in results {
+            switch reading {
+            case .failed: continue
+            case .none:
+                pullRequests[folder] = nil
+                withoutPR.insert(folder)
+            case .found(let pr):
+                let previous = pullRequests[folder]
+                pullRequests[folder] = pr
+                let wasWithout = withoutPR.remove(folder) != nil
+                guard previous != nil || wasWithout else { continue }
+                for change in Self.changes(from: previous, to: pr) { announce(change, pr, folder: folder) }
+            }
         }
-        hasPolled = true
     }
 
     /// Différences qui valent une notification (rien quand la PR change de numéro sans être neuve).
@@ -122,9 +141,7 @@ final class ClaudePRWatch {
     }
 
     private func announce(_ change: Change, _ pr: PullRequest, folder: String) {
-        let session = claudeCode.sessions
-            .filter { $0.cwd == folder && $0.state != .inactive }
-            .max { $0.updatedAt < $1.updatedAt }
+        let session = activeSession(in: folder)
         let project = ClaudeCodeSession.projectName(for: folder)
         var alert: NotchAlert
         switch change {
@@ -178,6 +195,28 @@ final class ClaudePRWatch {
         alerts.post(alert)
     }
 
+    private func activeSession(in folder: String) -> ClaudeCodeSession? {
+        claudeCode.sessions
+            .filter { $0.cwd == folder && $0.state != .inactive }
+            .max { $0.updatedAt < $1.updatedAt }
+    }
+
+    /// Confie la PR à Claude (CI à corriger, sinon relecture à traiter) : à la session de son
+    /// dossier si elle tourne encore, sinon à une nouvelle.
+    func handToClaude(_ url: URL) async -> ClaudeReply.Outcome {
+        let folders = pullRequests.filter { $0.value.url == url }.keys.sorted()
+        guard let folder = folders.first(where: { activeSession(in: $0) != nil }) ?? folders.first,
+            let pr = pullRequests[folder]
+        else { return .failed(String(localized: "Dossier introuvable")) }
+        let prompt =
+            pr.checks == .failure
+            ? ClaudePrompts.fixCI(number: pr.number, failing: pr.failing) : ClaudePrompts.addressReview(number: pr.number)
+        guard let session = activeSession(in: folder) else {
+            return await claudeCode.startSession(in: folder, prompt: prompt)
+        }
+        return await claudeCode.reply(prompt, to: session.id)
+    }
+
     private func send(_ text: String, to sessionID: String) {
         let claudeCode = claudeCode
         let alerts = alerts
@@ -198,9 +237,12 @@ final class ClaudePRWatch {
 
     nonisolated static let fields = "number,title,url,state,statusCheckRollup,reviewDecision,reviews,comments"
 
-    /// PR de la branche en cours du dossier, `nil` sans PR (ou hors d'un dépôt GitHub).
-    nonisolated static func fetch(gh: String, in folder: String) async -> PullRequest? {
-        guard FileManager.default.fileExists(atPath: (folder as NSString).appendingPathComponent(".git")) else { return nil }
+    /// Au-delà, `gh` est bloqué (réseau) : on l'arrête pour ne pas retenir le suivi.
+    nonisolated static let timeout: TimeInterval = 20
+
+    /// PR de la branche en cours du dossier, `.none` sans PR (ou hors d'un dépôt).
+    nonisolated static func fetch(gh: String, in folder: String) async -> Reading {
+        guard FileManager.default.fileExists(atPath: (folder as NSString).appendingPathComponent(".git")) else { return .none }
         return await Task.detached(priority: .utility) {
             let process = Process()
             process.executableURL = URL(fileURLWithPath: gh)
@@ -213,12 +255,19 @@ final class ClaudePRWatch {
             process.environment = environment
             let output = Pipe()
             process.standardOutput = output
-            process.standardError = FileHandle.nullDevice
-            do { try process.run() } catch { return nil }
+            let errors = Pipe()
+            process.standardError = errors
+            do { try process.run() } catch { return .failed }
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeout) {
+                if process.isRunning { process.terminate() }
+            }
             let data = output.fileHandleForReading.readDataToEndOfFile()
+            let message = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
             process.waitUntilExit()
-            guard process.terminationStatus == 0 else { return nil }
-            return parse(data)
+            guard process.terminationStatus == 0 else {
+                return message.localizedCaseInsensitiveContains("no pull requests found") ? .none : .failed
+            }
+            return parse(data).map(Reading.found) ?? .failed
         }.value
     }
 

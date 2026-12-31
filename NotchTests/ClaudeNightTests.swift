@@ -66,6 +66,9 @@ struct ClaudeNightDecisionTests {
         let fiveHour = ClaudeQuota.Limit(used: 0.9, resetsAt: soon)
         #expect(ClaudeNight.resumeDate(unknown, fiveHour: fiveHour, week: nil, now: now) == soon.addingTimeInterval(60))
         #expect(ClaudeNight.resumeDate(unknown, fiveHour: nil, week: nil, now: now) == nil)
+        // Relevé périmé : cette limite est déjà passée.
+        let stale = ClaudeQuota.Limit(used: 0.9, resetsAt: now.addingTimeInterval(-60))
+        #expect(ClaudeNight.resumeDate(unknown, fiveHour: stale, week: nil, now: now) == nil)
     }
 }
 
@@ -77,6 +80,8 @@ final class ClaudeNightLoopTests {
     private let night: ClaudeNight
     private let power: ClaudePower
     private var held: [ClaudePower.Plan] = []
+    private var screenOffs = 0
+    private var filmPlaying = false
     private var sent: [String] = []
     private var outcome = ClaudeReply.Outcome.sent(app: "iTerm")
     private var slept = 0
@@ -100,6 +105,8 @@ final class ClaudeNightLoopTests {
         power.startSaver = {}
         power.idleTime = { [unowned self] in idle }
         power.sleepMac = { [unowned self] in slept += 1 }
+        power.turnScreenOff = { [unowned self] in screenOffs += 1 }
+        power.displayHeldByAnotherApp = { [unowned self] in filmPlaying }
         power.apply = { [unowned self] in held.append($0) }
     }
 
@@ -130,6 +137,32 @@ final class ClaudeNightLoopTests {
         await night.tick(now: start.addingTimeInterval(50))
         #expect(sent == ["deux", "trois"])
         #expect(night.queue.isEmpty)
+    }
+
+    @Test func aQuickAnswerIsNotAFailedStart() async {
+        let start = Date()
+        event("UserPromptSubmit")
+        night.enqueue("deux", for: "s")
+        event("Stop", ["last_assistant_message": "Fini."])
+        await night.tick(now: start)
+        await night.tick(now: start.addingTimeInterval(10))
+        #expect(sent == ["deux"])
+        // Commencée et finie entre deux passages.
+        event("UserPromptSubmit", ["prompt": "deux"])
+        event("Stop", ["last_assistant_message": "Fini."])
+        await night.tick(now: start.addingTimeInterval(20))
+        await night.tick(now: start.addingTimeInterval(90))
+        #expect(night.holds["s"] == nil)
+    }
+
+    @Test func neverTypesOverAPermissionRequest() async {
+        event("UserPromptSubmit")
+        event("Notification", ["message": "Claude needs your permission to use Bash"])
+        #expect(monitor.sessions.first?.state == .waiting)
+        guard case .failed = await monitor.reply("salut", to: "s") else {
+            Issue.record("Le message est parti sur la demande d'autorisation")
+            return
+        }
     }
 
     @Test func waitsWhileYouTypeAndPausesOnAQuestion() async {
@@ -212,6 +245,46 @@ final class ClaudeNightLoopTests {
         #expect(!power.sleepsWhenDone)
         // Trois minutes après la fin, l'écran peut s'éteindre.
         #expect(held.last == ClaudePower.Plan())
+    }
+
+    /// Claude travaille puis termine ; `after` secondes plus tard, on regarde l'écran.
+    private func finish(at start: Date, after: TimeInterval = 190) {
+        event("UserPromptSubmit")
+        power.tick(now: start)
+        event("Stop", ["last_assistant_message": "Fini."])
+        power.tick(now: start.addingTimeInterval(after))
+    }
+
+    @Test func turnsTheScreenOffOnceClaudeIsDone() {
+        let start = Date()
+        idle = 1000
+        power.tick(now: start.addingTimeInterval(-10))
+        #expect(screenOffs == 0)
+        finish(at: start, after: 100)
+        #expect(screenOffs == 0)
+        power.tick(now: start.addingTimeInterval(190))
+        power.tick(now: start.addingTimeInterval(400))
+        #expect(screenOffs == 1)
+        // Un nouveau travail l'éteindra de nouveau.
+        finish(at: start.addingTimeInterval(500))
+        #expect(screenOffs == 2)
+    }
+
+    @Test func leavesTheScreenOnWhenSomeoneMayBeWatching() {
+        let start = Date()
+        // Devant le Mac : il ne s'éteindra pas non plus par surprise plus tard.
+        idle = 20
+        finish(at: start)
+        idle = 1000
+        power.tick(now: start.addingTimeInterval(1200))
+        #expect(screenOffs == 0)
+        filmPlaying = true
+        finish(at: start.addingTimeInterval(2000))
+        #expect(screenOffs == 0)
+        filmPlaying = false
+        power.options = { .init(screenOffWhenDone: false) }
+        finish(at: start.addingTimeInterval(3000))
+        #expect(screenOffs == 0)
     }
 
     @Test func keepsTheMacAwakeForAResumeEvenWithTheScreenOff() {
@@ -337,6 +410,11 @@ struct ClaudePhoneTests {
         #expect(
             !ClaudePhone.canAllow(
                 tool: "Write", input: ["file_path": "/Users/moi/Library/LaunchAgents/x.plist"], cwd: cwd, home: "/Users/moi"))
+    }
+
+    @Test func onlyThePlainCommandCanBeAllowed() {
+        #expect(allows("Bash", ["command": "git status", "description": "État", "timeout": 1000]))
+        #expect(!allows("Bash", ["command": "git status", "dangerouslyDisableSandbox": true]))
     }
 
     private func preview(_ tool: String, _ input: [String: Any]) -> (text: String, isComplete: Bool) {

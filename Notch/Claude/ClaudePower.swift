@@ -8,6 +8,8 @@ import Observation
 /// - Mac éveillé, écran éteint possible, tant qu'une reprise après la limite ou une demande de la
 ///   file doit partir ;
 /// - l'économiseur lancé à la place de macOS, qui ne le lance plus tant que l'écran est tenu ;
+/// - l'écran éteint une fois Claude terminé, si tu n'es pas là (branché, macOS peut être réglé pour
+///   ne jamais l'éteindre) ;
 /// - le Mac endormi une fois tout terminé, si tu l'as demandé.
 ///
 /// Sur batterie, rien n'est tenu sauf si tu l'as permis.
@@ -17,6 +19,7 @@ final class ClaudePower {
     struct Options: Equatable {
         var keepAwake = true
         var onBattery = false
+        var screenOffWhenDone = true
     }
 
     /// Ce qu'il faut tenir à cet instant.
@@ -54,6 +57,8 @@ final class ClaudePower {
     @ObservationIgnored private var lastActivity: Date?
     /// L'économiseur a déjà été lancé pour cette période d'inactivité.
     @ObservationIgnored private var startedSaver = false
+    /// Claude a travaillé : l'écran est à éteindre quand il aura terminé.
+    @ObservationIgnored private var screenOffPending = false
     @ObservationIgnored private var warnedBattery = false
     @ObservationIgnored private var sawActivity = false
     @ObservationIgnored private var quietSince: Date?
@@ -73,6 +78,10 @@ final class ClaudePower {
     @ObservationIgnored var sleepMac: @MainActor () -> Void = {
         Task { _ = await ProcessRunner.run("/usr/bin/pmset", ["sleepnow"]) }
     }
+    @ObservationIgnored var turnScreenOff: @MainActor () -> Void = {
+        Task { _ = await ProcessRunner.run("/usr/bin/pmset", ["displaysleepnow"]) }
+    }
+    @ObservationIgnored var displayHeldByAnotherApp: @MainActor () -> Bool = { ClaudePower.isDisplayHeldByAnotherApp() }
     @ObservationIgnored var apply: (@MainActor (Plan) -> Void)?
 
     init(
@@ -85,7 +94,9 @@ final class ClaudePower {
         self.alerts = alerts
         self.settings = settings
         options = { [weak settings] in
-            Options(keepAwake: settings?.keepAwakeForClaude ?? true, onBattery: settings?.keepAwakeOnBattery ?? false)
+            Options(
+                keepAwake: settings?.keepAwakeForClaude ?? true, onBattery: settings?.keepAwakeOnBattery ?? false,
+                screenOffWhenDone: settings?.screenOffWhenDone ?? true)
         }
         onMains = { [weak battery] in
             guard let battery else { return true }
@@ -169,6 +180,7 @@ final class ClaudePower {
         hold(next)
         warnIfBlocked(next)
         startSaverIfIdle()
+        turnScreenOffIfDone(active: active, recent: recent)
         sleepIfDone(busy: active || night.isBusy, now: now)
     }
 
@@ -182,8 +194,21 @@ final class ClaudePower {
                 holding: plan.holdDisplay, idle: idle, delay: delay, saverRunning: presence.screenSaverRunning,
                 alreadyStarted: startedSaver)
         else { return }
+        // Film, visio… : une autre app garde l'écran allumé, macOS n'aurait pas lancé l'économiseur.
+        guard !displayHeldByAnotherApp() else { return }
         startedSaver = true
         startSaver()
+    }
+
+    /// Une seule fois, 3 minutes après la fin : si tu es là à ce moment, l'écran reste à macOS.
+    private func turnScreenOffIfDone(active: Bool, recent: Bool) {
+        if active { screenOffPending = true }
+        guard screenOffPending, !recent else { return }
+        screenOffPending = false
+        guard options().screenOffWhenDone, !presence.displayAsleep, idleTime() >= Self.grace else { return }
+        // L'économiseur tourne : personne ne regarde de film.
+        guard presence.screenSaverRunning || !displayHeldByAnotherApp() else { return }
+        turnScreenOff()
     }
 
     private func sleepIfDone(busy: Bool, now: Date) {
@@ -223,6 +248,26 @@ final class ClaudePower {
     }
 
     // MARK: - Assertions
+
+    /// Une autre app empêche-t-elle l'écran de s'éteindre ?
+    private static func isDisplayHeldByAnotherApp() -> Bool {
+        var result: Unmanaged<CFDictionary>?
+        guard IOPMCopyAssertionsByProcess(&result) == kIOReturnSuccess,
+            let assertions = result?.takeRetainedValue() as? [Int: [[String: Any]]]
+        else { return false }
+        return holdsDisplay(assertions, except: Int(getpid()))
+    }
+
+    nonisolated static func holdsDisplay(_ assertions: [Int: [[String: Any]]], except pid: Int) -> Bool {
+        let types = [kIOPMAssertionTypePreventUserIdleDisplaySleep, kIOPMAssertionTypeNoDisplaySleep]
+        return assertions.contains { owner, list in
+            owner != pid
+                && list.contains { assertion in
+                    (assertion[kIOPMAssertionTypeKey] as? String).map(types.contains) == true
+                        && assertion[kIOPMAssertionLevelKey] as? Int != kIOPMAssertionLevelOff
+                }
+        }
+    }
 
     private func hold(_ plan: Plan) {
         if let apply {

@@ -21,7 +21,7 @@ struct ClickUpTab: View {
             AccessPrompt(
                 symbol: Self.symbol, message: String(localized: "Relie ClickUp pour voir tes tâches ici"),
                 button: String(localized: "Ouvrir les Réglages"),
-                action: settings.openSettings)
+                action: { settings.openSettings(.connections) })
         case .failed(let message) where clickUp.tasks.isEmpty:
             AccessPrompt(symbol: Self.symbol, message: message, button: String(localized: "Réessayer")) { clickUp.refresh() }
         default:
@@ -37,7 +37,7 @@ struct ClickUpTab: View {
                     VStack(alignment: .leading, spacing: 10) {
                         switch clickUp.section {
                         case .todo:
-                            ClickUpTaskList(large: true)
+                            ClickUpTaskList()
                             NewClickUpTaskField()
                         case .activity:
                             ClickUpActivityList()
@@ -324,13 +324,7 @@ private struct NewClickUpTaskField: View {
         .animation(.snappy(duration: 0.2), value: focused)
         .animation(.snappy(duration: 0.2), value: draft.name.isEmpty)
         .animation(.snappy(duration: 0.2), value: clickUp.isCreating)
-        .onAppear {
-            clickUp.loadListsIfNeeded()
-            if clickUp.wantsNewTaskFocus {
-                clickUp.wantsNewTaskFocus = false
-                focused = true
-            }
-        }
+        .onAppear { clickUp.loadListsIfNeeded() }
     }
 
     /// Les listes, rangées par espace (et dossier).
@@ -387,66 +381,10 @@ private struct NewClickUpTaskField: View {
     }
 }
 
-/// Petite colonne de tâches ClickUp sur l'Accueil, sous les rappels.
-struct ClickUpColumn: View {
-    @Environment(ClickUpController.self) private var clickUp
-    @Environment(AppSettings.self) private var settings
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 4) {
-                ClickUpLogo().frame(width: 12, height: 12)
-                Text("ClickUp")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.primary.opacity(0.7))
-                let (late, current) = ClickUpController.split(clickUp.tasks.filter { !$0.isCompleted }, now: Date())
-                if !current.isEmpty {
-                    Text("\(current.count)")
-                        .font(.system(size: 11, weight: .bold).monospacedDigit())
-                        .foregroundStyle(Color.clickUp)
-                }
-                if !late.isEmpty {
-                    // Les retards restent dans l'onglet : un clic y mène, groupe déplié.
-                    Button {
-                        clickUp.section = .todo
-                        clickUp.showsLateTasks = true
-                        settings.tab = .clickUp
-                    } label: {
-                        Text("\(late.count) en retard")
-                            .font(.system(size: 10, weight: .semibold).monospacedDigit())
-                            .foregroundStyle(.red)
-                            .lineLimit(1)
-                    }
-                    .buttonStyle(.plain)
-                    .help("Voir les tâches en retard")
-                }
-                Spacer(minLength: 0)
-                Button {
-                    clickUp.wantsNewTaskFocus = true
-                    settings.tab = .clickUp
-                } label: {
-                    Image(systemName: "plus")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(.primary.opacity(0.5))
-                        .frame(width: 18, height: 16)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("Nouvelle tâche ClickUp")
-            }
-            .padding(.horizontal, 4)
-            ClickUpTaskList(large: false)
-        }
-        .foregroundStyle(.primary)
-        .frame(maxHeight: .infinity, alignment: .top)
-    }
-}
-
 /// Liste des tâches, avec un message quand il n'y a rien à faire. Dans l'onglet, les retards
-/// sont repliés dans un groupe en haut ; sur l'Accueil, seulement le jour et l'en-cours.
+/// sont repliés dans un groupe en haut.
 private struct ClickUpTaskList: View {
     @Environment(ClickUpController.self) private var clickUp
-    let large: Bool
 
     /// Une tâche arrive d'en haut et part en glissant sur le côté (reportée, terminée ailleurs…).
     static let rowTransition = AnyTransition.asymmetric(
@@ -455,16 +393,16 @@ private struct ClickUpTaskList: View {
 
     var body: some View {
         let (late, current) = ClickUpController.split(clickUp.tasks, now: Date())
-        if clickUp.tasks.isEmpty || (!large && current.isEmpty) {
+        if clickUp.tasks.isEmpty {
             VStack(spacing: 4) {
                 if clickUp.state == .loading {
                     ProgressView().controlSize(.small)
                 } else {
                     Image(systemName: "checkmark.circle")
-                        .font(.system(size: large ? 20 : 15))
+                        .font(.system(size: 20))
                         .symbolEffect(.bounce, value: clickUp.tasks.isEmpty)
-                    Text(clickUp.tasks.isEmpty ? String(localized: "Rien à faire") : String(localized: "Rien pour aujourd'hui"))
-                        .font(.system(size: large ? 12 : 11))
+                    Text("Rien à faire")
+                        .font(.system(size: 12))
                 }
             }
             .foregroundStyle(.primary.opacity(0.4))
@@ -472,17 +410,17 @@ private struct ClickUpTaskList: View {
         } else {
             TimelineView(.everyMinute) { context in
                 ScrollView(.vertical) {
-                    VStack(alignment: .leading, spacing: large ? 4 : 2) {
-                        if large, !late.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        if !late.isEmpty {
                             LateGroupHeader(count: late.filter { !$0.isCompleted }.count)
                             if clickUp.showsLateTasks {
                                 ForEach(late) { task in
-                                    ClickUpTaskRow(task: task, now: context.date, large: large)
+                                    ClickUpTaskRow(task: task, now: context.date)
                                         .transition(Self.rowTransition)
                                 }
                             }
                         }
-                        if large, !late.isEmpty, current.isEmpty {
+                        if !late.isEmpty, current.isEmpty {
                             Text("Rien pour aujourd'hui")
                                 .font(.system(size: 12))
                                 .foregroundStyle(.primary.opacity(0.4))
@@ -490,7 +428,7 @@ private struct ClickUpTaskList: View {
                                 .padding(.top, 4)
                         }
                         ForEach(current) { task in
-                            ClickUpTaskRow(task: task, now: context.date, large: large)
+                            ClickUpTaskRow(task: task, now: context.date)
                                 .transition(Self.rowTransition)
                         }
                     }
@@ -550,28 +488,27 @@ private struct ClickUpTaskRow: View {
     @Environment(ClaudeCodeMonitor.self) private var claudeCode
     let task: ClickUpTask
     let now: Date
-    let large: Bool
     @State private var hovering = false
 
     var body: some View {
-        HStack(spacing: large ? 9 : 6) {
-            ClickUpCheckbox(checked: task.isCompleted, color: task.statusColor, large: large) { clickUp.toggle(task) }
+        HStack(spacing: 9) {
+            ClickUpCheckbox(checked: task.isCompleted, color: task.statusColor) { clickUp.toggle(task) }
 
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 4) {
                     if let color = task.priorityColor {
                         Image(systemName: "flag.fill")
-                            .font(.system(size: large ? 9 : 8))
+                            .font(.system(size: 9))
                             .foregroundStyle(color)
                     }
                     Text(task.name)
-                        .font(.system(size: large ? 13.5 : 11.5, weight: .medium))
+                        .font(.system(size: 13.5, weight: .medium))
                         .strikethrough(task.isCompleted)
                         .lineLimit(1)
                 }
                 if let detail {
                     Text(detail)
-                        .font(.system(size: large ? 11.5 : 10, weight: .medium).monospacedDigit())
+                        .font(.system(size: 11.5, weight: .medium).monospacedDigit())
                         .foregroundStyle(task.isOverdue(now: now) ? Color.red : .primary.opacity(0.5))
                         .lineLimit(1)
                         .contentTransition(.numericText())
@@ -579,11 +516,11 @@ private struct ClickUpTaskRow: View {
             }
             Spacer(minLength: 0)
             if let tracking = clickUp.tracking, tracking.taskID == task.id {
-                ClickUpTrackingBadge(tracking: tracking, now: now, large: large)
+                ClickUpTrackingBadge(tracking: tracking, now: now)
                     .transition(.scale(scale: 0.5).combined(with: .opacity))
             }
             // Au survol : reporter à demain, le chrono, et le reste du menu.
-            if large, hovering, !task.isCompleted {
+            if hovering, !task.isCompleted {
                 HStack(spacing: 4) {
                     ClickUpHoverButton(symbol: "sunrise", help: String(localized: "Reporter à demain"), tint: .orange) {
                         withAnimation(.snappy) { clickUp.postpone(task, to: .tomorrow) }
@@ -609,7 +546,7 @@ private struct ClickUpTaskRow: View {
                 .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
-        .padding(.vertical, large ? 4 : 2)
+        .padding(.vertical, 4)
         .padding(.horizontal, 4)
         .clickUpHighlight(clickUp.highlightedTaskID == task.id, hovering: hovering)
         .opacity(task.isCompleted ? 0.45 : 1)
@@ -678,7 +615,7 @@ private struct ClickUpTaskRow: View {
         Button("Ouvrir dans ClickUp", systemImage: "arrow.up.forward.app") { clickUp.open(task) }
     }
 
-    /// Échéance (ou retard), puis dans l'onglet le statut et la liste.
+    /// Échéance (ou retard), statut et liste.
     private var detail: String? {
         var parts: [String] = []
         if let due = task.due {
@@ -688,12 +625,8 @@ private struct ClickUpTaskRow: View {
                 parts.append(due.formatted(date: .omitted, time: .shortened))
             }
         }
-        if large {
-            if !task.status.isEmpty { parts.append(task.status) }
-            if !task.listName.isEmpty { parts.append(task.listName) }
-        } else if task.due == nil, !task.status.isEmpty {
-            parts.append(task.status)
-        }
+        if !task.status.isEmpty { parts.append(task.status) }
+        if !task.listName.isEmpty { parts.append(task.listName) }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }

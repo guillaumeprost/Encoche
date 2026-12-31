@@ -15,7 +15,6 @@ final class ClaudeCodeMonitor {
 
     private(set) var sessions: [ClaudeCodeSession] = []
     private(set) var permissions: [PendingPermission] = []
-    /// Dernier appel d'outil annoncé par session (PreToolUse), pour relier la demande qui suit.
     /// Derniers appels d'outils annoncés par session (PreToolUse), pour relier la demande qui suit
     /// au bon appel, même quand des agents travaillent en parallèle.
     @ObservationIgnored private var recentToolUses: [String: [ToolUse]] = [:]
@@ -40,6 +39,8 @@ final class ClaudeCodeMonitor {
     private var server: HookServer?
     /// Pour signaler dans l'encoche une session qui t'attend ou qui a fini.
     var alerts: AlertCenter?
+    /// Terminal choisi pour les nouvelles sessions (`nil` : celui qui est ouvert).
+    @ObservationIgnored var preferredTerminal: @MainActor () -> SessionTerminal? = { nil }
     /// Affiche une session dans l'encoche (onglet Claude), branché par l'app.
     @ObservationIgnored var openInNotch: @MainActor (String) -> Void = { _ in }
     /// Activité en direct d'un autre programme (`POST /activity`), branché par l'app.
@@ -163,8 +164,12 @@ final class ClaudeCodeMonitor {
 
     /// Démarre une session Claude Code dans ce dossier, dans un nouvel onglet de terminal.
     func startSession(in cwd: String, prompt: String) async -> ClaudeReply.Outcome {
-        await ClaudeReply.startCodeSession(prompt, in: cwd, cli: ClaudeAsk.defaultCLI)
+        let terminal = SessionTerminal.pick(
+            preferred: preferredTerminal(), installed: SessionTerminal.installed,
+            running: Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier)))
+        return await ClaudeReply.startCodeSession(prompt, in: cwd, cli: ClaudeAsk.defaultCLI, terminal: terminal)
     }
+
     /// Une session a donné signe de vie récemment (pour suivre les quotas sans interroger le service pour rien).
     var hasRecentActivity: Bool {
         sessions.contains { $0.state != .inactive && Date().timeIntervalSince($0.updatedAt) < 15 * 60 }
@@ -227,25 +232,47 @@ final class ClaudeCodeMonitor {
         await ClaudeReply.reveal(process: pid, sessionTitle: title, cliID: id)
     }
 
+    /// Session prête à recevoir un message. Pendant une demande d'autorisation, le texte et son Entrée
+    /// valideraient le choix affiché (souvent « Oui ») : rien ne part.
+    private func recipient(_ sessionID: String, asChoice: Bool = false) -> Result<(ClaudeCodeSession, pid_t), SendRefusal> {
+        guard let session = sessions.first(where: { $0.id == sessionID }) else {
+            return .failure(.init(reason: String(localized: "Session introuvable")))
+        }
+        guard session.state != .inactive, let pid = session.pid else {
+            return .failure(.init(reason: String(localized: "Session fermée")))
+        }
+        guard asChoice || session.state != .waiting else {
+            return .failure(.init(reason: String(localized: "Réponds d'abord à la demande de Claude")))
+        }
+        return .success((session, pid))
+    }
+
+    private struct SendRefusal: Error { let reason: String }
+
     /// Envoie un message à la session : tapé dans son terminal, écrit dans sa conversation de
     /// l'app Claude (ou, pour un choix, clic sur son bouton), sinon collé dans son app.
     func reply(_ text: String, to sessionID: String, asChoice: Bool = false) async -> ClaudeReply.Outcome {
-        guard let session = sessions.first(where: { $0.id == sessionID }) else { return .failed(String(localized: "Session introuvable")) }
-        guard session.state != .inactive, let pid = session.pid else { return .failed(String(localized: "Session fermée")) }
-        return await ClaudeReply.send(text, toProcess: pid, sessionTitle: session.title, asChoice: asChoice)
+        switch recipient(sessionID, asChoice: asChoice) {
+        case .failure(let refusal): return .failed(refusal.reason)
+        case .success((let session, let pid)):
+            return await ClaudeReply.send(text, toProcess: pid, sessionTitle: session.title, cliID: sessionID, asChoice: asChoice)
+        }
     }
 
     /// Envoie un message sans que tu sois là : seulement s'il part à coup sûr dans la bonne conversation.
     /// `afterLimit` : Claude Code peut afficher son menu de limite atteinte, refermé d'abord (Échap)
     /// pour ne rien y choisir.
     func sendUnattended(_ text: String, to sessionID: String, afterLimit: Bool = false) async -> ClaudeReply.Outcome {
-        guard let session = sessions.first(where: { $0.id == sessionID }) else { return .failed(String(localized: "Session introuvable")) }
-        guard session.state != .inactive, let pid = session.pid else { return .failed(String(localized: "Session fermée")) }
+        let (session, pid): (ClaudeCodeSession, pid_t)
+        switch recipient(sessionID) {
+        case .failure(let refusal): return .failed(refusal.reason)
+        case .success(let found): (session, pid) = found
+        }
         if afterLimit, !ClaudeReply.isInClaudeApp(pid) {
             guard case .sent = await ClaudeReply.interrupt(process: pid) else { return .failed(String(localized: "Session inaccessible")) }
             try? await Task.sleep(for: .milliseconds(600))
         }
-        return await ClaudeReply.send(text, toProcess: pid, sessionTitle: session.title, onlyIfCertain: true)
+        return await ClaudeReply.send(text, toProcess: pid, sessionTitle: session.title, cliID: sessionID, onlyIfCertain: true)
     }
 
     /// L'erreur sur laquelle s'est arrêtée la session, relue dans sa conversation.
@@ -321,24 +348,32 @@ final class ClaudeCodeMonitor {
     func decide(_ permission: PendingPermission, _ decision: Decision) {
         var output: [String: Any]?
         switch decision {
+        case .toggle(let label):
+            permission.toggleSelection(label)
+            refreshQuestion(permission)
+            return
+        case .submitAnswers where permission.selection.isEmpty:
+            return
         case .allow:
             output = ["behavior": "allow"]
         case .allowAlways:
             output = ["behavior": "allow", "updatedPermissions": permission.alwaysRules]
         case .deny:
             output = ["behavior": "deny", "message": String(localized: "Refusé depuis Encoche.")]
-        case .answer(let label):
-            let session = sessions.first { $0.id == permission.sessionID }
-            if let pid = session?.pid, ClaudeReply.isInClaudeApp(pid) {
-                // App Claude : elle affiche sa propre question ; on la laisse faire et on clique
-                // sur la réponse choisie dans l'app.
-                output = nil
-                let title = session?.title
-                Task { _ = await ClaudeReply.send(label, toProcess: pid, sessionTitle: title, asChoice: true) }
+        case .answer, .submitAnswers:
+            if case .answer(let label) = decision {
+                permission.recordAnswer(label)
             } else {
-                // Terminal : comme dans le SDK, la question reçoit sa réponse dans « answers ».
-                output = ["behavior": "allow", "updatedInput": Self.answeredInput(permission.input, label: label)]
+                permission.recordAnswer(permission.selectionText)
             }
+            // Question suivante, dans la même notification.
+            if permission.currentQuestion != nil {
+                refreshQuestion(permission)
+                return
+            }
+            // La réponse part par le hook, dans « answers » comme dans le SDK : elle arrive à la bonne
+            // session sans toucher à son app (l'app Claude retire alors sa propre question).
+            output = ["behavior": "allow", "updatedInput": Self.answeredInput(permission.input, answers: permission.answers)]
         case .terminal:
             output = nil
         case .approvePlan(let autoEdits):
@@ -365,6 +400,24 @@ final class ClaudeCodeMonitor {
                 $0.detail = permission.toolName
             }
         }
+    }
+
+    /// Notification d'une question : ses boutons décident, un clic ailleurs ouvre l'app de la session.
+    private func questionAlert(_ permission: PendingPermission) -> NotchAlert? {
+        let sessionID = permission.sessionID
+        return ClaudeAlerts.question(
+            permission,
+            decide: { [weak self, weak permission] decision in
+                if let permission { self?.decide(permission, decision) }
+            },
+            focus: { [weak self] in self?.focus(sessionID) })
+    }
+
+    /// Met à jour la notification d'une question (réponse cochée, question suivante).
+    private func refreshQuestion(_ permission: PendingPermission) {
+        guard let alertID = permission.alertID, var alert = questionAlert(permission) else { return }
+        alert.id = alertID
+        alerts?.replace(alert)
     }
 
     typealias Decision = PendingPermission.Decision
@@ -419,7 +472,7 @@ final class ClaudeCodeMonitor {
         let open: @MainActor () -> Void = { [weak self] in self?.focus(sessionID) }
         // Question à choix : un bouton par réponse.
         let alert =
-            (tool == "AskUserQuestion" ? ClaudeAlerts.question(permission, decide: decide, focus: focus) : nil)
+            questionAlert(permission)
             ?? (permission.isPlan
                 ? ClaudeAlerts.plan(permission, decide: decide, focus: focus, read: { [weak self] in self?.openInNotch(sessionID) })
                 : nil)
@@ -542,6 +595,7 @@ final class ClaudeCodeMonitor {
         }
 
         if name == "SessionEnd" {
+            recentToolUses[id] = nil
             // Gardée dans le sélecteur des dernières sessions.
             update(id) {
                 $0.state = .inactive
@@ -585,6 +639,7 @@ final class ClaudeCodeMonitor {
                 session.detail = nil
                 session.currentTool = nil
                 session.workStartedAt = Date()
+                session.promptedAt = Date()
                 session.prompt = prompt?.isEmpty == false ? prompt : session.prompt
                 session.agents = []
                 session.activity = []
@@ -753,8 +808,48 @@ final class ClaudeCodeMonitor {
         if pid.map(ClaudeReply.isInClaudeApp) ?? true {
             alerts?.muteRelayedNotifications(from: ClaudeReply.claudeAppID)
         }
-        guard !isSessionAppInFront(pid) else { return }
-        alerts?.post(alert)
+        guard isSessionAppInFront(pid) else {
+            alerts?.post(alert)
+            return
+        }
+        // Ton app est devant, mais peut-être sur une autre conversation : une demande qui attend ta
+        // réponse s'affiche dès que la sienne n'est plus à l'écran.
+        guard isAwaitingAnswer(alert, of: sessionID) else { return }
+        Task { [weak self] in
+            while let self, self.isAwaitingAnswer(alert, of: sessionID) {
+                if !self.isSessionAppInFront(pid) { break }
+                if await !self.isConversationShown(sessionID, pid) { break }
+                try? await Task.sleep(for: Self.onScreenCheck)
+            }
+            guard let self, self.isAwaitingAnswer(alert, of: sessionID) else { return }
+            // La question a pu avancer entre-temps (onglet Claude).
+            var alert = alert
+            if let permission = self.permissions.first(where: { $0.alertID == alert.id }), let current = self.questionAlert(permission) {
+                let id = alert.id
+                alert = current
+                alert.id = id
+            }
+            self.alerts?.post(alert)
+        }
+    }
+
+    /// Délai entre deux vérifications de la conversation affichée.
+    private static let onScreenCheck: Duration = .seconds(2)
+
+    /// La notification attend encore ta réponse (demande en cours, réponses proposées).
+    private func isAwaitingAnswer(_ alert: NotchAlert, of sessionID: String) -> Bool {
+        permissions.contains { $0.alertID == alert.id } || waitingAlerts[sessionID] == alert.id
+    }
+
+    /// La conversation de la session est à l'écran, son app étant devant. Dans un terminal, on ne sait
+    /// pas distinguer les onglets : on considère que oui. Remplaçable dans les tests.
+    @ObservationIgnored var isConversationShown: @MainActor (String, pid_t?) async -> Bool = { sessionID, pid in
+        guard let pid, let app = ProcessOwner.app(of: pid), app.bundleIdentifier == ClaudeReply.claudeAppID else { return true }
+        let appPID = app.processIdentifier
+        return await Task.detached(priority: .utility) {
+            guard let localID = ClaudeAppSessions.localID(forCLISession: sessionID) else { return false }
+            return ClaudeAppBackground.isShown(localID, inAppWith: appPID)
+        }.value
     }
 
     /// L'app qui fait tourner ce processus est au premier plan (l'app Claude, à défaut de processus connu).
@@ -944,6 +1039,13 @@ final class ClaudeCodeMonitor {
         for session in sorted where session.state != .inactive || kept.count < Self.recentLimit {
             kept.append(session)
         }
-        if kept.count != sessions.count { sessions = kept }
+        guard kept.count != sessions.count else { return }
+        sessions = kept
+        // Rien à garder des sessions oubliées (les paramètres des outils peuvent être lourds).
+        let ids = Set(kept.map(\.id))
+        recentToolUses = recentToolUses.filter { ids.contains($0.key) }
+        compactTrigger = compactTrigger.filter { ids.contains($0.key) }
+        contextReadAt = contextReadAt.filter { ids.contains($0.key) }
+        contextAlerted.formIntersection(ids)
     }
 }

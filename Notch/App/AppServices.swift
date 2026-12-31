@@ -36,6 +36,10 @@ struct AppServices {
     let presence: AppPresence
     let screenshots: ScreenshotWatcher
     let home: HomeShortcuts
+    let smartStack = SmartStackModel()
+    let messagesInbox = MessagesInbox()
+    let sentry = SentryWatch()
+    let weather: WeatherController
     let claudeCode: ClaudeCodeMonitor
     let ask: ClaudeAsk
     let claudeUsage: ClaudeUsage
@@ -132,8 +136,9 @@ struct AppServices {
         external.alerts = alerts
         let externalActivities = external
         claudeCode.onActivity = { externalActivities.handle($0) }
-        presence = AppPresence(music: music, claudeCode: claudeCode, clickUp: clickUp)
+        presence = AppPresence(music: music, claudeCode: claudeCode, clickUp: clickUp, settings: settings)
         claudeCode.alerts = alerts
+        claudeCode.preferredTerminal = { [settings] in settings.sessionTerminal }
         timer.alerts = alerts
         volume.alerts = alerts
         volume.hud = hud
@@ -172,6 +177,7 @@ struct AppServices {
         Task { await phone.loadTokens() }
         claudeJournal = ClaudeJournal(claudeCode: claudeCode, settings: settings, alerts: alerts)
         prWatch = ClaudePRWatch(claudeCode: claudeCode, settings: settings, alerts: alerts)
+        weather = WeatherController(settings: settings)
         let claudeAsk = ask
         calendar.onPrepare = { claudeAsk.ask(ClaudePrompts.meeting($0)) }
         let calendarController = calendar
@@ -229,7 +235,9 @@ struct AppServices {
                 guard !alertCenter.hasRecent(title: title, body: body) else { return true }
                 if let alert = watcher.messageAlert(from: content) {
                     // Résumé d'un message que la base des notifications a déjà donné en entier.
-                    if !alertCenter.hasRecent(title: alert.title, body: alert.body) { alertCenter.post(alert) }
+                    if !alertCenter.hasRecent(title: alert.title, body: alert.body) {
+                        alertCenter.post(alert, silently: callMode.isActive)
+                    }
                     return true
                 }
             }
@@ -237,7 +245,7 @@ struct AppServices {
             if bundleID == CalendarController.calendarBundleID,
                 let invitation = calendarController.invitationAlert(title: title)
             {
-                alertCenter.post(invitation)
+                alertCenter.post(invitation, silently: callMode.isActive)
                 return true
             }
             alertCenter.post(
@@ -247,7 +255,7 @@ struct AppServices {
                     title: title,
                     body: body,
                     action: bundleID.map { .openApp(bundleID: $0) }
-                ))
+                ), silently: callMode.isActive)
             return true
         }
         bannerSuppressor.start()
@@ -269,7 +277,7 @@ struct AppServices {
         health = SystemHealth()
         health.alerts = alerts
         health.notificationAccess = { watcher.access }
-        health.openSettings = { settings.openSettings() }
+        health.openSettings = { settings.openSettings(.permissions) }
 
         // Nouvelle version sur GitHub : proposée une fois par jour au plus.
         updater = Updater()
@@ -312,6 +320,10 @@ extension View {
             .environment(services.presence)
             .environment(services.screenshots)
             .environment(services.home)
+            .environment(services.smartStack)
+            .environment(services.messagesInbox)
+            .environment(services.sentry)
+            .environment(services.weather)
             .environment(services.claudeCode)
             .environment(services.ask)
             .environment(services.claudeUsage)

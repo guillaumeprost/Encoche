@@ -1,119 +1,6 @@
 import AppKit
 import Observation
-import Security
 import SwiftUI
-
-/// Tâche ClickUp qui m'est assignée : en retard, pour aujourd'hui, ou en cours.
-struct ClickUpTask: Identifiable, Equatable {
-    let id: String
-    let name: String
-    var status: String
-    /// Type du statut chez ClickUp : « open » (à faire), « custom » (en cours), « done », « closed ».
-    var statusType: String
-    var statusColor: Color
-    /// Échéance ; sans heure quand la tâche est pour la journée.
-    var due: Date?
-    var hasTime: Bool
-    /// 1 urgente, 2 haute, 3 normale, 4 basse.
-    let priority: Int?
-    let listID: String
-    let listName: String
-    /// Dernière modification (commentaire, statut, champ…), pour la section Activité.
-    var updated: Date? = nil
-    /// Espace de travail de la tâche (pour le suivi du temps).
-    var teamID: String = ""
-    var isCompleted = false
-    /// Statut d'avant la coche, rendu si on la décoche.
-    var statusBeforeCompletion: String?
-
-    var isInProgress: Bool { statusType == "custom" }
-
-    /// Échéance un jour passé : rangée dans le groupe « En retard ».
-    func isLate(now: Date) -> Bool {
-        guard let due else { return false }
-        return due < Calendar.current.startOfDay(for: now)
-    }
-
-    /// En retard : un jour passé, ou une heure passée aujourd'hui.
-    func isOverdue(now: Date) -> Bool {
-        guard let due, !isCompleted else { return false }
-        return hasTime ? due < now : due < Calendar.current.startOfDay(for: now)
-    }
-
-    var priorityColor: Color? {
-        switch priority {
-        case 1: .red
-        case 2: .orange
-        default: nil
-        }
-    }
-}
-
-/// Un statut intermédiaire (type « custom ») de mes tâches, proposé dans le choix des statuts « en cours ».
-struct ClickUpStatus: Identifiable, Hashable {
-    let name: String
-    let color: Color
-    var id: String { name.lowercased() }
-}
-
-/// Liste ClickUp où créer une tâche.
-struct ClickUpList: Identifiable, Hashable, Codable {
-    let id: String
-    let name: String
-    /// Espace (et dossier) de la liste, pour s'y retrouver dans le menu.
-    let path: String
-}
-
-/// Un statut d'une liste, proposé au clic droit pour changer celui d'une tâche.
-struct ClickUpListStatus: Identifiable, Hashable, Codable {
-    let name: String
-    /// « open », « custom », « done » ou « closed ».
-    let type: String
-    /// « #rrggbb ».
-    let hex: String?
-    var color: Color { Color(hex: hex) ?? .gray }
-    var id: String { name.lowercased() }
-    var isDone: Bool { type == "done" || type == "closed" }
-}
-
-/// Un commentaire d'une de mes tâches, montré dans la section Activité.
-struct ClickUpComment: Identifiable, Equatable {
-    let id: String
-    let text: String
-    let author: String
-    let authorID: Int?
-    let date: Date?
-    /// Le commentaire me mentionne (@moi).
-    var mentionsMe = false
-}
-
-/// Le chrono ClickUp en cours (lancé depuis l'encoche ou dans ClickUp).
-struct ClickUpTracking: Equatable {
-    let taskID: String
-    let taskName: String
-    let teamID: String
-    let start: Date
-    /// Lancé avec un Pomodoro : il s'arrête avec lui.
-    var withTimer = false
-}
-
-/// Message passager en haut de l'onglet : une action refusée par ClickUp, ou une confirmation.
-struct ClickUpNotice: Equatable {
-    let text: String
-    let isError: Bool
-}
-
-/// Sous-tâches proposées par Claude pour découper une tâche.
-struct ClickUpBreakdown: Equatable {
-    enum Phase: Equatable {
-        case loading, ready, creating
-        case failed(String)
-    }
-    let task: ClickUpTask
-    var phase: Phase = .loading
-    var items: [String] = []
-    var selected: Set<Int> = []
-}
 
 /// Mes tâches ClickUp, via l'API publique et un jeton personnel gardé dans le Trousseau.
 /// Tout n'est actif que pendant que l'app ClickUp est ouverte, sauf si on le veut tout le temps.
@@ -238,8 +125,6 @@ final class ClickUpController {
     }
     private(set) var isCreating = false
     @ObservationIgnored private var loadingLists = false
-    /// L'Accueil demande d'ouvrir l'onglet le champ prêt à taper.
-    var wantsNewTaskFocus = false
 
     /// Appelé quand l'app ClickUp se ferme (pour quitter son onglet).
     @ObservationIgnored var onAppQuit: () -> Void = {}
@@ -254,7 +139,7 @@ final class ClickUpController {
     @ObservationIgnored private(set) var userID: Int?
     @ObservationIgnored private(set) var teamIDs: [String] = []
     @ObservationIgnored private var refreshTimer: Timer?
-    @ObservationIgnored private var refreshing = false
+    @ObservationIgnored private var refreshTask: Task<Void, Never>?
     /// Début de la dernière relecture.
     @ObservationIgnored private var lastRefresh: Date?
     /// Délai minimum entre deux relectures déclenchées en quittant ClickUp.
@@ -322,7 +207,7 @@ final class ClickUpController {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         Task {
-            if !(await ClickUpKeychain.save(trimmed)) { NSLog("[Encoche] ClickUp token save failed") }
+            if !(await ClickUpKeychain.item.save(trimmed)) { NSLog("[Encoche] ClickUp token save failed") }
         }
         token = trimmed
         resetAccount()
@@ -340,6 +225,9 @@ final class ClickUpController {
     }
 
     private func resetAccount() {
+        refreshTask?.cancel()
+        refreshTask = nil
+        lastRefresh = nil
         cache = ClickUpCache()
         ClickUpCache.clear()
         lists = []
@@ -464,12 +352,12 @@ final class ClickUpController {
 
     /// Relit mes tâches ; avec `interval`, seulement si la dernière relecture est plus ancienne.
     func refresh(unlessWithin interval: TimeInterval = 0) {
-        guard isActive, token != nil, !refreshing else { return }
+        guard isActive, token != nil, refreshTask == nil else { return }
         guard Self.shouldRefresh(lastRefresh: lastRefresh, now: Date(), minimumInterval: interval) else { return }
         lastRefresh = Date()
-        refreshing = true
-        Task {
-            defer { refreshing = false }
+        refreshTask = Task {
+            // Annulé (jeton changé) : une autre relecture a pu prendre la place.
+            defer { if !Task.isCancelled { refreshTask = nil } }
             do {
                 try await loadAccountIfNeeded()
                 var list: [ClickUpTask] = []
@@ -480,6 +368,7 @@ final class ClickUpController {
                     recent += try await fetchRecentTasks(team: team)
                     if current == nil { current = try? await fetchCurrentTracking(team: team) }
                 }
+                try Task.checkCancellation()
                 apply(list)
                 let mostRecent = Self.mostRecent(recent)
                 if mostRecent != recentTasks { recentTasks = mostRecent }
@@ -488,8 +377,10 @@ final class ClickUpController {
                 await loadStatuses(lists: Set(tasks.map(\.listID)))
                 await loadComments(for: Array(mostRecent.prefix(10)))
             } catch ClickUpError.unauthorized {
+                guard !Task.isCancelled else { return }
                 state = .failed(String(localized: "Jeton refusé par ClickUp"))
             } catch {
+                guard !Task.isCancelled else { return }
                 // Hors ligne un instant : on garde la liste affichée.
                 if tasks.isEmpty { state = .failed(String(localized: "ClickUp injoignable")) }
                 NSLog("[Encoche] ClickUp refresh failed: \(error.localizedDescription)")
@@ -507,12 +398,14 @@ final class ClickUpController {
         let before = (userID, teamIDs)
         if userID == nil {
             let json = try await request("user")
+            try Task.checkCancellation()
             let user = json["user"] as? [String: Any]
             userID = user?["id"] as? Int
             userName = user?["username"] as? String ?? user?["email"] as? String
         }
         if teamIDs.isEmpty {
             let json = try await request("team")
+            try Task.checkCancellation()
             let teams = json["teams"] as? [[String: Any]] ?? []
             teamIDs = teams.compactMap { $0["id"] as? String }
             members = Self.makeMembers(teams)
@@ -724,12 +617,6 @@ final class ClickUpController {
         }
     }
 
-    /// Aujourd'hui à midi (en millisecondes) : la même journée quel que soit le fuseau de l'équipe.
-    nonisolated static func todayDueDate(now: Date = Date()) -> Int64 {
-        let noon = dueDate(for: .today, now: now) ?? now
-        return Int64(noon.timeIntervalSince1970 * 1000)
-    }
-
     // MARK: - Rappels d'échéance
 
     /// Prévient quelques minutes avant l'heure d'une tâche.
@@ -932,6 +819,7 @@ final class ClickUpController {
         (tasks.filter { $0.isLate(now: now) }, tasks.filter { !$0.isLate(now: now) })
     }
 
+    /// Le statut « terminé » d'une liste : de type « closed », sinon « done ».
     private func doneStatus(list: String) async throws -> String {
         let statuses = try await listStatuses(list)
         guard let status = statuses.first(where: { $0.type == "closed" }) ?? statuses.first(where: { $0.type == "done" })
@@ -1209,164 +1097,5 @@ final class ClickUpController {
         }
         guard !data.isEmpty else { return [:] }
         return try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
-    }
-
-    // MARK: - Logique (testée)
-
-    nonisolated static func makeTask(_ json: [String: Any]) -> ClickUpTask? {
-        guard let id = json["id"] as? String, let name = json["name"] as? String else { return nil }
-        let status = json["status"] as? [String: Any]
-        let list = json["list"] as? [String: Any]
-        let priority = (json["priority"] as? [String: Any])?["id"] as? String
-        func date(_ key: String) -> Date? {
-            (json[key] as? String).flatMap(Double.init).map { Date(timeIntervalSince1970: $0 / 1000) }
-        }
-        return ClickUpTask(
-            id: id,
-            name: name.isEmpty ? String(localized: "Sans titre") : name,
-            status: status?["status"] as? String ?? "",
-            statusType: status?["type"] as? String ?? "open",
-            statusColor: Color(hex: status?["color"] as? String) ?? .gray,
-            due: date("due_date"),
-            hasTime: json["due_date_time"] as? Bool ?? false,
-            priority: priority.flatMap(Int.init),
-            listID: list?["id"] as? String ?? "",
-            listName: list?["name"] as? String ?? "",
-            updated: date("date_updated"),
-            teamID: json["team_id"] as? String ?? ""
-        )
-    }
-
-    /// Les statuts d'une liste, dans leur ordre chez ClickUp.
-    nonisolated static func makeStatuses(_ json: [[String: Any]]) -> [ClickUpListStatus] {
-        func order(_ item: [String: Any]) -> Int {
-            (item["orderindex"] as? Int) ?? (item["orderindex"] as? String).flatMap(Int.init) ?? 0
-        }
-        return json.sorted { order($0) < order($1) }.compactMap { item in
-            guard let name = item["status"] as? String else { return nil }
-            return ClickUpListStatus(
-                name: name, type: item["type"] as? String ?? "custom", hex: item["color"] as? String)
-        }
-    }
-
-    /// Le chrono en cours renvoyé par ClickUp (`nil` s'il n'y en a pas).
-    nonisolated static func makeTracking(_ json: [String: Any]?, team: String) -> ClickUpTracking? {
-        guard let json, let task = json["task"] as? [String: Any], let id = task["id"] as? String else { return nil }
-        let start = (json["start"] as? String).flatMap(Double.init) ?? (json["start"] as? Double)
-        return ClickUpTracking(
-            taskID: id, taskName: task["name"] as? String ?? String(localized: "Tâche"), teamID: team,
-            start: start.map { Date(timeIntervalSince1970: $0 / 1000) } ?? Date())
-    }
-
-    /// Un commentaire ; il me mentionne s'il contient une étiquette à mon nom.
-    nonisolated static func makeComment(_ json: [String: Any], me: Int?) -> ClickUpComment? {
-        guard let id = (json["id"] as? String) ?? (json["id"] as? Int).map(String.init) else { return nil }
-        let user = json["user"] as? [String: Any]
-        let text = (json["comment_text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return nil }
-        let parts = json["comment"] as? [[String: Any]] ?? []
-        let mentions = parts.contains { part in
-            guard part["type"] as? String == "tag", let me else { return false }
-            return ((part["user"] as? [String: Any])?["id"] as? Int) == me
-        }
-        return ClickUpComment(
-            id: id, text: text,
-            author: user?["username"] as? String ?? user?["email"] as? String ?? String(localized: "Quelqu'un"),
-            authorID: user?["id"] as? Int,
-            date: (json["date"] as? String).flatMap(Double.init).map { Date(timeIntervalSince1970: $0 / 1000) },
-            mentionsMe: mentions)
-    }
-
-    /// Les membres des espaces de travail (identifiant → nom).
-    nonisolated static func makeMembers(_ teams: [[String: Any]]) -> [Int: String] {
-        var result: [Int: String] = [:]
-        for team in teams {
-            for member in team["members"] as? [[String: Any]] ?? [] {
-                guard let user = member["user"] as? [String: Any], let id = user["id"] as? Int else { continue }
-                result[id] = user["username"] as? String ?? user["email"] as? String ?? result[id]
-            }
-        }
-        return result
-    }
-
-    /// Les sous-tâches de la réponse de Claude : une par ligne, sans puces ni numéros.
-    nonisolated static func subtaskLines(_ answer: String) -> [String] {
-        let bullets = CharacterSet(charactersIn: "-*•–·").union(.whitespaces)
-        return answer.split(whereSeparator: \.isNewline).compactMap { raw in
-            var line = String(raw).trimmingCharacters(in: bullets)
-            // « 1. », « 2) »
-            if let range = line.range(of: #"^\d+[.)]\s*"#, options: .regularExpression) { line.removeSubrange(range) }
-            line = line.replacingOccurrences(of: "**", with: "").trimmingCharacters(in: .whitespaces)
-            guard !line.isEmpty, line.count <= 120, !line.hasSuffix(":") else { return nil }
-            return line
-        }.prefix(10).map { $0 }
-    }
-
-    /// Le message d'erreur d'une réponse de ClickUp (« err », ou « message » en v3).
-    nonisolated static func errorMessage(_ data: Data) -> String? {
-        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-        let message = json["err"] as? String ?? json["message"] as? String ?? json["error"] as? String
-        return message?.isEmpty == false ? message : nil
-    }
-
-    /// Du jour, en retard, ou en cours : sans échéance, un statut intermédiaire choisi
-    /// (tous sans choix).
-    nonisolated static func isRelevant(_ task: ClickUpTask, now: Date, activeStatuses: Set<String>? = nil) -> Bool {
-        if task.statusType == "done" || task.statusType == "closed" { return false }
-        if let due = task.due,
-            let dayEnd = Calendar.current.date(
-                byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: now)), due < dayEnd
-        {
-            return true
-        }
-        guard task.isInProgress else { return false }
-        return activeStatuses?.contains(task.status.lowercased()) ?? true
-    }
-
-    /// Le statut « terminé » d'une liste : de type « closed », sinon « done ».
-    nonisolated static func doneStatus(in statuses: [[String: Any]]) -> String? {
-        for type in ["closed", "done"] {
-            if let status = statuses.first(where: { $0["type"] as? String == type })?["status"] as? String {
-                return status
-            }
-        }
-        return nil
-    }
-
-    /// En retard d'abord, puis la journée (sans heure, puis par heure), puis en cours sans échéance ;
-    /// à égalité, la plus prioritaire.
-    nonisolated static func order(
-        _ a: ClickUpTask, _ b: ClickUpTask,
-        today: Date = Calendar.current.startOfDay(for: Date())
-    ) -> Bool {
-        func rank(_ task: ClickUpTask) -> Int {
-            guard let due = task.due else { return 3 }
-            if due < today { return 0 }
-            return task.hasTime ? 2 : 1
-        }
-        let (ra, rb) = (rank(a), rank(b))
-        if ra != rb { return ra < rb }
-        if let da = a.due, let db = b.due, da != db { return da < db }
-        return (a.priority ?? 5) < (b.priority ?? 5)
-    }
-}
-
-enum ClickUpError: Error, Equatable {
-    case unauthorized, noDoneStatus
-    /// Refus de ClickUp, avec son message.
-    case api(String)
-}
-
-extension Color {
-    /// Couleur « #rrggbb » (celle des statuts ClickUp).
-    init?(hex: String?) {
-        guard var hex else { return nil }
-        if hex.hasPrefix("#") { hex.removeFirst() }
-        guard hex.count == 6, let value = UInt32(hex, radix: 16) else { return nil }
-        self.init(
-            red: Double((value >> 16) & 0xFF) / 255,
-            green: Double((value >> 8) & 0xFF) / 255,
-            blue: Double(value & 0xFF) / 255
-        )
     }
 }

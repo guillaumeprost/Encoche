@@ -55,6 +55,7 @@ final class ClaudeNight {
     nonisolated static let longestWait: TimeInterval = 6 * 3600
     nonisolated static let retryDelay: TimeInterval = 120
     nonisolated static let maxAttempts = 15
+    nonisolated static let maxResumes = 2
     nonisolated static let resumeText = "continue"
 
     private(set) var queue: [Prompt] = [] {
@@ -74,8 +75,10 @@ final class ClaudeNight {
     @ObservationIgnored private var handledFailures: Set<String> = []
     /// Depuis quand chaque session a fini.
     @ObservationIgnored private var doneSince: [String: Date] = [:]
-    /// Message envoyé, dont on attend que la session démarre.
-    @ObservationIgnored private var awaitingStart: [String: Date] = [:]
+    /// Message envoyé, dont on attend que la session démarre (`sent` : l'heure réelle de l'envoi).
+    @ObservationIgnored private var awaitingStart: [String: (since: Date, sent: Date)] = [:]
+    /// Reprises envoyées d'affilée sans que la session ait pu travailler.
+    @ObservationIgnored private var resumeAttempts: [String: Int] = [:]
     @ObservationIgnored private var retryAt: [String: Date] = [:]
     @ObservationIgnored private var failedAttempts: [String: Int] = [:]
     @ObservationIgnored private var sending: Set<String> = []
@@ -183,7 +186,9 @@ final class ClaudeNight {
     ) -> Date? {
         let full = [fiveHour, week].compactMap { $0 }.filter { $0.used >= 0.97 }.compactMap(\.resetsAt).max()
         // Une limite de la semaine épuisée l'emporte sur l'heure affichée.
-        guard let reset = [failure.resetsAt, full].compactMap({ $0 }).max() ?? fiveHour?.resetsAt else { return nil }
+        // Une fin de quota déjà passée vient d'un relevé périmé : elle ne dit rien de cette limite.
+        guard let reset = [failure.resetsAt, full].compactMap({ $0 }).max() ?? fiveHour?.resetsAt.flatMap({ $0 > now ? $0 : nil })
+        else { return nil }
         // Une minute de marge.
         let date = max(reset.addingTimeInterval(60), now)
         return date.timeIntervalSince(now) <= longestWait ? date : nil
@@ -198,6 +203,11 @@ final class ClaudeNight {
         for session in sessions {
             if session.state == .done {
                 doneSince[session.id] = doneSince[session.id] ?? now
+                // Réponse commencée et finie entre deux passages.
+                if let sent = awaitingStart[session.id]?.sent, let prompted = session.promptedAt, prompted >= sent {
+                    awaitingStart[session.id] = nil
+                    doneSince[session.id] = now
+                }
             } else {
                 doneSince[session.id] = nil
                 if session.state == .working || session.state == .waiting {
@@ -212,10 +222,10 @@ final class ClaudeNight {
         // Une réponse vient de finir : s'est-elle arrêtée sur une limite ou une erreur ?
         for (id, since) in doneSince where now.timeIntervalSince(since) >= Self.settleDelay && checkedDone[id] != since {
             checkedDone[id] = since
-            _ = await claudeCode.refreshFailure(of: id)
+            if await claudeCode.refreshFailure(of: id) == nil { resumeAttempts[id] = nil }
         }
 
-        for (id, sentAt) in awaitingStart where now.timeIntervalSince(sentAt) > 60 {
+        for (id, start) in awaitingStart where now.timeIntervalSince(start.since) > 60 {
             awaitingStart[id] = nil
             hold(id, .unreachable(String(localized: "Claude n'a pas démarré après l'envoi")))
         }
@@ -246,9 +256,10 @@ final class ClaudeNight {
     private func sendNext(_ id: String, now: Date, asked: Bool = false) async {
         guard let prompt = queue.first(where: { $0.sessionID == id }), canSend(id, now: now, asked: asked) else { return }
         sending.insert(id)
+        let sentAt = Date()
         let outcome = await send(prompt.text, id, false)
         sending.remove(id)
-        guard finish(outcome, id, now: now) else { return }
+        guard finish(outcome, id, now: now, sentAt: sentAt) else { return }
         queue.removeAll { $0.id == prompt.id }
     }
 
@@ -262,16 +273,19 @@ final class ClaudeNight {
         }
         guard canSend(id, now: now) else { return }
         sending.insert(id)
+        let sentAt = Date()
         let outcome = await send(Self.resumeText, id, true)
         sending.remove(id)
-        if finish(outcome, id, now: now) { cancelResume(id) }
+        guard finish(outcome, id, now: now, sentAt: sentAt) else { return }
+        resumeAttempts[id, default: 0] += 1
+        cancelResume(id)
     }
 
     /// `true` si le message est parti. Sinon on réessaie plus tard, en le signalant une fois.
-    private func finish(_ outcome: ClaudeReply.Outcome, _ id: String, now: Date) -> Bool {
+    private func finish(_ outcome: ClaudeReply.Outcome, _ id: String, now: Date, sentAt: Date) -> Bool {
         switch outcome {
         case .sent:
-            awaitingStart[id] = now
+            awaitingStart[id] = (now, sentAt)
             retryAt[id] = nil
             failedAttempts[id] = nil
             return true
@@ -320,7 +334,10 @@ final class ClaudeNight {
         guard let failure = session.failure, failure.kind == .limit, session.state == .done,
             settings.resumeAfterQuota, resumes[session.id] == nil, !handledFailures.contains(failure.id)
         else { return }
-        guard let date = Self.resumeDate(failure, fiveHour: quota.fiveHour, week: quota.week, now: now) else {
+        // Toujours arrêtée après plusieurs reprises : l'heure annoncée était fausse, on ne boucle pas.
+        guard resumeAttempts[session.id, default: 0] < Self.maxResumes,
+            let date = Self.resumeDate(failure, fiveHour: quota.fiveHour, week: quota.week, now: now)
+        else {
             handledFailures.insert(failure.id)
             post(
                 session.id, title: String(localized: "Limite atteinte"),

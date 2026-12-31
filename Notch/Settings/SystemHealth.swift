@@ -25,7 +25,6 @@ final class SystemHealth {
     }
 
     private(set) var checks: [Check] = []
-    private(set) var lastRun: Date?
 
     @ObservationIgnored var alerts: AlertCenter?
     @ObservationIgnored var openSettings: @MainActor () -> Void = {}
@@ -33,12 +32,9 @@ final class SystemHealth {
 
     private static let healthyKey = "systemHealth.healthy"
 
-    var brokenCount: Int { checks.filter { $0.status == .broken }.count }
-
     /// Relit l'état de chaque mécanisme.
     func run() {
         checks = Self.probes(notificationAccess: notificationAccess())
-        lastRun = Date()
     }
 
     /// Au lancement : prévient des mécanismes qui marchaient et ne répondent plus.
@@ -106,7 +102,12 @@ final class SystemHealth {
             Check(
                 id: "lockScreen", title: String(localized: "Écran de verrouillage"),
                 impact: String(localized: "l'encoche ne s'affiche plus sur l'écran verrouillé"),
-                status: symbols(in: skyLight, ["SLSMainConnectionID", "SLSSpaceCreate", "SLSSpaceSetAbsoluteLevel", "SLSShowSpaces"])))
+                status: symbols(
+                    in: skyLight,
+                    [
+                        "SLSMainConnectionID", "SLSSpaceCreate", "SLSSpaceSetAbsoluteLevel", "SLSShowSpaces",
+                        "SLSSpaceAddWindowsAndRemoveFromSpaces",
+                    ])))
         list.append(
             Check(
                 id: "fullScreen", title: String(localized: "Plein écran"),

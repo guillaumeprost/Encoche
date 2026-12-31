@@ -32,7 +32,7 @@ final class UserPresence {
             ("com.apple.screensaver.didstart", { $0.screenSaverRunning = true }),
             ("com.apple.screensaver.didstop", { $0.screenSaverRunning = false }),
             ("com.apple.screenIsLocked", { $0.screenLocked = true }),
-            ("com.apple.screenIsUnlocked", { $0.screenLocked = false }),
+            ("com.apple.screenIsUnlocked", { $0.unlocked() }),
         ]
         for (name, action) in flags {
             distributed.addObserver(forName: .init(name), object: nil, queue: .main) { [weak self] _ in
@@ -67,8 +67,16 @@ final class UserPresence {
         for handler in sleepHandlers { handler() }
     }
 
+    private func unlocked() {
+        screenLocked = false
+        screenSaverRunning = false
+    }
+
+    /// Filet de sécurité, comme au déverrouillage : si la fin de l'économiseur n'a pas été annoncée,
+    /// la scène de Claude (tout l'écran) ne doit pas lui survivre.
     private func didWake() {
         displayAsleep = false
+        screenSaverRunning = false
         for handler in wakeHandlers { handler() }
     }
 

@@ -99,9 +99,42 @@ struct TrackHUDView: View {
 
 struct ExpandedMusicView: View {
     @Environment(MusicController.self) private var music
+    /// Hauteur en plus de l'Accueil : un peu, les commandes passent sous la pochette ; beaucoup,
+    /// une grande pochette passe au-dessus du titre.
+    var extraHeight: CGFloat = 0
 
     var body: some View {
-        if let track = music.track {
+        if extraHeight >= NotchViewModel.largeHomeThreshold, let track = music.track {
+            VStack(spacing: 10) {
+                // La pochette prend la hauteur qui reste.
+                AnimatedArtwork(cornerRadius: 16)
+                    .aspectRatio(1, contentMode: .fit)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .shadow(color: music.accent.opacity(0.35), radius: 14, y: 5)
+                    .onTapGesture { music.openSourceApp() }
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(track.title)
+                            .font(.system(size: 15, weight: .semibold))
+                        Text(track.artist)
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(.primary.opacity(0.6))
+                    }
+                    .lineLimit(1)
+                    Spacer(minLength: 0)
+                    AudioBars(isPlaying: music.isPlaying, color: music.accent)
+                        .frame(width: 22, height: 14)
+                }
+                if track.duration > 0 {
+                    ProgressBar(duration: track.duration)
+                }
+                Controls()
+            }
+            .foregroundStyle(.primary)
+        } else if extraHeight > 0, let track = music.track {
+            StackedPlayer(track: track)
+                .foregroundStyle(.primary)
+        } else if let track = music.track {
             HStack(spacing: 16) {
                 AnimatedArtwork(cornerRadius: 14)
                     .frame(width: 84, height: 84)
@@ -426,38 +459,48 @@ private struct MusicTabPlayer: View {
             .shadow(color: .black.opacity(0.35), radius: 6)
             .frame(maxHeight: .infinity)
         } else if let track = music.track {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 14) {
-                    AnimatedArtwork(cornerRadius: 14)
-                        .frame(width: 96, height: 96)
-                        .shadow(color: music.accent.opacity(0.4), radius: 14, y: 5)
-                        .onTapGesture { music.openSourceApp() }
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(track.title)
-                            .font(.system(size: 15, weight: .bold))
-                            .lineLimit(2)
-                        Text(track.artist)
-                            .font(.system(size: 13))
-                            .foregroundStyle(.primary.opacity(0.65))
-                            .lineLimit(1)
-                        if !track.album.isEmpty {
-                            Text(track.album)
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(.primary.opacity(0.45))
-                                .lineLimit(1)
-                        }
-                        AudioBars(isPlaying: music.isPlaying, color: music.accent)
-                            .frame(width: 22, height: 14)
-                            .padding(.top, 4)
-                    }
-                }
-                if track.duration > 0 {
-                    ProgressBar(duration: track.duration)
-                }
-                Controls()
-            }
-            .frame(maxHeight: .infinity)
+            StackedPlayer(track: track)
         }
+    }
+}
+
+/// Pochette et titre côte à côte, progression et commandes en dessous.
+private struct StackedPlayer: View {
+    @Environment(MusicController.self) private var music
+    let track: MusicController.Track
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 14) {
+                AnimatedArtwork(cornerRadius: 14)
+                    .frame(width: 96, height: 96)
+                    .shadow(color: music.accent.opacity(0.4), radius: 14, y: 5)
+                    .onTapGesture { music.openSourceApp() }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(track.title)
+                        .font(.system(size: 15, weight: .bold))
+                        .lineLimit(2)
+                    Text(track.artist)
+                        .font(.system(size: 13))
+                        .foregroundStyle(.primary.opacity(0.65))
+                        .lineLimit(1)
+                    if !track.album.isEmpty {
+                        Text(track.album)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.primary.opacity(0.45))
+                            .lineLimit(1)
+                    }
+                    AudioBars(isPlaying: music.isPlaying, color: music.accent)
+                        .frame(width: 22, height: 14)
+                        .padding(.top, 4)
+                }
+            }
+            if track.duration > 0 {
+                ProgressBar(duration: track.duration)
+            }
+            Controls()
+        }
+        .frame(maxHeight: .infinity)
     }
 }
 

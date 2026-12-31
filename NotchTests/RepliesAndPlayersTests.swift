@@ -10,13 +10,10 @@ struct RepliesAndPlayersTests {
         #expect(ClaudeReply.sanitized("\n").isEmpty)
     }
 
-    @Test func choicesMatchButtonsAndQuestionBoxes() {
-        // Bouton de réponse proposée : libellé exact.
-        #expect(ClaudeReply.matchesChoice(role: "AXButton", title: "Oui", label: "Oui"))
-        #expect(!ClaudeReply.matchesChoice(role: "AXButton", title: "Oui, parfait", label: "Oui"))
-        // Case de question : « libellé description ».
-        #expect(ClaudeReply.matchesChoice(role: "AXCheckBox", title: "Prêt J'ai attendu 10 secondes", label: "Prêt"))
-        #expect(!ClaudeReply.matchesChoice(role: "AXCheckBox", title: "Prêtes à partir", label: "Prêt"))
+    @Test func claudePagesCarryTheirSession() {
+        #expect(ClaudeAppBackground.sessionID(inPage: URL(string: "https://claude.ai/epitaxy/local_41f5-ab?x=1")) == "local_41f5-ab")
+        #expect(ClaudeAppBackground.sessionID(inPage: URL(string: "https://claude.ai/new")) == nil)
+        #expect(ClaudeAppBackground.sessionID(inPage: nil) == nil)
     }
 
     @Test func conversationTitles() {
@@ -29,29 +26,25 @@ struct RepliesAndPlayersTests {
         #expect(AppleScriptRunner.escape(#"Il a dit "oui" \o/"#) == #"Il a dit \"oui\" \\o/"#)
     }
 
-    @Test func singleQuestionsOnly() {
-        let input: [String: Any] = [
+    @Test func questionsAreRead() {
+        let questions = ClaudeCodeMonitor.questions(in: [
             "questions": [
-                [
-                    "question": "Laquelle ?", "multiSelect": false,
-                    "options": [["label": "A"], ["label": "B"], ["label": "C"], ["label": "D"], ["label": "E"]],
-                ]
+                ["question": "Laquelle ?", "multiSelect": false, "options": [["label": "A"], ["label": "B"]]],
+                ["question": "Lesquelles ?", "multiSelect": true, "options": [["label": "C"]]],
             ]
-        ]
-        let question = ClaudeCodeMonitor.singleQuestion(in: input)
-        #expect(question?.text == "Laquelle ?")
-        #expect(question?.options == ["A", "B", "C", "D"])
+        ])
         #expect(
-            ClaudeCodeMonitor.singleQuestion(in: ["questions": [["question": "?", "multiSelect": true, "options": [["label": "A"]]]]])
-                == nil)
-        #expect(
-            ClaudeCodeMonitor.singleQuestion(in: ["questions": [["question": "1", "options": []], ["question": "2", "options": []]]]) == nil
-        )
+            questions == [
+                .init(text: "Laquelle ?", options: ["A", "B"]), .init(text: "Lesquelles ?", options: ["C"], allowsMultiple: true),
+            ])
+        // Une question sans choix : elle se répond dans l'app de la session.
+        #expect(ClaudeCodeMonitor.questions(in: ["questions": [["question": "1", "options": []]]]).isEmpty)
+        #expect(ClaudeCodeMonitor.questions(in: [:]).isEmpty)
     }
 
     @Test func answersAreAddedToTheQuestion() {
         let input: [String: Any] = ["questions": [["question": "Laquelle ?", "options": []]]]
-        let answered = ClaudeCodeMonitor.answeredInput(input, label: "B")
+        let answered = ClaudeCodeMonitor.answeredInput(input, answers: ["Laquelle ?": "B"])
         #expect((answered["answers"] as? [String: String]) == ["Laquelle ?": "B"])
         #expect(answered["questions"] != nil)
     }

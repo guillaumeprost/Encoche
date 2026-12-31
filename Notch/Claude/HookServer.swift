@@ -166,11 +166,7 @@ final class HookServer {
             fields[line[..<colon].lowercased()] = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
         }
 
-        let length =
-            headers
-            .split(separator: "\r\n")
-            .first { $0.lowercased().hasPrefix("content-length:") }
-            .flatMap { Int($0.split(separator: ":")[1].trimmingCharacters(in: .whitespaces)) } ?? 0
+        let length = max(fields["content-length"].flatMap { Int($0) } ?? 0, 0)
         let body = buffer[headerEnd.upperBound...]
         return body.count >= length ? (String(parts[1]), fields, Data(body.prefix(length))) : nil
     }

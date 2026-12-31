@@ -38,23 +38,20 @@ struct ClickUpTrackingBadge: View {
     @Environment(ClickUpController.self) private var clickUp
     let tracking: ClickUpTracking
     let now: Date
-    let large: Bool
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             Button(action: clickUp.stopTracking) {
                 HStack(spacing: 3) {
                     Image(systemName: "stopwatch.fill")
-                        .font(.system(size: large ? 10 : 8.5, weight: .semibold))
+                        .font(.system(size: 10, weight: .semibold))
                         .symbolEffect(.pulse, options: .repeating)
-                    if large {
-                        Text(ClickUpTrackingChip.elapsed(since: tracking.start, now: context.date))
-                            .font(.system(size: 11, weight: .semibold).monospacedDigit())
-                    }
+                    Text(ClickUpTrackingChip.elapsed(since: tracking.start, now: context.date))
+                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
                 }
                 .foregroundStyle(Color.clickUp)
-                .padding(.horizontal, large ? 7 : 4)
-                .frame(height: large ? 20 : 16)
+                .padding(.horizontal, 7)
+                .frame(height: 20)
                 .background(Capsule().fill(Color.clickUp.opacity(0.16)))
                 .contentShape(Capsule())
             }

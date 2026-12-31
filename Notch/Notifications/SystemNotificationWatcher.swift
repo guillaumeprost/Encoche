@@ -300,10 +300,12 @@ final class SystemNotificationWatcher {
     ) -> NotchAlert? {
         // Photo ou vocal : la notification dit « Pièce jointe » ou « Message audio », que la base
         // ne contient pas ; l'expéditeur, confirmé par Contacts, désigne alors la conversation.
+        let inGroup = subtitle?.trimmed.isEmpty == false
         let chat =
             isSummary
             ? IMessage.findSummarizedChat(sender: title)
-            : IMessage.findChat(thread: thread, text: body) ?? IMessage.findSummarizedChat(sender: title, withMedia: true)
+            : IMessage.findChat(thread: thread, text: body, sender: title, inGroup: inGroup)
+                ?? IMessage.findSummarizedChat(sender: title, inGroup: inGroup, withMedia: true)
         guard let iMessage,
             let message = IMessage.message(
                 title: title, subtitle: subtitle, body: isSummary ? chat?.text ?? body : body, chat: chat)

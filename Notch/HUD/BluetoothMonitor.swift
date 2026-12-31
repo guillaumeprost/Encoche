@@ -69,6 +69,8 @@ final class BluetoothMonitor: NSObject {
     /// Dernier seuil de batterie faible annoncé, par appareil.
     @ObservationIgnored private var alertedThreshold: [String: Int] = [:]
     @ObservationIgnored private var pollTask: Task<Void, Never>?
+    @ObservationIgnored private var quickRetries = 0
+    private static let maxQuickRetries = 8
     @ObservationIgnored private var lastBatteryRead: Date?
     @ObservationIgnored private var connectNotification: IOBluetoothUserNotification?
     @ObservationIgnored private var disconnectNotifications: [String: IOBluetoothUserNotification] = [:]
@@ -131,6 +133,7 @@ final class BluetoothMonitor: NSObject {
                     battery: known[address ?? name] ?? nil)
             }
             .sorted { $0.name < $1.name }
+        if accessories.contains(where: { !known.keys.contains($0.id) }) { quickRetries = 0 }
         if accessories.isEmpty {
             pollTask?.cancel()
             pollTask = nil
@@ -142,8 +145,10 @@ final class BluetoothMonitor: NSObject {
                     await self.refreshBatteries(force: true)
                     // macOS ne connaît pas toujours la batterie juste après la connexion :
                     // on réessaie vite tant qu'elle manque, puis toutes les 5 minutes.
-                    let missing = self.accessories.contains { $0.battery == nil }
-                    try? await Task.sleep(for: .seconds(missing ? 15 : 5 * 60))
+                    // Certains appareils ne la donnent jamais : pas plus de quelques essais.
+                    let retries = self.quickRetries < Self.maxQuickRetries && self.accessories.contains { $0.battery == nil }
+                    if retries { self.quickRetries += 1 }
+                    try? await Task.sleep(for: .seconds(retries ? 15 : 5 * 60))
                 }
             }
         }
