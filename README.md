@@ -9,7 +9,7 @@
   musique, agenda, notifications, Claude et activités en direct, à portée de souris.
 </p>
 
-🇬🇧 [English version](README.en.md)
+🇬🇧 [English version](README.en.md) · 📖 [Wiki : le guide complet](https://github.com/guillaumeprost/Encoche/wiki)
 
 ---
 
@@ -23,7 +23,7 @@ Encoche vit dans l'encoche de l'écran. Noire en haut pour se fondre avec celle 
 - **Rappels** : les rappels du jour et ceux en retard, à cocher directement dans l'encoche.
 - **Musique** : le lecteur (Musique, Spotify, et aussi YouTube dans le navigateur, Deezer, Podcasts…), et au choix les **paroles synchronisées** (la ligne chantée est mise en avant, un clic y saute) ou la **file d'attente** de Musique. Les albums qui en ont une affichent leur **pochette animée** d'Apple Music. Le bouton micro active le **mode karaoké** : la ligne chantée s'affiche sous l'encoche fermée.
 - **Raccourcis** : une tuile par raccourci du dossier « Encoche » de l'app Raccourcis (allumer une lampe, lancer une scène…).
-- **Étagère** : les dernières captures d'écran, à glisser où tu veux. Clic droit pour les faire décrire ou résumer par Claude.
+- **Étagère** : les fichiers que tu déposes sur l'encoche, ceux reçus par AirDrop et tes dernières captures d'écran, à glisser où tu veux ou à envoyer par AirDrop. Clic droit pour les faire décrire ou résumer par Claude.
 - **Presse-papier** : l'historique de ce que tu as copié (textes, images, fichiers), avec des éléments à épingler. Les mots de passe des gestionnaires sont ignorés. Clic droit pour **demander à Claude** : expliquer, traduire, corriger un texte, comprendre une erreur, décrire une image ou résumer un fichier.
 - **ClickUp** (quand l'app ClickUp est ouverte, ou tout le temps au choix) : tes tâches en retard, du jour et en cours, à terminer d'un clic. Le champ de création comprend la date, l'heure, la priorité et la liste : « Relire la PR demain 14h !urgent #Mobile » (aussi « vendredi », « 24/12 », « dans 2 semaines », « sans date »). Clic droit sur une tâche pour **changer son statut**, la **reporter** (à une date et une heure précises au besoin), lancer un **Pomodoro chronométré dans ClickUp** (le chrono suit la pause et la fin du minuteur) ou un simple chrono, et la confier à **Claude** : la résumer, la **découper en sous-tâches** à cocher avant de les créer, ou **démarrer une session Claude Code** dessus dans un de tes projets. La section **Activité** montre le dernier commentaire de chaque tâche et signale quand on te mentionne. La section **Chat** liste tes canaux et messages privés, avec leurs derniers messages et un champ pour répondre. Une alerte prévient quelques minutes avant l'échéance d'une tâche, et une erreur de ClickUp s'affiche en haut de l'onglet au lieu de passer inaperçue. Le jeton d'API se règle dans les réglages et reste dans le trousseau.
 - **Notifications** : l'historique des notifications, conservé d'un redémarrage à l'autre, et un bouton pour le **résumer avec Claude**.
@@ -43,17 +43,19 @@ Quand une musique est chargée, une mini-pochette avec lecture/pause et suivant 
 - **Claude sans toi** : une session arrêtée par la limite d'utilisation **reprend** quand elle est levée (si c'est dans moins de 6 heures). L'encoche prévient quand **deux sessions modifient le même fichier**, et affiche le soir le **journal** du travail de Claude par projet. Avec un sujet ntfy protégé par un jeton, tu peux **répondre aux autorisations depuis le téléphone** : autoriser les lectures et modifications du projet (si elles tiennent en entier dans la notification), les tests et la compilation, refuser le reste. Les boutons ne contiennent jamais ce jeton : soit un second jeton, limité à l'écriture sur le sujet « -reponse », soit aucun si ce sujet est ouvert à tous en écriture seule.
 - **Briefing du matin** : à la première ouverture du Mac avant midi, Claude résume ta journée (agenda, tâches ClickUp, rappels). Désactivable dans les réglages.
 - **Invitations** : une invitation reçue dans Calendrier s'affiche avec **Refuser**, **Peut-être** et **Accepter**. Sans réponse, elle quitte l'encoche après quelques secondes mais garde ses boutons dans l'onglet Notifications.
-- **Réunions** : un rappel une minute avant, avec un bouton **Préparer** (Claude résume l'invitation et propose des questions) et un bouton **Rejoindre** pour Meet, Zoom, Teams, Webex, FaceTime ou Whereby. Pendant l'appel, l'encoche ouverte propose de **couper le micro**, de **couper la caméra** (Meet, Zoom, Teams) et de **quitter l'appel**.
+- **Réunions** : un rappel une minute avant, avec un bouton **Préparer** (Claude résume l'invitation et propose des questions) et un bouton **Rejoindre** pour Meet, Zoom, Teams, Webex, FaceTime ou Whereby. Pendant l'appel, l'encoche ouverte propose de **couper le micro**, de **couper la caméra** (Meet, Zoom, Teams) et de **quitter l'appel**. **⌃⌥M** coupe le micro de partout (maintenu, il te laisse parler le temps de l'appui), un vu-mètre montre que tu es bien entendu, et le **mode visio** met la musique en pause et range les notifications sans les afficher.
 - **Volume, luminosité, batterie** : affichés sous l'encoche, sans masquer l'activité en cours.
 - **Gestes au trackpad** : sur l'encoche, deux doigts vers la gauche ou la droite changent de morceau, vers le haut ou le bas règlent le volume (la molette d'une souris aussi).
-- **Appareils Bluetooth** : AirPods, casque ou clavier qui se connectent, avec leur batterie.
+- **Appareils Bluetooth** : AirPods, casque ou clavier qui se connectent, avec leur batterie, et une alerte quand celle des AirPods ou du casque est faible.
 - **Gardien anti-distraction** (bouton ✋ à côté du minuteur) : après 30 secondes sur un site ou une app de ta liste (YouTube, Instagram, Facebook…), une pince sort de l'encoche, attrape l'onglet et l'emporte dans l'encoche. Pendant qu'il guette, un visage sous l'encoche suit ta souris et plisse les yeux sur un site de la liste. Clique sur la pince pour la chasser : elle revient 2 minutes plus tard, puis plus vite et plus fâchée, et la troisième fois elle ne se laisse plus faire. Le gardien s'active aussi tout seul pendant un Pomodoro (et, au choix, pendant un mode Concentration).
 - **Écran de verrouillage** : un cadenas dans l'encoche qui s'ouvre au déverrouillage, les activités sous l'horloge, le lecteur de musique au-dessus de la photo de profil, et un son au choix. Une carte montre ce que fait Claude Code, et l'économiseur d'écran est remplacé par une scène Claude : son travail en direct, ou la mascotte endormie et les dernières sessions.
 
 ### Et aussi
+- En haut à gauche de l'encoche ouverte : les AirPods et leur batterie, le **VPN** (avec un interrupteur) et l'iPad en second écran (**Sidecar**).
+- **Mac éveillé** pendant que Claude travaille, et une **alerte** quand la mémoire est saturée, avec l'app qui en prend le plus.
 - Une encoche sur **chaque écran**. Sur un écran externe, la largeur de l'encoche ouverte et la hauteur de l'Accueil se règlent ; par défaut, l'Accueil y prend la même part de la hauteur de l'écran que sur le Mac.
 - Masquée quand une app est **en plein écran**, elle redescend avec la barre de menus quand la souris touche le haut de l'écran.
-- **Réglages** (clic droit sur l'encoche → Réglages…), rangés par panneaux dans une barre latérale : style de l'encoche (noir, verre noir, Liquid Glass), activités, écran de verrouillage, l'état de chaque autorisation, et un **diagnostic** des mécanismes internes de macOS dont dépend Encoche.
+- **Réglages** (clic droit sur l'encoche → Réglages…), rangés par panneaux dans une barre latérale : style de l'encoche (noir, verre noir, Liquid Glass), onglets à afficher, activités, écran de verrouillage, l'état de chaque autorisation, et un **diagnostic** des mécanismes internes de macOS dont dépend Encoche.
 - **Mises à jour** : Encoche cherche chaque jour une nouvelle version et propose de l'installer d'un clic (désactivable).
 - **En français ou en anglais**, selon la langue du Mac.
 - Très légère : environ 0,1 % de processeur au repos.
@@ -98,12 +100,14 @@ Encoche te guide pour chacune. Leur état est visible dans ses réglages.
 
 | Autorisation | Pour quoi faire |
 |---|---|
-| **Accès complet au disque** | Lire les notifications des autres apps |
+| **Accès complet au disque** | Lire les notifications des autres apps, les conversations de Messages et de WhatsApp, et le mode Concentration |
 | **Accessibilité** | Touches volume et luminosité, lire et masquer les bannières de macOS, lire la file d'attente de Musique, couper la caméra ou quitter un appel Meet, coller une réponse dans une session Claude |
 | **Calendrier** | L'agenda et les rappels de réunion |
 | **Rappels** | Les rappels du jour, à cocher |
-| **Automatisation** (Musique, Spotify, Terminal, iTerm, Ghostty) | Piloter la musique, envoyer une réponse à une session Claude dans son terminal |
+| **Automatisation** (Musique, Spotify, Messages, navigateur, Terminal, iTerm, Ghostty) | Piloter la musique, répondre dans Messages, retrouver l'onglet d'une vidéo ou d'un appel Meet, envoyer une réponse à une session Claude dans son terminal |
 | **Bluetooth** | Annoncer la connexion des appareils |
+| **Contacts** | La photo et le nom des expéditeurs de messages |
+| **Micro** | Le vu-mètre pendant une visio ; rien n'est enregistré |
 
 ### Hooks Claude Code
 
@@ -119,10 +123,12 @@ Ces fonctions interrogent un service public, sans compte ni clé :
 - **Suite de l'album** (quand la file de Musique n'est pas lisible) : la recherche iTunes d'Apple reçoit le titre, l'artiste et l'album.
 - **Pochettes animées** : la même recherche, puis la page de l'album sur Apple Music.
 - **Mises à jour** (une fois par jour, désactivable) : l'API de GitHub est lue pour connaître la dernière version publiée. Rien n'est envoyé.
+- **Icônes des sites** (YouTube, Meet…) : demandées directement au site concerné, une seule fois.
 - **Météo** (si tu choisis une ville) : [Open-Meteo](https://open-meteo.com) reçoit le nom cherché, puis les coordonnées de la ville.
 
-Ces services sont facultatifs et ne servent que si tu les relies. Leurs jetons restent dans le trousseau :
+Ces services sont facultatifs et ne servent que si tu les relies. Les jetons que tu donnes à Encoche restent dans le trousseau :
 
+- **Claude** : tes questions, et ce que tu lui confies (texte copié, fichier, invitation, notifications à résumer…), partent chez Anthropic par la commande `claude`, avec ton abonnement. Le briefing du matin aussi, s'il est activé. Tes quotas sont lus sur l'API d'Anthropic.
 - **ClickUp** et **Sentry** : consultés avec ton jeton personnel.
 - **ntfy** : reçoit les notifications envoyées à ton téléphone, sur le sujet et le serveur de ton choix.
 
@@ -145,7 +151,7 @@ Ou directement en HTTP :
 curl -X POST http://127.0.0.1:47823/activity -d '{"id":"tests","title":"Tests","progress":0.3,"color":"green"}'
 ```
 
-Champs : `id` et `title` (obligatoires), `symbol` (un SF Symbol), `color` (`blue`, `green`, `orange`, `red`, `purple`, `pink`, `yellow`, `teal`, `gray`), `progress` (0 à 1), `detail`, `url` (ouvert d'un clic, `https` ou `file` seulement), `ttl` (secondes sans nouvelle avant de disparaître, 10 minutes par défaut) et `state` (`running`, `done`, `failed`, ou `end` pour la retirer sans rien dire). Une requête venue d'une page web (avec un en-tête `Origin`) est refusée.
+Champs : `id` et `title` (obligatoires), `symbol` (un SF Symbol), `color` (`blue`, `green`, `orange`, `red`, `purple`, `pink`, `yellow`, `teal`, `gray`), `progress` (0 à 1), `detail`, `url` (ouvert d'un clic, `http`, `https` ou `file` seulement), `ttl` (secondes sans nouvelle avant de disparaître, 10 minutes par défaut) et `state` (`running`, `done`, `failed`, ou `end` pour la retirer sans rien dire). Une requête venue d'une page web (avec un en-tête `Origin`) est refusée.
 
 ### En cas de souci
 
