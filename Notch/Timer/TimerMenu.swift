@@ -12,7 +12,7 @@ struct TimerMenu: View {
         Menu {
             if timer.isActive {
                 if let subject = timer.subject { Text(subject) }
-                Button(timer.isPaused ? "Reprendre" : "Mettre en pause") {
+                Button(timer.isPaused ? String(localized: "Reprendre") : String(localized: "Mettre en pause")) {
                     timer.isPaused ? timer.resume() : timer.pause()
                 }
                 Button("Arrêter", role: .destructive) { timer.stop() }
@@ -31,8 +31,11 @@ struct TimerMenu: View {
         .onHover { hovering = $0 }
         .help(
             timer.isActive
-                ? "\(timer.kind.label)\(timer.subject.map { " · \($0)" } ?? "") : cliquer pour mettre en pause ou arrêter"
-                : "Minuteur")
+                ? String(
+                    localized:
+                        "\(timer.kind.label)\((timer.subject.map { " · \($0)" } ?? "") as String) : cliquer pour mettre en pause ou arrêter"
+                )
+                : String(localized: "Minuteur"))
     }
 
     @ViewBuilder

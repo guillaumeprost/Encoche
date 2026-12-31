@@ -69,8 +69,8 @@ enum ClaudePermissionRules {
     /// Les règles d'une liste de mises à jour, lisibles : « Bash(npm test:*), WebFetch(domain:x.com) ».
     static func describe(_ updates: [[String: Any]]) -> String? {
         let parts = updates.flatMap { update -> [String] in
-            if let mode = update["mode"] as? String { return ["mode \(mode)"] }
-            if let directories = update["directories"] as? [String] { return directories.map { "dossier \($0)" } }
+            if let mode = update["mode"] as? String { return [String(localized: "mode \(mode)", comment: "Permission mode name")] }
+            if let directories = update["directories"] as? [String] { return directories.map { String(localized: "dossier \($0)") } }
             let rules = update["rules"] as? [[String: Any]] ?? []
             return rules.compactMap { rule in
                 guard let tool = rule["toolName"] as? String else { return nil }

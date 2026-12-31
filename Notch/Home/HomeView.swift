@@ -35,8 +35,8 @@ struct HomeControlView: View {
                 .foregroundStyle(.primary.opacity(0.5))
             Text(
                 home.hasFolder
-                    ? "Ajoute des raccourcis dans le dossier « \(HomeShortcuts.folderName) » de Raccourcis"
-                    : "Crée un dossier « \(HomeShortcuts.folderName) » dans Raccourcis et mets-y tes raccourcis"
+                    ? String(localized: "Ajoute des raccourcis dans le dossier « \(HomeShortcuts.folderName) » de Raccourcis")
+                    : String(localized: "Crée un dossier « \(HomeShortcuts.folderName) » dans Raccourcis et mets-y tes raccourcis")
             )
             .font(.system(size: 12))
             .foregroundStyle(.primary.opacity(0.6))
@@ -54,6 +54,9 @@ private struct HomeTile: View {
     let shortcut: HomeShortcuts.Shortcut
     let state: HomeShortcuts.RunState?
     let action: () -> Void
+    @Environment(AppSettings.self) private var settings
+
+    private var isFavorite: Bool { settings.homeShortcuts.contains(shortcut.name) }
 
     var body: some View {
         let style = shortcut.style
@@ -61,7 +64,7 @@ private struct HomeTile: View {
             HStack(spacing: 8) {
                 ZStack {
                     Circle().fill(style.tint.opacity(state == .running ? 0.35 : 0.22))
-                    stateIcon(style)
+                    ShortcutIcon(style: style, state: state)
                 }
                 .frame(width: 30, height: 30)
 
@@ -78,11 +81,31 @@ private struct HomeTile: View {
         }
         .buttonStyle(.plain)
         .help("Lancer « \(shortcut.name) »")
+        .overlay(alignment: .topTrailing) {
+            if isFavorite {
+                Image(systemName: "star.fill")
+                    .font(.system(size: 8))
+                    .foregroundStyle(.yellow)
+                    .padding(6)
+                    .allowsHitTesting(false)
+            }
+        }
+        .contextMenu {
+            Button(isFavorite ? String(localized: "Retirer de l'Accueil") : String(localized: "Afficher sur l'Accueil")) {
+                settings.toggleHomeShortcut(shortcut.name)
+            }
+            .disabled(!isFavorite && settings.homeShortcuts.count >= AppSettings.maxHomeShortcuts)
+        }
         .animation(.snappy(duration: 0.2), value: state)
     }
+}
 
-    @ViewBuilder
-    private func stateIcon(_ style: HomeShortcutStyle) -> some View {
+/// Icône du raccourci, ou où en est son lancement.
+private struct ShortcutIcon: View {
+    let style: HomeShortcutStyle
+    let state: HomeShortcuts.RunState?
+
+    var body: some View {
         switch state {
         case .running:
             ProgressView().controlSize(.mini)
@@ -99,5 +122,41 @@ private struct HomeTile: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(style.tint)
         }
+    }
+}
+
+/// Raccourci favori, dans la rangée du bas de l'Accueil.
+struct FavoriteShortcutButton: View {
+    @Environment(HomeShortcuts.self) private var home
+    @Environment(AppSettings.self) private var settings
+    let name: String
+    let showsName: Bool
+
+    var body: some View {
+        let shortcut = HomeShortcuts.Shortcut(name: name)
+        let state = home.states[name]
+        Button {
+            home.run(shortcut)
+        } label: {
+            HStack(spacing: 6) {
+                ShortcutIcon(style: shortcut.style, state: state).frame(width: 18, height: 18)
+                if showsName {
+                    Text(name)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .lineLimit(1)
+                }
+            }
+            .padding(.horizontal, 9)
+            .frame(maxWidth: showsName ? .infinity : nil)
+            .frame(height: 36)
+            .glassButton(in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .help("Lancer « \(name) »")
+        .contextMenu {
+            Button("Retirer de l'Accueil") { withAnimation(.snappy) { settings.toggleHomeShortcut(name) } }
+        }
+        .animation(.snappy(duration: 0.2), value: state)
     }
 }

@@ -60,13 +60,12 @@ struct ClickUpSectionBar: View {
 struct ClickUpCheckbox: View {
     let checked: Bool
     let color: Color
-    let large: Bool
     let action: () -> Void
     @State private var ripple = false
     @State private var hovering = false
 
     var body: some View {
-        let size: CGFloat = large ? 16 : 13
+        let size: CGFloat = 16
         Button {
             if !checked {
                 ripple = false
@@ -81,12 +80,12 @@ struct ClickUpCheckbox: View {
                     .strokeBorder(color, lineWidth: 1.5)
                 if checked {
                     Image(systemName: "checkmark")
-                        .font(.system(size: large ? 9 : 8, weight: .heavy))
+                        .font(.system(size: 9, weight: .heavy))
                         .foregroundStyle(color)
                         .transition(.symbolEffect(.drawOn))
                 } else if hovering {
                     Image(systemName: "checkmark")
-                        .font(.system(size: large ? 9 : 8, weight: .heavy))
+                        .font(.system(size: 9, weight: .heavy))
                         .foregroundStyle(color.opacity(0.45))
                         .transition(.opacity)
                 }
@@ -105,7 +104,7 @@ struct ClickUpCheckbox: View {
         .buttonStyle(ClickUpPressStyle())
         .onHover { hovering = $0 }
         .animation(.snappy(duration: 0.2), value: hovering)
-        .help(checked ? "Rendre son statut à la tâche" : "Marquer comme terminée")
+        .help(checked ? String(localized: "Rendre son statut à la tâche") : String(localized: "Marquer comme terminée"))
     }
 }
 
@@ -167,7 +166,7 @@ struct ClickUpDraftChips: View {
                         color: .clickUp))
             }
         } else {
-            result.append(Chip(id: "day", symbol: "calendar.badge.minus", text: "Sans échéance", color: .secondary))
+            result.append(Chip(id: "day", symbol: "calendar.badge.minus", text: String(localized: "Sans échéance"), color: .secondary))
         }
         if let priority = draft.priority {
             let color: Color = priority == 1 ? .red : priority == 2 ? .orange : priority == 3 ? .blue : .gray
@@ -177,7 +176,8 @@ struct ClickUpDraftChips: View {
         if let list = draft.list {
             result.append(Chip(id: "list", symbol: "list.bullet", text: list.name, color: .teal))
         } else if let unknown = draft.unknownList {
-            result.append(Chip(id: "list", symbol: "questionmark.circle", text: "#\(unknown) introuvable", color: .orange))
+            result.append(
+                Chip(id: "list", symbol: "questionmark.circle", text: String(localized: "#\(unknown) introuvable"), color: .orange))
         }
         return result
     }

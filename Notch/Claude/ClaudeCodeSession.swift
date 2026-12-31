@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 
 struct ClaudeCodeSession: Identifiable, Equatable {
     enum State: Equatable {
@@ -18,6 +19,8 @@ struct ClaudeCodeSession: Identifiable, Equatable {
     var updatedAt: Date
     /// Début de la demande en cours (pour afficher depuis combien de temps Claude travaille).
     var workStartedAt: Date?
+    /// Dernière demande reçue par Claude Code (gardée une fois la réponse finie).
+    var promptedAt: Date?
     /// Processus Claude Code (envoyé par les hooks) : sert à retrouver son app.
     var pid: pid_t?
     /// Titre donné à la session par Claude Code (lu dans la transcription).
@@ -40,6 +43,9 @@ struct ClaudeCodeSession: Identifiable, Equatable {
         /// Fin de la limite, quand Claude Code l'indique.
         var resetsAt: Date?
     }
+
+    /// Outil en cours (entre PreToolUse et PostToolUse) : change l'animation du personnage.
+    var currentTool: String?
 
     /// Dernières actions de la demande en cours (« Lit AppSettings.swift »…), la plus récente en dernier.
     var activity: [String] = []
@@ -94,13 +100,13 @@ struct ClaudeCodeSession: Identifiable, Equatable {
         var parts: [String] = []
         if !editedFiles.isEmpty {
             let count = editedFiles.count
-            parts.append(count == 1 ? "1 fichier" : "\(count) fichiers")
+            parts.append(count == 1 ? String(localized: "1 fichier") : String(localized: "\(count) fichiers"))
             // Court : il tient à droite du titre de la notification.
             if linesAdded + linesRemoved > 0 {
                 parts.append(linesRemoved > 0 ? "+\(linesAdded) −\(linesRemoved)" : "+\(linesAdded)")
             }
         }
-        if let testsPassed { parts.append(testsPassed ? "tests ✓" : "tests ✗") }
+        if let testsPassed { parts.append(testsPassed ? String(localized: "tests ✓") : String(localized: "tests ✗")) }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
@@ -129,9 +135,11 @@ struct ClaudeCodeSession: Identifiable, Equatable {
     static func elapsed(since start: Date, now: Date = Date()) -> String {
         let seconds = max(Int(now.timeIntervalSince(start)), 0)
         switch seconds {
-        case ..<60: return "\(seconds) s"
-        case ..<3600: return "\(seconds / 60) min"
-        default: return String(format: "%d h %02d", seconds / 3600, (seconds % 3600) / 60)
+        case ..<60: return String(localized: "\(seconds) s", comment: "Durée en secondes")
+        case ..<3600: return String(localized: "\(seconds / 60) min", comment: "Durée en minutes")
+        default:
+            return String(
+                format: String(localized: "%d h %02d", comment: "Durée : heures et minutes"), seconds / 3600, (seconds % 3600) / 60)
         }
     }
 
@@ -157,12 +165,17 @@ struct ClaudeCodeSession: Identifiable, Equatable {
 }
 
 /// Demande de permission de Claude Code en attente de ta décision dans l'encoche.
+@Observable
 @MainActor
 final class PendingPermission: Identifiable {
     enum Decision: Equatable {
         case allow
         /// Réponse choisie à une question de Claude (outil « AskUserQuestion »).
         case answer(String)
+        /// Coche ou décoche une réponse d'une question à plusieurs réponses.
+        case toggle(String)
+        /// Valide les réponses cochées.
+        case submitAnswers
         /// Autoriser et ajouter la règle suggérée par Claude Code (plus de question la prochaine fois).
         case allowAlways
         case deny
@@ -185,21 +198,52 @@ final class PendingPermission: Identifiable {
     /// Paramètres de l'outil (pour y ajouter la réponse d'une question).
     let input: [String: Any]
     let reply: HookReply
-    var alertID: UUID?
+    @ObservationIgnored var alertID: UUID?
+    /// Questions de Claude, posées l'une après l'autre ; vide pour les autres demandes.
+    let questions: [ClaudeCodeMonitor.Question]
+    /// Réponses déjà données, par question.
+    private(set) var answers: [String: String] = [:]
+    /// Rang de la question affichée.
+    private(set) var questionIndex = 0
+    /// Réponses cochées de la question affichée.
+    private(set) var selection: [String] = []
     /// Pour vérifier dans la conversation si la demande a été tranchée ailleurs (app Claude, terminal).
-    var toolUseID: String?
+    @ObservationIgnored var toolUseID: String?
 
     init(
         sessionID: String, projectName: String, toolName: String, summary: String,
         suggestions: [[String: Any]], input: [String: Any] = [:], reply: HookReply
     ) {
         self.input = input
+        self.questions = toolName == "AskUserQuestion" ? ClaudeCodeMonitor.questions(in: input) : []
         self.sessionID = sessionID
         self.projectName = projectName
         self.toolName = toolName
         self.summary = summary
         self.suggestions = suggestions
         self.reply = reply
+    }
+
+    /// Question à laquelle répondre maintenant.
+    var currentQuestion: ClaudeCodeMonitor.Question? {
+        questions.indices.contains(questionIndex) ? questions[questionIndex] : nil
+    }
+
+    /// Retient la réponse à la question affichée et passe à la suivante.
+    func recordAnswer(_ answer: String) {
+        guard let question = currentQuestion else { return }
+        answers[question.text] = answer
+        questionIndex += 1
+        selection = []
+    }
+
+    func toggleSelection(_ label: String) {
+        if let index = selection.firstIndex(of: label) { selection.remove(at: index) } else { selection.append(label) }
+    }
+
+    /// Réponses cochées, dans l'ordre des choix, comme les écrit Claude Code (« A, B »).
+    var selectionText: String {
+        (currentQuestion?.options ?? []).filter(selection.contains).joined(separator: ", ")
     }
 
     /// Règles ajoutées par « Toujours » : celles suggérées par Claude Code, sinon une règle

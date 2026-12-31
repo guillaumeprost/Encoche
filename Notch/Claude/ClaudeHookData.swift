@@ -2,23 +2,29 @@ import Foundation
 
 /// Lecture des données envoyées par les hooks et des transcriptions de Claude Code.
 extension ClaudeCodeMonitor {
-    /// Question à une seule réponse d'« AskUserQuestion » : son texte et ses choix (4 au plus).
-    nonisolated static func singleQuestion(in input: [String: Any]) -> (text: String, options: [String])? {
-        guard let questions = input["questions"] as? [[String: Any]], questions.count == 1,
-            let question = questions.first, question["multiSelect"] as? Bool != true,
-            let text = question["question"] as? String,
-            let options = question["options"] as? [[String: Any]]
-        else { return nil }
-        let labels = Array(options.compactMap { $0["label"] as? String }.prefix(4))
-        return labels.isEmpty ? nil : (text, labels)
+    /// Une question d'« AskUserQuestion » et ses choix.
+    struct Question: Equatable, Sendable {
+        let text: String
+        let options: [String]
+        /// Plusieurs réponses possibles.
+        var allowsMultiple = false
     }
 
-    /// Paramètres d'« AskUserQuestion » complétés par la réponse choisie (comme dans le SDK).
-    nonisolated static func answeredInput(_ input: [String: Any], label: String) -> [String: Any] {
-        var input = input
-        if let question = (input["questions"] as? [[String: Any]])?.first?["question"] as? String {
-            input["answers"] = [question: label]
+    /// Les questions d'« AskUserQuestion » (vide si l'une d'elles n'a pas de choix à proposer).
+    nonisolated static func questions(in input: [String: Any]) -> [Question] {
+        let list = input["questions"] as? [[String: Any]] ?? []
+        let questions = list.compactMap { item -> Question? in
+            let labels = (item["options"] as? [[String: Any]] ?? []).compactMap { $0["label"] as? String }
+            guard let text = item["question"] as? String, !labels.isEmpty else { return nil }
+            return Question(text: text, options: labels, allowsMultiple: item["multiSelect"] as? Bool == true)
         }
+        return questions.count == list.count ? questions : []
+    }
+
+    /// Paramètres d'« AskUserQuestion » complétés par les réponses, par question (comme dans le SDK).
+    nonisolated static func answeredInput(_ input: [String: Any], answers: [String: String]) -> [String: Any] {
+        var input = input
+        input["answers"] = answers
         return input
     }
 
@@ -118,10 +124,5 @@ extension ClaudeCodeMonitor {
         let parts = DateComponents(
             hour: hour % 12 + (match.3 == "pm" ? 12 : 0), minute: match.2.flatMap { Int($0) } ?? 0, second: 0)
         return calendar.nextDate(after: date, matching: parts, matchingPolicy: .nextTime)
-    }
-
-    /// La conversation se termine par ton interruption (Échap).
-    nonisolated static func endsWithInterruption(_ text: String) -> Bool {
-        ending(of: text) == .interrupted
     }
 }

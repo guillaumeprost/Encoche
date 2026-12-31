@@ -14,37 +14,27 @@ struct AlertBannerView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             content
+            if let media = alert.media, media.kind == .voice {
+                VoiceNoteRow(media: media, tint: badgeColor)
+                    // Aligné sur le texte, à droite de l'avatar.
+                    .padding(.leading, (alert.avatar == nil ? 34 : 42) + 11)
+                    .entrance(shown, delay: 0.22)
+            }
             if let reply = alert.reply, hovered || alerts.isEditing {
-                AlertReplyField(reply: reply)
+                AlertReplyField(alertID: alert.id, reply: reply)
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
             if !alert.buttons.isEmpty {
-                HStack(spacing: 6) {
-                    // D'autres demandes attendent : leur nombre, et de quoi passer à la suivante.
-                    if alert.isPersistent, alerts.current?.id == alert.id, alerts.requestsWaiting > 0 {
-                        Button {
-                            alerts.showNextRequest()
-                        } label: {
-                            HStack(spacing: 3) {
-                                Text("+\(alerts.requestsWaiting)")
-                                    .font(.system(size: 11, weight: .bold).monospacedDigit())
-                                Image(systemName: "chevron.right")
-                                    .font(.system(size: 8, weight: .heavy))
+                let rows = alert.buttonRows
+                VStack(alignment: .trailing, spacing: 6) {
+                    ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                        HStack(spacing: 6) {
+                            if index == rows.count - 1 { nextRequestButton }
+                            Spacer(minLength: 0)
+                            ForEach(row) { button in
+                                AlertButtonView(button: button) { alerts.press(button) }
                             }
-                            .foregroundStyle(.primary.opacity(0.7))
-                            .padding(.horizontal, 8)
-                            .frame(height: 22)
-                            .background(Capsule().fill(.primary.opacity(0.1)))
-                            .contentShape(Capsule())
                         }
-                        .buttonStyle(.plain)
-                        .help(
-                            alerts.requestsWaiting == 1
-                                ? "1 autre demande : voir la suivante" : "\(alerts.requestsWaiting) autres demandes : voir la suivante")
-                    }
-                    Spacer(minLength: 0)
-                    ForEach(alert.buttons) { button in
-                        AlertButtonView(button: button) { alerts.press(button) }
                     }
                 }
                 .scaleEffect(shown ? 1 : 0.9, anchor: .trailing)
@@ -55,10 +45,47 @@ struct AlertBannerView: View {
         .animation(.snappy(duration: 0.22), value: hovered || alerts.isEditing)
     }
 
+    /// D'autres demandes attendent : leur nombre, et de quoi passer à la suivante.
+    @ViewBuilder
+    private var nextRequestButton: some View {
+        if alert.isPersistent, alerts.current?.id == alert.id, alerts.requestsWaiting > 0 {
+            Button {
+                alerts.showNextRequest()
+            } label: {
+                HStack(spacing: 3) {
+                    Text("+\(alerts.requestsWaiting)")
+                        .font(.system(size: 11, weight: .bold).monospacedDigit())
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 8, weight: .heavy))
+                }
+                .foregroundStyle(.primary.opacity(0.7))
+                .padding(.horizontal, 8)
+                .frame(height: 22)
+                .background(Capsule().fill(.primary.opacity(0.1)))
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .help(
+                alerts.requestsWaiting == 1
+                    ? String(localized: "1 autre demande : voir la suivante")
+                    : String(localized: "\(alerts.requestsWaiting) autres demandes : voir la suivante"))
+        }
+    }
+
     /// Compteur de messages : bleu pour Messages, vert pour WhatsApp.
     private var badgeColor: Color {
         if case .app(IMessage.bundleID) = alert.icon { return .blue }
         return .green
+    }
+
+    /// Texte affiché : la transcription d'un vocal, dès qu'elle est prête, à la place de « Message vocal ».
+    private var displayedBody: String? {
+        guard let media = alert.media, media.kind == .voice,
+            let transcript = VoiceNotes.shared.transcript(for: media.url)
+        else { return alert.body }
+        let quoted = String(localized: "« \(transcript) »", comment: "Transcription d'un message vocal, entre guillemets")
+        if let avatar = alert.avatar, avatar.isGroup, let name = avatar.name { return "\(name) : \(quoted)" }
+        return quoted
     }
 
     /// Dans un groupe, le nom de l'expéditeur ressort devant son message.
@@ -151,7 +178,7 @@ struct AlertBannerView: View {
                         .lineLimit(1)
                 }
                 .entrance(shown, delay: 0.14)
-                if let body = alert.body, !body.isEmpty {
+                if let body = displayedBody, !body.isEmpty {
                     Text(styled(body))
                         .font(.system(size: 11.5))
                         .foregroundStyle(.primary.opacity(0.75))
@@ -162,6 +189,12 @@ struct AlertBannerView: View {
                         .transition(.push(from: .bottom))
                         .entrance(shown, delay: 0.2)
                 }
+            }
+            if let media = alert.media, media.kind != .voice {
+                MediaThumbnailView(media: media)
+                    .scaleEffect(shown ? 1 : 0.6)
+                    .opacity(shown ? 1 : 0)
+                    .animation(.spring(response: 0.45, dampingFraction: 0.7).delay(0.18), value: shown)
             }
         }
         .foregroundStyle(.primary)
@@ -197,6 +230,7 @@ extension View {
 /// rapides partent d'un clic. Une fois envoyée, une coche « Envoyé » prend la place du texte.
 private struct AlertReplyField: View {
     @Environment(AlertCenter.self) private var alerts
+    let alertID: UUID
     let reply: NotchAlert.Reply
     @State private var text = ""
     @State private var sending = false
@@ -275,7 +309,7 @@ private struct AlertReplyField: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.green)
                 .symbolEffect(.bounce, value: outcome)
-            Text(outcome == .sent ? "Envoyé" : "Prêt à envoyer dans WhatsApp")
+            Text(outcome == .sent ? String(localized: "Envoyé") : String(localized: "Prêt à envoyer dans WhatsApp"))
                 .font(.system(size: 12, weight: .semibold))
         }
     }
@@ -318,7 +352,8 @@ private struct AlertReplyField: View {
             focused = false
             // Le temps de voir la coche, puis la notification s'en va.
             try? await Task.sleep(for: .milliseconds(result == .sent ? 900 : 1400))
-            alerts.dismiss()
+            // Seulement la sienne : une autre a pu prendre sa place entre-temps.
+            alerts.dismiss(alertID: alertID)
         }
     }
 }
@@ -380,6 +415,7 @@ struct AlertButtonView: View {
     var body: some View {
         Button(action: action) {
             Text(button.label)
+                .lineLimit(1)
                 .font(.system(size: 11.5, weight: button.role == .primary ? .semibold : .medium))
                 .foregroundStyle(button.role == .destructive ? Color.red : button.role == .primary ? Color.white : Color.primary)
                 .padding(.horizontal, 12)

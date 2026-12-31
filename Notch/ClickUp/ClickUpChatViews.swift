@@ -32,7 +32,7 @@ private struct ClickUpChannelList: View {
                 } else {
                     Image(systemName: chat.error == nil ? "bubble.left.and.bubble.right" : "exclamationmark.triangle")
                         .font(.system(size: 20))
-                    Text(chat.error ?? "Aucun canal suivi").font(.system(size: 12))
+                    Text(chat.error ?? String(localized: "Aucun canal suivi")).font(.system(size: 12))
                     Button("Réessayer") { Task { await chat.refreshChannels() } }
                         .buttonStyle(.plain)
                         .font(.system(size: 12, weight: .semibold))
@@ -162,6 +162,8 @@ private struct ClickUpChannelView: View {
             Group {
                 if let error = chat.error {
                     Text(error).font(.system(size: 12))
+                } else if chat.hasLoadedMessages {
+                    Text("Aucun message").font(.system(size: 12))
                 } else {
                     ProgressView().controlSize(.small)
                 }
@@ -241,9 +243,12 @@ private struct ClickUpMessageRow: View {
                         .foregroundStyle(.primary.opacity(0.4))
                 }
                 if message.replies > 0 {
-                    Label(message.replies == 1 ? "1 réponse" : "\(message.replies) réponses", systemImage: "arrowshape.turn.up.left")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.primary.opacity(0.4))
+                    Label(
+                        message.replies == 1 ? String(localized: "1 réponse") : String(localized: "\(message.replies) réponses"),
+                        systemImage: "arrowshape.turn.up.left"
+                    )
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.primary.opacity(0.4))
                 }
             }
             Text(Self.markdown(message.text))

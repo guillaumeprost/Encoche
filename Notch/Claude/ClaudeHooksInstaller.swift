@@ -13,7 +13,7 @@ enum ClaudeHooksInstaller {
         case unreadableSettings
 
         var errorDescription: String? {
-            "~/.claude/settings.json n'est pas un JSON valide : corrige-le avant d'installer les hooks."
+            String(localized: "~/.claude/settings.json n'est pas un JSON valide : corrige-le avant d'installer les hooks.")
         }
     }
 
@@ -28,15 +28,16 @@ enum ClaudeHooksInstaller {
     /// `$PPID` = processus Claude Code qui lance le hook : Encoche remonte jusqu'à son app.
     private static let pidHeader = "-H \"\(HookServer.pidHeader): $PPID\""
 
+    /// `--noproxy` : avec un proxy configuré, curl y enverrait même les requêtes locales.
     static let command =
-        "curl -s -m 1 -X POST -H 'Content-Type: application/json' \(pidHeader) --data-binary @- http://\(marker) >/dev/null 2>&1 || true"
+        "curl -s -m 1 --noproxy '*' -X POST -H 'Content-Type: application/json' \(pidHeader) --data-binary @- http://\(marker) >/dev/null 2>&1 || true"
 
-    /// Demande de permission : on attend ta réponse dans l'encoche (5 min max) et on renvoie
+    /// Demande de permission : on attend ta réponse dans l'encoche (1 h max) et on renvoie
     /// la décision sur stdout. Sans réponse, ou si l'app n'est pas lancée, rien n'est écrit :
     /// Claude Code garde son fonctionnement habituel.
-    static let permissionTimeout = 300
+    static let permissionTimeout = 3600
     static let permissionCommand =
-        "curl -s -m \(permissionTimeout - 10) -X POST -H 'Content-Type: application/json' \(pidHeader) --data-binary @- "
+        "curl -s -m \(permissionTimeout - 10) --noproxy '*' -X POST -H 'Content-Type: application/json' \(pidHeader) --data-binary @- "
         + "http://127.0.0.1:\(HookServer.port)\(HookServer.permissionPath) 2>/dev/null || true"
 
     static var settingsURL: URL {

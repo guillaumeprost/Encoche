@@ -19,7 +19,7 @@ struct ShelfView: View {
                 }
 
                 if !screenshots.screenshots.isEmpty {
-                    SectionLabel(symbol: "camera.viewfinder", title: "Captures")
+                    SectionLabel(symbol: "camera.viewfinder", title: String(localized: "Captures"))
                     ForEach(screenshots.screenshots) { screenshot in
                         ScreenshotTile(screenshot: screenshot)
                     }

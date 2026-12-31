@@ -65,17 +65,17 @@ final class CallMonitor {
         if !whatsApp { alerts?.muteRelayedNotifications(from: "com.apple.FaceTime", for: 30) }
         var alert = NotchAlert(
             icon: whatsApp ? .app(bundleID: WhatsApp.bundleID) : .symbol("phone.fill", .green),
-            source: whatsApp ? "Appel WhatsApp" : "Appel",
+            source: whatsApp ? String(localized: "Appel WhatsApp") : String(localized: "Appel"),
             title: call.caller,
-            body: call.detail.map(WhatsApp.clean) ?? "Appel entrant"
+            body: call.detail.map(WhatsApp.clean) ?? String(localized: "Appel entrant")
         )
         alert.pulses = true
         var buttons: [NotchAlert.Button] = []
         if call.declineAction != nil {
-            buttons.append(.init(label: "Refuser", role: .destructive) { [weak self] in self?.decline() })
+            buttons.append(.init(label: String(localized: "Refuser"), role: .destructive) { [weak self] in self?.decline() })
         }
         if call.answerAction != nil {
-            buttons.append(.init(label: "Répondre", role: .primary) { [weak self] in self?.answer() })
+            buttons.append(.init(label: String(localized: "Répondre"), role: .primary) { [weak self] in self?.answer() })
         }
         alert.buttons = buttons
         alertID = alert.id
@@ -168,7 +168,7 @@ struct CollapsedCallView: View {
             let seconds = Int(date.timeIntervalSince(since))
             return Clock.text(seconds)
         case .ringing:
-            return "Appel"
+            return String(localized: "Appel")
         case .idle:
             return ""
         }

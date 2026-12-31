@@ -35,7 +35,7 @@ final class LoadMonitor {
         let owner = Owner(pid: pid)
         guard shouldAlert(owner.key) else { return }
         let size = ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .memory)
-        post(owner, title: "Mémoire saturée", body: "\(owner.name) en occupe \(size)")
+        post(owner, title: String(localized: "Mémoire saturée"), body: String(localized: "\(owner.name) en occupe \(size)"))
     }
 
     private func largestApp() -> (pid_t, UInt64)? {
@@ -68,7 +68,7 @@ final class LoadMonitor {
             } else {
                 app = nil
             }
-            name = app?.localizedName ?? LoadMonitor.processName(pid) ?? "Un processus"
+            name = app?.localizedName ?? LoadMonitor.processName(pid) ?? String(localized: "Un processus")
             key = app?.bundleIdentifier ?? name
         }
     }
@@ -84,14 +84,14 @@ final class LoadMonitor {
         let icon: NotchAlert.Icon = owner.app?.bundleIdentifier.map { .app(bundleID: $0) } ?? .symbol("memorychip", .orange)
         var buttons: [NotchAlert.Button] = []
         if let app = owner.app {
-            buttons.append(.init(label: "Quitter", role: .destructive) { app.terminate() })
+            buttons.append(.init(label: String(localized: "Quitter"), role: .destructive) { app.terminate() })
         } else {
             let pid = owner.pid
-            buttons.append(.init(label: "Arrêter", role: .destructive) { kill(pid, SIGTERM) })
+            buttons.append(.init(label: String(localized: "Arrêter"), role: .destructive) { kill(pid, SIGTERM) })
         }
-        buttons.append(.init(label: "Ignorer", role: .normal) { [weak self] in self?.ignored.insert(owner.key) })
+        buttons.append(.init(label: String(localized: "Ignorer"), role: .normal) { [weak self] in self?.ignored.insert(owner.key) })
         let alert = NotchAlert(
-            icon: icon, source: "Charge du Mac", title: title, body: body,
+            icon: icon, source: String(localized: "Charge du Mac"), title: title, body: body,
             action: .run { Self.openActivityMonitor() }, buttons: buttons)
         alerts?.post(alert)
     }

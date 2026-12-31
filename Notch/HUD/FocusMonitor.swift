@@ -45,7 +45,7 @@ final class FocusMonitor {
             let records = store["storeAssertionRecords"] as? [[String: Any]], !records.isEmpty
         else { return nil }
         let identifier = (records.last?["assertionDetails"] as? [String: Any])?["assertionDetailsModeIdentifier"] as? String
-        return mode(for: identifier) ?? Mode(name: "Concentration", symbol: "moon.fill")
+        return mode(for: identifier) ?? Mode(name: String(localized: "Concentration"), symbol: "moon.fill")
     }
 
     /// Nom et symbole du mode, d'après les réglages de Concentration.
@@ -56,9 +56,9 @@ final class FocusMonitor {
             let configurations = ((root["data"] as? [[String: Any]])?.first?["modeConfigurations"]) as? [String: Any],
             let mode = ((configurations[identifier] as? [String: Any])?["mode"]) as? [String: Any]
         else { return nil }
-        let name = mode["name"] as? String ?? "Concentration"
+        let name = mode["name"] as? String ?? String(localized: "Concentration")
         return Mode(
-            name: name == "Do Not Disturb" ? "Ne pas déranger" : name,
+            name: name == "Do Not Disturb" ? String(localized: "Ne pas déranger") : name,
             symbol: macSymbol(for: mode["symbolImageName"] as? String)
         )
     }

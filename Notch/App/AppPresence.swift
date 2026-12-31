@@ -18,11 +18,13 @@ final class AppPresence {
     @ObservationIgnored private let musicController: MusicController
     @ObservationIgnored private let claudeCode: ClaudeCodeMonitor
     @ObservationIgnored private let clickUp: ClickUpController
+    @ObservationIgnored private let settings: AppSettings
 
-    init(music: MusicController, claudeCode: ClaudeCodeMonitor, clickUp: ClickUpController) {
+    init(music: MusicController, claudeCode: ClaudeCodeMonitor, clickUp: ClickUpController, settings: AppSettings) {
         musicController = music
         self.claudeCode = claudeCode
         self.clickUp = clickUp
+        self.settings = settings
         running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier)).intersection(Self.watched)
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
             NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
@@ -54,41 +56,15 @@ final class AppPresence {
         case .reminders: showsReminders
         case .claude: showsClaude
         case .clickUp: showsClickUp
-        case .home, .house, .shelf, .clipboard, .notifications: true
+        case .home, .messages, .house, .shelf, .clipboard, .notifications: true
         }
     }
 
-    /// Colonnes de l'Accueil à afficher.
+    /// Colonnes de l'Accueil à afficher, selon les réglages et les apps ouvertes.
     var homeColumns: HomeColumns {
         HomeColumns(
-            music: showsMusic, calendar: showsCalendar, reminders: showsReminders,
-            clickUp: showsClickUp && clickUp.hasToken, claudeField: showsClaude)
-    }
-}
-
-/// Colonnes de l'Accueil, et la largeur qu'elles occupent.
-struct HomeColumns: Equatable {
-    var music = true
-    var calendar = true
-    var reminders = true
-    var clickUp = false
-    var claudeField = true
-
-    static let musicWidth: CGFloat = 310
-    static let calendarWidth: CGFloat = 210
-    static let remindersWidth: CGFloat = 140
-    static let clickUpWidth: CGFloat = 180
-    /// Séparateur et espaces de part et d'autre.
-    static let separatorWidth: CGFloat = 41
-
-    var isEmpty: Bool { !music && !calendar && !reminders && !clickUp }
-
-    /// Largeur du contenu : colonnes et séparateurs.
-    var contentWidth: CGFloat {
-        let widths = [
-            music ? Self.musicWidth : nil, calendar ? Self.calendarWidth : nil,
-            reminders ? Self.remindersWidth : nil, clickUp ? Self.clickUpWidth : nil,
-        ].compactMap { $0 }
-        return widths.reduce(0, +) + CGFloat(max(widths.count - 1, 0)) * Self.separatorWidth
+            music: settings.homeMusic.shows(appIsOpen: showsMusic),
+            calendar: settings.homeCalendar.shows(appIsOpen: showsCalendar),
+            claudeField: showsClaude, shortcuts: !settings.homeShortcuts.isEmpty, order: settings.homeOrder)
     }
 }

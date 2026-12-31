@@ -38,23 +38,20 @@ struct ClickUpTrackingBadge: View {
     @Environment(ClickUpController.self) private var clickUp
     let tracking: ClickUpTracking
     let now: Date
-    let large: Bool
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             Button(action: clickUp.stopTracking) {
                 HStack(spacing: 3) {
                     Image(systemName: "stopwatch.fill")
-                        .font(.system(size: large ? 10 : 8.5, weight: .semibold))
+                        .font(.system(size: 10, weight: .semibold))
                         .symbolEffect(.pulse, options: .repeating)
-                    if large {
-                        Text(ClickUpTrackingChip.elapsed(since: tracking.start, now: context.date))
-                            .font(.system(size: 11, weight: .semibold).monospacedDigit())
-                    }
+                    Text(ClickUpTrackingChip.elapsed(since: tracking.start, now: context.date))
+                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
                 }
                 .foregroundStyle(Color.clickUp)
-                .padding(.horizontal, large ? 7 : 4)
-                .frame(height: large ? 20 : 16)
+                .padding(.horizontal, 7)
+                .frame(height: 20)
                 .background(Capsule().fill(Color.clickUp.opacity(0.16)))
                 .contentShape(Capsule())
             }
@@ -123,7 +120,7 @@ struct ClickUpScheduleEditor: View {
     var body: some View {
         if let task = clickUp.schedulingTask {
             VStack(alignment: .leading, spacing: 10) {
-                ClickUpEditorHeader(title: "Nouvelle échéance", subtitle: task.name) { clickUp.schedulingTask = nil }
+                ClickUpEditorHeader(title: String(localized: "Nouvelle échéance"), subtitle: task.name) { clickUp.schedulingTask = nil }
                 HStack(alignment: .top, spacing: 16) {
                     DatePicker("Jour", selection: $date, displayedComponents: .date)
                         .datePickerStyle(.graphical)
@@ -173,7 +170,7 @@ struct ClickUpBreakdownView: View {
     var body: some View {
         if let breakdown = clickUp.breakdown {
             VStack(alignment: .leading, spacing: 8) {
-                ClickUpEditorHeader(title: "Découper avec Claude", subtitle: breakdown.task.name) {
+                ClickUpEditorHeader(title: String(localized: "Découper avec Claude"), subtitle: breakdown.task.name) {
                     clickUp.breakdown = nil
                 }
                 switch breakdown.phase {
@@ -240,7 +237,7 @@ struct ClickUpBreakdownView: View {
     }
 
     private func createLabel(_ count: Int) -> String {
-        count <= 1 ? "Créer la sous-tâche" : "Créer les \(count) sous-tâches"
+        count <= 1 ? String(localized: "Créer la sous-tâche") : String(localized: "Créer les \(count) sous-tâches")
     }
 }
 

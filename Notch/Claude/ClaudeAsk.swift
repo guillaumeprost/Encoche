@@ -17,12 +17,13 @@ final class ClaudeAsk {
         return url
     }()
 
-    private static let systemPrompt = """
-        Tu réponds dans une petite fenêtre logée dans l'encoche d'un Mac. Sois direct et concis : \
-        quelques phrases ou une courte liste suffisent dans la plupart des cas. Pas de titres ni de \
-        tableaux ; le gras, l'italique et le `code` en ligne s'affichent correctement. Réponds dans \
-        la langue de la question.
-        """
+    private static let systemPrompt = String(
+        localized: """
+            Tu réponds dans une petite fenêtre logée dans l'encoche d'un Mac. Sois direct et concis : \
+            quelques phrases ou une courte liste suffisent dans la plupart des cas. Pas de titres ni de \
+            tableaux ; le gras, l'italique et le `code` en ligne s'affichent correctement. Réponds dans \
+            la langue de la question.
+            """)
 
     nonisolated private static let cliCandidates = [
         "~/.local/bin/claude",
@@ -112,7 +113,7 @@ final class ClaudeAsk {
     private func start(_ text: String, label: String, files: [URL]) {
         lastStart = Date()
         guard let cliURL else {
-            errorMessage = "Claude Code est introuvable : installe-le pour poser des questions."
+            errorMessage = String(localized: "Claude Code est introuvable : installe-le pour poser des questions.")
             return
         }
         cancel()
@@ -144,8 +145,8 @@ final class ClaudeAsk {
                 NotchAlert(
                     icon: .symbol("exclamationmark.triangle.fill", .orange),
                     source: "Claude",
-                    title: "Claude n'a pas pu répondre · \(askedQuestion)",
-                    body: needsLogin ? "Lance `claude` dans un terminal puis /login." : errorMessage,
+                    title: String(localized: "Claude n'a pas pu répondre · \(askedQuestion)"),
+                    body: needsLogin ? String(localized: "Lance `claude` dans un terminal puis /login.") : errorMessage,
                     action: .run { [weak self] in self?.openAnswer() }
                 ))
             return
@@ -156,7 +157,7 @@ final class ClaudeAsk {
             NotchAlert(
                 icon: .symbol("sparkle", .claude),
                 source: "Claude",
-                title: "Claude a répondu · \(askedQuestion)",
+                title: String(localized: "Claude a répondu · \(askedQuestion)"),
                 body: plain.count > 300 ? String(plain.prefix(300)) + "…" : plain,
                 action: .run { [weak self] in self?.openAnswer() }
             ))
@@ -181,18 +182,12 @@ final class ClaudeAsk {
         needsLogin = false
     }
 
-    private func run(_ text: String, cli: URL, files: [URL]) async {
+    /// La commande `claude`, prête à lancer, et sa sortie.
+    private nonisolated static func makeProcess(_ cli: URL, _ arguments: [String]) -> (Process, Pipe) {
         let process = Process()
         process.executableURL = cli
-        process.currentDirectoryURL = Self.workingDirectory
-        process.arguments =
-            [
-                "-p", text,
-                "--output-format", "stream-json",
-                "--verbose",
-                "--include-partial-messages",
-                "--system-prompt", Self.systemPrompt,
-            ] + Self.toolArguments(for: files) + (sessionID.map { ["--resume", $0] } ?? [])
+        process.currentDirectoryURL = workingDirectory
+        process.arguments = arguments
         // Une app lancée depuis le Finder n'a qu'un PATH minimal.
         var environment = ProcessInfo.processInfo.environment
         environment["PATH"] = [
@@ -200,18 +195,30 @@ final class ClaudeAsk {
             "/usr/bin", "/bin", environment["PATH"] ?? "",
         ].joined(separator: ":")
         process.environment = environment
-
         let stdout = Pipe()
         process.standardOutput = stdout
         process.standardError = FileHandle.nullDevice
         process.standardInput = FileHandle.nullDevice
+        return (process, stdout)
+    }
+
+    private func run(_ text: String, cli: URL, files: [URL]) async {
+        let (process, stdout) = Self.makeProcess(
+            cli,
+            [
+                "-p", text,
+                "--output-format", "stream-json",
+                "--verbose",
+                "--include-partial-messages",
+                "--system-prompt", Self.systemPrompt,
+            ] + Self.toolArguments(for: files) + (sessionID.map { ["--resume", $0] } ?? []))
 
         // Remplacée entre-temps par une autre question : on ne lance rien.
         guard !Task.isCancelled else { return }
         do {
             try process.run()
         } catch {
-            errorMessage = "Impossible de lancer Claude Code : \(error.localizedDescription)"
+            errorMessage = String(localized: "Impossible de lancer Claude Code : \(error.localizedDescription)")
             return
         }
         self.process = process
@@ -225,7 +232,7 @@ final class ClaudeAsk {
                 handle(event)
             }
         } catch {
-            if !Task.isCancelled { errorMessage = "Lecture de la réponse interrompue." }
+            if !Task.isCancelled { errorMessage = String(localized: "Lecture de la réponse interrompue.") }
         }
     }
 
@@ -237,40 +244,27 @@ final class ClaudeAsk {
     /// ClickUp…). Sans outils ni conversation gardée.
     nonisolated static func complete(_ prompt: String) async throws -> String {
         guard let cli = defaultCLI else {
-            throw CompletionError(message: "Claude Code est introuvable : installe-le pour utiliser Claude.")
+            throw CompletionError(message: String(localized: "Claude Code est introuvable : installe-le pour utiliser Claude."))
         }
-        let process = Process()
-        process.executableURL = cli
-        process.currentDirectoryURL = workingDirectory
-        process.arguments = ["-p", prompt, "--output-format", "json", "--tools", ""]
-        var environment = ProcessInfo.processInfo.environment
-        environment["PATH"] = [
-            cli.deletingLastPathComponent().path, "/opt/homebrew/bin", "/usr/local/bin",
-            "/usr/bin", "/bin", environment["PATH"] ?? "",
-        ].joined(separator: ":")
-        process.environment = environment
-        let stdout = Pipe()
-        process.standardOutput = stdout
-        process.standardError = FileHandle.nullDevice
-        process.standardInput = FileHandle.nullDevice
+        let (process, stdout) = makeProcess(cli, ["-p", prompt, "--output-format", "json", "--tools", ""])
         do {
             try process.run()
         } catch {
-            throw CompletionError(message: "Impossible de lancer Claude Code : \(error.localizedDescription)")
+            throw CompletionError(message: String(localized: "Impossible de lancer Claude Code : \(error.localizedDescription)"))
         }
         var data = Data()
         for try await byte in stdout.fileHandleForReading.bytes { data.append(byte) }
         process.waitUntilExit()
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw CompletionError(message: "Claude Code n'a pas répondu.")
+            throw CompletionError(message: String(localized: "Claude Code n'a pas répondu."))
         }
         let result = json["result"] as? String ?? ""
         if json["is_error"] as? Bool == true {
             let status = json["api_error_status"] as? Int
             if status == 401 || result.localizedCaseInsensitiveContains("authenticat") {
-                throw CompletionError(message: "La connexion de Claude Code a expiré : lance `claude` puis /login.")
+                throw CompletionError(message: String(localized: "La connexion de Claude Code a expiré : lance `claude` puis /login."))
             }
-            throw CompletionError(message: result.isEmpty ? "Claude Code a renvoyé une erreur." : result)
+            throw CompletionError(message: result.isEmpty ? String(localized: "Claude Code a renvoyé une erreur.") : result)
         }
         return result
     }
@@ -304,8 +298,8 @@ final class ClaudeAsk {
                 needsLogin = status == 401 || result.localizedCaseInsensitiveContains("authenticat")
                 errorMessage =
                     needsLogin
-                    ? "La connexion de Claude Code a expiré."
-                    : (result.isEmpty ? "Claude Code a renvoyé une erreur." : result)
+                    ? String(localized: "La connexion de Claude Code a expiré.")
+                    : (result.isEmpty ? String(localized: "Claude Code a renvoyé une erreur.") : result)
             } else if answer.isEmpty {
                 // Pas de streaming partiel reçu : on prend la réponse finale.
                 answer = result

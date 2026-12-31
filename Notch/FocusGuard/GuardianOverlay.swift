@@ -172,7 +172,8 @@ final class GuardianOverlay {
 
             model.wiggle = true
             for count in [3, 2, 1] {
-                model.message = model.anger >= GuardianOverlay.lastWarning ? "Cette fois, c'est fini. \(count)…" : "\(count)…"
+                model.message =
+                    model.anger >= GuardianOverlay.lastWarning ? String(localized: "Cette fois, c'est fini. \(count)…") : "\(count)…"
                 try await Task.sleep(for: .seconds(1))
             }
             model.wiggle = false
@@ -181,7 +182,7 @@ final class GuardianOverlay {
             guard await stillThere() else {
                 model.eyes = .normal
                 model.openness = 0.25
-                model.message = "Ah, déjà parti ?"
+                model.message = String(localized: "Ah, déjà parti ?")
                 try await Task.sleep(for: .seconds(1))
                 model.message = nil
                 await goHome(speed: 300)
@@ -208,10 +209,10 @@ final class GuardianOverlay {
         guard busy, !grabbed else { return }
         if unchasable {
             // Elle ne bouge pas d'un pouce.
-            model.message = "Même pas peur !"
+            model.message = String(localized: "Même pas peur !")
             Task { [weak self] in
                 try? await Task.sleep(for: .seconds(1.2))
-                if self?.model.message == "Même pas peur !" { self?.model.message = nil }
+                if self?.model.message == String(localized: "Même pas peur !") { self?.model.message = nil }
             }
             return
         }
@@ -220,7 +221,7 @@ final class GuardianOverlay {
         model.wiggle = false
         model.openness = 1
         model.eyes = .worried
-        model.message = "D'accord, d'accord…"
+        model.message = String(localized: "D'accord, d'accord…")
         script = Task { [weak self] in
             try? await Task.sleep(for: .seconds(0.5))
             self?.model.message = nil

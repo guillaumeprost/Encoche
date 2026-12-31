@@ -60,6 +60,8 @@ final class CalendarController {
     private(set) var currentMeeting: CalendarEvent?
     /// Prochaine réunion juste après celle en cours (un quart d'heure au plus après sa fin).
     private(set) var followingMeeting: CalendarEvent?
+    /// Prochain événement (avec horaire) de l'heure qui vient, pour la pile de l'Accueil.
+    private(set) var nextMeeting: CalendarEvent?
     /// Prévenir de la fin de la réunion : seulement pendant une visio.
     @ObservationIgnored var isInCall: (@MainActor () -> Bool)?
     static let endWarning: TimeInterval = 5 * 60
@@ -73,6 +75,7 @@ final class CalendarController {
     @ObservationIgnored var alerts: AlertCenter?
     /// Préparer une réunion avec Claude (bouton du rappel d'une minute avant).
     @ObservationIgnored var onPrepare: (@MainActor (ClaudePrompts.Meeting) -> Void)?
+    @ObservationIgnored private var startsByDay: [Date: [Date]] = [:]
     @ObservationIgnored private var remindedIDs: Set<String> = []
     @ObservationIgnored private var reminderTimer: Timer?
     @ObservationIgnored private var countdownEnd: Task<Void, Never>?
@@ -160,6 +163,7 @@ final class CalendarController {
         let now = Date()
         updateUpcomingMeeting(now: now)
         updateCurrentMeeting(now: now)
+        updateNextMeeting(now: now)
         checkMeetingEnd(now: now)
         // Commence dans la minute (ou vient de commencer, si l'app était occupée).
         let predicate = store.predicateForEvents(
@@ -173,6 +177,15 @@ final class CalendarController {
             remindedIDs.insert(key)
             postReminder(for: event, startsIn: start)
         }
+    }
+
+    private func updateNextMeeting(now: Date) {
+        let predicate = store.predicateForEvents(withStart: now, end: now.addingTimeInterval(3600), calendars: nil)
+        let next = store.events(matching: predicate)
+            .filter { !$0.isAllDay && $0.startDate > now }
+            .min { $0.startDate < $1.startDate }
+            .map(Self.makeEvent)
+        if next != nextMeeting { nextMeeting = next }
     }
 
     /// Événement (avec horaire) qui commence dans les 10 prochaines minutes.
@@ -242,26 +255,26 @@ final class CalendarController {
         let minutes = max(Int((remaining / 60).rounded()), 1)
         var body = meeting.title
         if let next = followingMeeting {
-            body += " · Ensuite : \(next.title) à \(next.start.formatted(date: .omitted, time: .shortened))"
+            body += String(localized: " · Ensuite : \(next.title) à \(next.start.formatted(date: .omitted, time: .shortened))")
         }
         alerts?.post(
             NotchAlert(
                 icon: .symbol("hourglass", .orange),
-                source: "Calendrier",
-                title: "Fin dans \(minutes) min",
+                source: String(localized: "Calendrier", comment: "Nom de l'app Calendrier"),
+                title: String(localized: "Fin dans \(minutes) min"),
                 body: body
             ))
     }
 
     private func postReminder(for event: EKEvent, startsIn seconds: TimeInterval) {
-        let title = event.title?.isEmpty == false ? event.title! : "Événement"
-        let when = seconds > 5 ? "Commence dans 1 min" : "Commence maintenant"
+        let title = event.title?.isEmpty == false ? event.title! : String(localized: "Événement")
+        let when = seconds > 5 ? String(localized: "Commence dans 1 min") : String(localized: "Commence maintenant")
         let itemID = event.calendarItemIdentifier
         let openEvent: NotchAlert.Action = .openURL(URL(string: "ical://ekevent/\(itemID)?method=show&options=more")!)
 
         var alert = NotchAlert(
             icon: .symbol("calendar", .red),
-            source: "Calendrier",
+            source: String(localized: "Calendrier", comment: "Nom de l'app Calendrier"),
             title: title,
             body: [when, event.location].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "),
             action: openEvent
@@ -269,12 +282,12 @@ final class CalendarController {
         var buttons: [NotchAlert.Button] = []
         if let onPrepare {
             let meeting = Self.meeting(from: event)
-            buttons.append(.init(label: "Préparer", role: .normal) { onPrepare(meeting) })
+            buttons.append(.init(label: String(localized: "Préparer"), role: .normal) { onPrepare(meeting) })
         }
         if let url = MeetingLink.find(in: event) {
             // Avec un lien de visio : la notification attend une réponse.
-            buttons.insert(.init(label: "Ignorer", role: .normal) {}, at: 0)
-            buttons.append(.init(label: "Rejoindre", role: .primary) { NSWorkspace.shared.open(url) })
+            buttons.insert(.init(label: String(localized: "Ignorer"), role: .normal) {}, at: 0)
+            buttons.append(.init(label: String(localized: "Rejoindre"), role: .primary) { NSWorkspace.shared.open(url) })
         }
         // Sans visio, « Préparer » seul ne doit pas garder la notification affichée.
         if buttons.count > 1 { alert.buttons = buttons }
@@ -301,9 +314,20 @@ final class CalendarController {
             .map(Self.meeting(from:))
     }
 
+    /// Débuts de ces événements, gardés jusqu'au prochain changement du calendrier : l'Accueil les
+    /// demande à chaque rendu.
+    func meetingStarts(on day: Date) -> [Date] {
+        let key = calendar.startOfDay(for: day)
+        if let starts = startsByDay[key] { return starts }
+        let starts = meetings(on: day).map(\.start)
+        startsByDay = startsByDay.filter { $0.key >= calendar.startOfDay(for: Date()) }
+        startsByDay[key] = starts
+        return starts
+    }
+
     private static func meeting(from event: EKEvent) -> ClaudePrompts.Meeting {
         ClaudePrompts.Meeting(
-            title: event.title?.isEmpty == false ? event.title! : "Sans titre",
+            title: event.title?.isEmpty == false ? event.title! : String(localized: "Sans titre"),
             start: event.startDate,
             end: event.endDate,
             location: event.location,
@@ -322,7 +346,7 @@ final class CalendarController {
         CalendarEvent(
             id: "\(event.eventIdentifier ?? UUID().uuidString)-\(event.startDate.timeIntervalSince1970)",
             itemID: event.calendarItemIdentifier,
-            title: event.title?.isEmpty == false ? event.title : "Sans titre",
+            title: event.title?.isEmpty == false ? event.title : String(localized: "Sans titre"),
             start: event.startDate,
             end: event.endDate,
             isAllDay: event.isAllDay,
@@ -334,6 +358,7 @@ final class CalendarController {
     // MARK: - Chargement
 
     func reload() {
+        startsByDay = [:]
         guard access == .granted, let dayEnd = calendar.date(byAdding: .day, value: 1, to: selectedDay) else {
             events = []
             return

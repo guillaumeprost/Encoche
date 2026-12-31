@@ -162,11 +162,11 @@ struct QuestionAnsweredElsewhereTests {
             {"type":"user","message":{"content":[{"type":"text","text":"[Request interrupted by user]"}]}}
             {"type":"system","content":"x"}
             """
-        #expect(ClaudeCodeMonitor.endsWithInterruption(interrupted))
+        #expect(ClaudeCodeMonitor.ending(of: interrupted) == .interrupted)
         let resumed = interrupted + "\n" + #"{"type":"assistant","message":{"content":[{"type":"text","text":"Ok"}]}}"#
-        #expect(!ClaudeCodeMonitor.endsWithInterruption(resumed))
+        #expect(ClaudeCodeMonitor.ending(of: resumed) != .interrupted)
         let toolUse = #"{"type":"user","message":{"content":"[Request interrupted by user for tool use]"}}"#
-        #expect(ClaudeCodeMonitor.endsWithInterruption(toolUse))
+        #expect(ClaudeCodeMonitor.ending(of: toolUse) == .interrupted)
     }
 
     @Test func elapsedTimeReadsNaturally() {
@@ -174,6 +174,21 @@ struct QuestionAnsweredElsewhereTests {
         #expect(ClaudeCodeSession.elapsed(since: start, now: start.addingTimeInterval(42)) == "42 s")
         #expect(ClaudeCodeSession.elapsed(since: start, now: start.addingTimeInterval(185)) == "3 min")
         #expect(ClaudeCodeSession.elapsed(since: start, now: start.addingTimeInterval(3900)) == "1 h 05")
+    }
+
+    @Test func usageHistoryCoversThirtyDaysWithGaps() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/Paris")!
+        let today = calendar.startOfDay(for: Date(timeIntervalSinceReferenceDate: 800_000_000))
+        let twoDaysAgo = calendar.date(byAdding: .day, value: -2, to: today)!
+        let longAgo = calendar.date(byAdding: .day, value: -40, to: today)!
+        var day = ClaudeUsage.Day()
+        day.add(ClaudeUsage.Totals(input: 10, output: 5), project: "Encoche", model: nil)
+        let history = ClaudeUsage.history([twoDaysAgo: day, longAgo: day], endingOn: today, calendar: calendar)
+        #expect(history.count == ClaudeUsage.historyDays)
+        #expect(history.last?.date == today)
+        #expect(history.filter { $0.total > 0 }.map(\.date) == [twoDaysAgo])
+        #expect(history[history.count - 3].byProject == ["Encoche": 15])
     }
 
     @Test func modelNamesAreShort() {

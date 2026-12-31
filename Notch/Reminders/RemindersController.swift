@@ -29,6 +29,8 @@ final class RemindersController {
 
     private(set) var access: Access
     private(set) var reminders: [TodayReminder] = []
+    /// Rappels terminés depuis ce matin.
+    private(set) var completedToday = 0
 
     /// Base EventKit partagée avec le calendrier.
     private let store: EKEventStore
@@ -102,6 +104,17 @@ final class RemindersController {
             reminders = []
             return
         }
+        // Rappels terminés aujourd'hui (ici ou ailleurs), pour le résumé du soir.
+        let dayStart = Calendar.current.startOfDay(for: Date())
+        let done = store.predicateForCompletedReminders(withCompletionDateStarting: dayStart, ending: dayEnd, calendars: nil)
+        store.fetchReminders(matching: done) { [weak self] items in
+            let count = items?.count ?? 0
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    if self?.completedToday != count { self?.completedToday = count }
+                }
+            }
+        }
         // Sans date de début : aussi les rappels en retard.
         let predicate = store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: dayEnd, calendars: nil)
         store.fetchReminders(matching: predicate) { [weak self] items in
@@ -124,7 +137,7 @@ final class RemindersController {
         let components = item.dueDateComponents
         return TodayReminder(
             id: item.calendarItemIdentifier,
-            title: item.title?.isEmpty == false ? item.title! : "Sans titre",
+            title: item.title?.isEmpty == false ? item.title! : String(localized: "Sans titre"),
             due: components.flatMap { Calendar.current.date(from: $0) },
             hasTime: components?.hour != nil,
             list: item.calendar?.title ?? "",

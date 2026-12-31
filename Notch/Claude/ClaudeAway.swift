@@ -1,9 +1,10 @@
 import AppKit
 import Observation
 
-/// Ce que fait Claude Code pendant que tu n'es pas devant le Mac (économiseur d'écran ou écran
-/// verrouillé) : une notification sur ton téléphone et un son quand une session t'attend ou
-/// termine, puis un résumé dans l'encoche à ton retour. Retient aussi les sessions coupées par
+/// Ce que fait Claude Code pendant que tu n'es pas devant le Mac (économiseur d'écran, écran
+/// verrouillé ou éteint, ou 10 minutes sans y toucher : voir `UserPresence`) : une notification
+/// sur ton téléphone et un son quand une session t'attend ou termine, puis un résumé dans
+/// l'encoche à ton retour. Retient aussi les sessions coupées par
 /// la mise en veille du Mac, pour te les montrer au réveil.
 @Observable
 @MainActor
@@ -25,70 +26,40 @@ final class ClaudeAway {
     @ObservationIgnored private let settings: AppSettings
     @ObservationIgnored private let alerts: AlertCenter
     @ObservationIgnored private let phone: ClaudePhone
-    @ObservationIgnored private var screenSaverRunning = false
-    @ObservationIgnored private var screenLocked = false
+    @ObservationIgnored private let presence: UserPresence
     /// État de chaque session à la dernière observation, pour repérer les changements.
     @ObservationIgnored private var lastStates: [String: ClaudeCodeSession.State] = [:]
     /// Sessions qui travaillaient quand le Mac s'est endormi, et l'heure de l'endormissement.
     @ObservationIgnored private var sleptAt: Date?
     @ObservationIgnored private var interrupted: [String] = []
 
-    init(claudeCode: ClaudeCodeMonitor, settings: AppSettings, alerts: AlertCenter, phone: ClaudePhone) {
+    init(
+        claudeCode: ClaudeCodeMonitor, settings: AppSettings, alerts: AlertCenter, phone: ClaudePhone,
+        presence: UserPresence
+    ) {
         self.phone = phone
         self.claudeCode = claudeCode
         self.settings = settings
         self.alerts = alerts
-        let distributed = DistributedNotificationCenter.default()
-        let pairs: [(String, @MainActor (ClaudeAway) -> Void)] = [
-            (
-                "com.apple.screensaver.didstart",
-                {
-                    $0.screenSaverRunning = true
-                    $0.presenceChanged()
-                }
-            ),
-            (
-                "com.apple.screensaver.didstop",
-                {
-                    $0.screenSaverRunning = false
-                    $0.presenceChanged()
-                }
-            ),
-            (
-                "com.apple.screenIsLocked",
-                {
-                    $0.screenLocked = true
-                    $0.presenceChanged()
-                }
-            ),
-            (
-                "com.apple.screenIsUnlocked",
-                {
-                    $0.screenLocked = false
-                    $0.presenceChanged()
-                }
-            ),
-        ]
-        for (name, action) in pairs {
-            distributed.addObserver(forName: .init(name), object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { if let self { action(self) } }
-            }
-        }
-        let workspace = NSWorkspace.shared.notificationCenter
-        workspace.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.willSleep() }
-        }
-        workspace.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.didWake() }
-        }
+        self.presence = presence
+        presence.onSleep { [weak self] in self?.willSleep() }
+        presence.onWake { [weak self] in self?.didWake() }
         lastStates = Dictionary(uniqueKeysWithValues: claudeCode.sessions.map { ($0.id, $0.state) })
+        observePresence()
         observe()
     }
 
     // MARK: - Présence
 
-    private func presenceChanged() {
-        let away = screenSaverRunning || screenLocked
+    private func observePresence() {
+        withObservationTracking {
+            presenceChanged(presence.isAway)
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.observePresence() }
+        }
+    }
+
+    private func presenceChanged(_ away: Bool) {
         guard away != isAway else { return }
         isAway = away
         phone.isAway = away
@@ -141,7 +112,9 @@ final class ClaudeAway {
     }
 
     private static func failureMessage(_ session: ClaudeCodeSession) -> String {
-        session.projectName + (session.failure?.kind == .limit ? " a atteint la limite" : " s'est arrêté sur une erreur")
+        session.failure?.kind == .limit
+            ? String(localized: "\(session.projectName) a atteint la limite")
+            : String(localized: "\(session.projectName) s'est arrêté sur une erreur")
     }
 
     /// Texte envoyé au téléphone : « Notch t'attend » et ce qu'il demande.
@@ -149,12 +122,15 @@ final class ClaudeAway {
         let name = session.projectName
         switch kind {
         case .waiting:
-            return ("\(name) t'attend", session.detail ?? session.title ?? "Claude a besoin de toi")
+            return (String(localized: "\(name) t'attend"), session.detail ?? session.title ?? String(localized: "Claude a besoin de toi"))
         case .done where session.failure != nil:
-            return (failureMessage(session), session.title ?? "Claude n'a pas fini")
+            return (failureMessage(session), session.title ?? String(localized: "Claude n'a pas fini"))
         case .done:
             let summary = session.changeSummary.map { " · \($0)" } ?? ""
-            return ("\(name) a terminé\(summary)", session.title ?? session.prompt.map { String($0.prefix(120)) } ?? "Tâche terminée")
+            return (
+                String(localized: "\(name) a terminé\(summary)"),
+                session.title ?? session.prompt.map { String($0.prefix(120)) } ?? String(localized: "Tâche terminée")
+            )
         }
     }
 
@@ -180,21 +156,23 @@ final class ClaudeAway {
             if session.state == .waiting {
                 waiting += 1
                 let since = ClaudeCodeSession.elapsed(since: event.date, now: now)
-                lines.append("\(session.projectName) t'attend depuis \(since)")
+                lines.append(String(localized: "\(session.projectName) t'attend depuis \(since)"))
             } else if session.state == .done, session.failure != nil {
                 stopped += 1
                 lines.append(failureMessage(session))
             } else if event.kind == .done || session.state == .done {
                 done += 1
-                lines.append("\(session.projectName) a terminé" + (session.changeSummary.map { " · \($0)" } ?? ""))
+                let summary = session.changeSummary.map { " · \($0)" } ?? ""
+                lines.append(String(localized: "\(session.projectName) a terminé\(summary)"))
             }
         }
         guard !lines.isEmpty else { return nil }
         var parts: [String] = []
-        if done > 0 { parts.append(done == 1 ? "1 terminée" : "\(done) terminées") }
-        if stopped > 0 { parts.append(stopped == 1 ? "1 arrêtée" : "\(stopped) arrêtées") }
-        if waiting > 0 { parts.append(waiting == 1 ? "1 t'attend" : "\(waiting) t'attendent") }
-        return ("Pendant ton absence : " + parts.joined(separator: ", "), lines)
+        if done > 0 { parts.append(done == 1 ? String(localized: "1 terminée") : String(localized: "\(done) terminées")) }
+        if stopped > 0 { parts.append(stopped == 1 ? String(localized: "1 arrêtée") : String(localized: "\(stopped) arrêtées")) }
+        if waiting > 0 { parts.append(waiting == 1 ? String(localized: "1 t'attend") : String(localized: "\(waiting) t'attendent")) }
+        let counts = parts.joined(separator: ", ")
+        return (String(localized: "Pendant ton absence : \(counts)"), lines)
     }
 
     private func showSummary() {
@@ -212,7 +190,7 @@ final class ClaudeAway {
             body: summary.lines.joined(separator: "\n"),
             action: sessions.first.map { first in .run { [weak self] in self?.claudeCode.focus(first.id) } })
         alert.buttons =
-            [NotchAlert.Button(label: "OK", role: .normal) {}]
+            [NotchAlert.Button(label: String(localized: "OK"), role: .normal) {}]
             + sessions.prefix(2).map { session in
                 NotchAlert.Button(label: session.projectName, role: session.state == .waiting ? .primary : .normal) {
                     [weak self] in self?.claudeCode.focus(session.id)
@@ -240,11 +218,12 @@ final class ClaudeAway {
         var alert = NotchAlert(
             icon: .symbol("moon.zzz.fill", .claude),
             source: "Claude Code",
-            title: sessions.count == 1 ? "Claude a été mis en pause" : "\(sessions.count) sessions mises en pause",
-            body: "Le Mac a dormi \(duration) pendant que Claude travaillait (\(names)). Vérifie qu'il a bien repris.",
+            title: sessions.count == 1
+                ? String(localized: "Claude a été mis en pause") : String(localized: "\(sessions.count) sessions mises en pause"),
+            body: String(localized: "Le Mac a dormi \(duration) pendant que Claude travaillait (\(names)). Vérifie qu'il a bien repris."),
             action: .run { [weak self] in self?.claudeCode.focus(sessions[0].id) })
         alert.buttons =
-            [NotchAlert.Button(label: "OK", role: .normal) {}]
+            [NotchAlert.Button(label: String(localized: "OK"), role: .normal) {}]
             + sessions.prefix(2).map { session in
                 NotchAlert.Button(label: session.projectName, role: .primary) { [weak self] in
                     self?.claudeCode.focus(session.id)

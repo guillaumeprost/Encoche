@@ -2,6 +2,7 @@ import SwiftUI
 
 enum NotchTab: String, CaseIterable {
     case home
+    case messages
     case calendar
     case reminders
     case clickUp
@@ -15,6 +16,7 @@ enum NotchTab: String, CaseIterable {
     var symbol: String {
         switch self {
         case .home: "music.note.house"
+        case .messages: "message"
         case .calendar: "calendar"
         case .reminders: "checklist"
         case .clickUp: "checkmark.rectangle.stack"
@@ -29,17 +31,32 @@ enum NotchTab: String, CaseIterable {
 
     var label: String {
         switch self {
-        case .home: "Accueil"
-        case .calendar: "Calendrier"
-        case .reminders: "Rappels"
-        case .clickUp: "ClickUp"
-        case .music: "Musique"
-        case .house: "Raccourcis"
-        case .shelf: "Étagère"
-        case .clipboard: "Presse-papier"
-        case .notifications: "Notifications"
-        case .claude: "Claude"
+        case .home: String(localized: "Accueil")
+        case .messages: String(localized: "Messages")
+        case .calendar: String(localized: "Calendrier")
+        case .reminders: String(localized: "Rappels")
+        case .clickUp: String(localized: "ClickUp")
+        case .music: String(localized: "Musique")
+        case .house: String(localized: "Raccourcis")
+        case .shelf: String(localized: "Étagère")
+        case .clipboard: String(localized: "Presse-papier")
+        case .notifications: String(localized: "Notifications")
+        case .claude: String(localized: "Claude")
         }
+    }
+
+    /// Onglets qu'on peut désactiver dans les réglages : tous sauf l'Accueil, où l'on revient toujours.
+    static let optional = allCases.filter { $0 != .home }
+
+    /// Onglets désactivés, tels qu'enregistrés. Un onglet ajouté plus tard est donc activé.
+    static func disabled(from saved: [String]) -> Set<NotchTab> {
+        Set(saved.compactMap(NotchTab.init)).intersection(optional)
+    }
+
+    /// Onglets de la barre. Un onglet désactivé n'y est que pendant qu'il est affiché, quand une action
+    /// y a mené (fichier déposé, notification de Claude…).
+    static func shown(disabled: Set<NotchTab>, current: NotchTab, isAvailable: (NotchTab) -> Bool) -> [NotchTab] {
+        allCases.filter { isAvailable($0) && (!disabled.contains($0) || $0 == current) }
     }
 }
 
@@ -55,11 +72,20 @@ struct TopBar: View {
     @Environment(MusicController.self) private var music
     @Environment(ClickUpController.self) private var clickUp
     @Environment(AppPresence.self) private var presence
+    @Environment(IMessage.self) private var iMessage
+    @Environment(WhatsApp.self) private var whatsApp
+    @Environment(SmartStackModel.self) private var stack
+    @Environment(MessagesInbox.self) private var inbox
+
+    private var hasUnreadMessages: Bool {
+        iMessage.unread + whatsApp.unread > 0
+            || inbox.social(history: alerts.history, lastActivated: stack.lastActivated, now: Date()).contains { $0.unread > 0 }
+    }
 
     /// Onglets affichés : ceux d'une app (Calendrier, Rappels, Musique, Claude, ClickUp)
-    /// seulement pendant qu'elle est ouverte.
+    /// seulement pendant qu'elle est ouverte, et sans ceux désactivés dans les réglages.
     private var visibleTabs: [NotchTab] {
-        NotchTab.allCases.filter(presence.isVisible)
+        NotchTab.shown(disabled: settings.disabledTabs, current: settings.tab, isAvailable: presence.isVisible)
     }
 
     /// Onglets centrés ; avec une encoche physique, répartis de part et d'autre de la caméra.
@@ -94,6 +120,13 @@ struct TopBar: View {
                 .onGeometryChange(for: CGFloat.self, of: \.size.width) { chipsWidth = $0 }
         }
         .onChange(of: requiredWidth, initial: true) { vm.topBarWidth = requiredWidth }
+        .task {
+            // Pour les non-lus de Messenger et d'Instagram, quel que soit l'onglet.
+            while !Task.isCancelled {
+                inbox.refreshShared()
+                try? await Task.sleep(for: .seconds(3))
+            }
+        }
     }
 
     @State private var chipsWidth: CGFloat = 0
@@ -137,6 +170,8 @@ struct TopBar: View {
                     .overlay(alignment: .topTrailing) {
                         if tab == .claude, claudeCode.waitingCount > 0 {
                             Circle().fill(Color.claude).frame(width: 6, height: 6).offset(x: -3, y: 2)
+                        } else if tab == .messages, hasUnreadMessages, settings.tab != .messages {
+                            Circle().fill(.blue).frame(width: 6, height: 6).offset(x: -3, y: 2)
                         } else if tab == .notifications, alerts.unreadCount > 0, settings.tab != .notifications {
                             Circle().fill(.red).frame(width: 6, height: 6).offset(x: -3, y: 2)
                         }
@@ -155,21 +190,21 @@ struct TopBar: View {
                     .transition(.opacity)
             }
             if settings.tab == .clipboard, !clipboard.items.isEmpty {
-                IconButton(symbol: "trash", help: "Vider l'historique (les épinglés sont conservés)") {
+                IconButton(symbol: "trash", help: String(localized: "Vider l'historique (les épinglés sont conservés)")) {
                     withAnimation(.snappy) { clipboard.clearUnpinned() }
                 }
                 .transition(.opacity)
             }
             if settings.tab == .shelf, !shelf.items.isEmpty {
-                IconButton(symbol: "airplayaudio", help: "Tout envoyer par AirDrop") { shelf.airDrop(shelf.items) }
+                IconButton(symbol: "airplayaudio", help: String(localized: "Tout envoyer par AirDrop")) { shelf.airDrop(shelf.items) }
                     .transition(.opacity)
-                IconButton(symbol: "trash", help: "Vider l'étagère (les fichiers ne sont pas supprimés)") {
+                IconButton(symbol: "trash", help: String(localized: "Vider l'étagère (les fichiers ne sont pas supprimés)")) {
                     withAnimation(.snappy) { shelf.removeAll() }
                 }
                 .transition(.opacity)
             }
             if settings.tab == .notifications, !alerts.history.isEmpty {
-                IconButton(symbol: "trash", help: "Effacer l'historique") {
+                IconButton(symbol: "trash", help: String(localized: "Effacer l'historique")) {
                     withAnimation(.snappy) { alerts.clearHistory() }
                 }
                 .transition(.opacity)
@@ -239,8 +274,8 @@ private struct IconButton: View {
     }
 }
 
-/// Onglet d'accueil : lecteur à gauche, calendrier au milieu, rappels à droite, et une question à
-/// Claude en dessous.
+/// Onglet d'accueil : lecteur, calendrier et pile « À suivre » (messages, réunion, Claude, PR, rappels,
+/// ClickUp) dans l'ordre choisi ; en dessous, une question à Claude et les raccourcis favoris.
 struct HomeTab: View {
     @Environment(AppSettings.self) private var settings
     @Environment(ClaudeAsk.self) private var ask
@@ -249,57 +284,42 @@ struct HomeTab: View {
     var body: some View {
         let columns = vm.homeColumns
         VStack(spacing: 10) {
-            if columns.isEmpty {
-                // Aucune des apps de l'accueil n'est ouverte.
-                VStack(spacing: 6) {
-                    Image(systemName: "moon.zzz")
-                        .font(.system(size: 20))
-                        .foregroundStyle(.primary.opacity(0.4))
-                    Text("Ouvre Musique, Calendrier ou Rappels pour les retrouver ici")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.primary.opacity(0.6))
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .transition(.opacity)
-            } else {
-                HStack(spacing: 20) {
-                    // Un séparateur entre deux colonnes affichées.
-                    ForEach(Array(visible(columns).enumerated()), id: \.element) { index, column in
-                        if index > 0 { divider }
-                        view(for: column)
-                            .transition(.opacity)
-                    }
+            HStack(spacing: 20) {
+                // Un séparateur entre deux colonnes affichées.
+                ForEach(Array(columns.visible.enumerated()), id: \.element) { index, column in
+                    if index > 0 { divider }
+                    view(for: column)
+                        .transition(.opacity)
                 }
             }
-            if columns.claudeField {
-                // Même champ que l'onglet Claude. Par défaut, une nouvelle conversation dans Claude Chat ;
-                // la réponse à une question rapide s'affiche dans l'onglet Claude.
-                @Bindable var ask = ask
-                ClaudeTabField(target: $ask.homeTarget, defaultSession: nil) {
-                    ask.target = .quickQuestion
-                    settings.tab = .claude
+            if columns.hasBottomRow {
+                HStack(spacing: 8) {
+                    if columns.claudeField {
+                        // Même champ que l'onglet Claude. Par défaut, une nouvelle conversation dans Claude Chat ;
+                        // la réponse à une question rapide s'affiche dans l'onglet Claude.
+                        @Bindable var ask = ask
+                        ClaudeTabField(target: $ask.homeTarget, defaultSession: nil) {
+                            ask.target = .quickQuestion
+                            settings.tab = .claude
+                        }
+                    }
+                    // Seuls, ils ont la place de montrer leur nom.
+                    ForEach(settings.homeShortcuts, id: \.self) { name in
+                        FavoriteShortcutButton(name: name, showsName: !columns.claudeField)
+                    }
                 }
                 .transition(.opacity)
             }
         }
     }
 
-    private enum Column: Hashable { case music, calendar, reminders, clickUp }
-
-    private func visible(_ columns: HomeColumns) -> [Column] {
-        [
-            columns.music ? .music : nil, columns.calendar ? .calendar : nil,
-            columns.reminders ? .reminders : nil, columns.clickUp ? .clickUp : nil,
-        ].compactMap { $0 }
-    }
-
     @ViewBuilder
-    private func view(for column: Column) -> some View {
+    private func view(for column: HomeColumn) -> some View {
         switch column {
-        case .music: ExpandedMusicView().frame(width: HomeColumns.musicWidth)
-        case .calendar: CalendarView()
-        case .reminders: RemindersColumn().frame(width: HomeColumns.remindersWidth)
-        case .clickUp: ClickUpColumn().frame(width: NotchViewModel.clickUpColumnWidth)
+        case .music: ExpandedMusicView(extraHeight: vm.homeTallHeight).frame(width: HomeColumns.musicWidth)
+        case .calendar: CalendarView(large: vm.homeTallHeight >= NotchViewModel.largeHomeThreshold)
+        // Plus de place (écran externe élargi) : la pile en prend sa part avec le calendrier.
+        case .stack: SmartStackColumn().frame(minWidth: HomeColumns.stackWidth, maxWidth: .infinity)
         }
     }
 

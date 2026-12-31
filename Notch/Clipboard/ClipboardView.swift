@@ -26,7 +26,7 @@ struct ClipboardView: View {
                             .onTapGesture { copy(item) }
                             .contextMenu {
                                 Button("Copier") { copy(item) }
-                                Button(item.pinned ? "Désépingler" : "Épingler") {
+                                Button(item.pinned ? String(localized: "Désépingler") : String(localized: "Épingler")) {
                                     withAnimation(.snappy) { clipboard.togglePin(item) }
                                 }
                                 claudeActions(item)
@@ -176,9 +176,11 @@ private struct ClipCard: View {
                         .font(.system(size: 11.5, weight: .medium))
                         .lineLimit(2)
                     if urls.count > 1 {
-                        Text("+ \(urls.count - 1) autre\(urls.count > 2 ? "s" : "")")
-                            .font(.system(size: 10))
-                            .foregroundStyle(.primary.opacity(0.5))
+                        Group {
+                            if urls.count > 2 { Text("+ \(urls.count - 1) autres") } else { Text("+ 1 autre") }
+                        }
+                        .font(.system(size: 10))
+                        .foregroundStyle(.primary.opacity(0.5))
                     }
                 }
             }

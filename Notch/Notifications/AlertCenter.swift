@@ -39,8 +39,8 @@ struct NotchAlert: Identifiable {
     let icon: Icon
     /// Nom de l'app ou du module d'origine.
     let source: String
-    let title: String
-    let body: String?
+    var title: String
+    var body: String?
     var date = Date()
     var action: Action?
     /// Une notification avec des boutons attend une réponse : elle reste affichée.
@@ -52,6 +52,8 @@ struct NotchAlert: Identifiable {
     var aliasTitle: String?
     /// Texte sous lequel elle arrive avec ce titre.
     var aliasBody: String?
+    /// Photo, vidéo ou vocal joint au message.
+    var media: AlertMedia?
     /// Conversation d'origine (ex. `whatsapp:<identifiant>`) : les messages suivants de la même
     /// conversation s'empilent dans cette notification au lieu de défiler un par un.
     var threadKey: String?
@@ -69,6 +71,42 @@ struct NotchAlert: Identifiable {
     var expires = false
 
     var isPersistent: Bool { !buttons.isEmpty && !expires }
+
+    /// Largeur disponible pour les boutons, et hauteur d'une rangée avec son espacement.
+    static let buttonsWidth: CGFloat = 400
+    static let buttonRowHeight: CGFloat = 32
+
+    /// Boutons répartis en rangées : des réponses longues passent à la ligne au lieu d'être coupées.
+    var buttonRows: [[Button]] {
+        let font = NSFont.systemFont(ofSize: 11.5, weight: .semibold)
+        var rows: [[Button]] = []
+        var width: CGFloat = 0
+        for button in buttons {
+            // Marges du bouton (24) et espace entre deux boutons (6).
+            let needed = (button.label as NSString).size(withAttributes: [.font: font]).width.rounded(.up) + 30
+            if rows.isEmpty || width + needed > Self.buttonsWidth {
+                rows.append([button])
+                width = needed
+            } else {
+                rows[rows.count - 1].append(button)
+                width += needed
+            }
+        }
+        return rows
+    }
+
+    /// Version montrée pendant un partage d'écran : l'app d'origine seulement, sans expéditeur,
+    /// texte, photo ni champ de réponse. Les boutons restent (une demande de Claude attend).
+    var redacted: NotchAlert {
+        var copy = self
+        copy.title = String(localized: "Notification masquée")
+        copy.body = String(localized: "Écran partagé : ouvre l'encoche pour la lire.")
+        copy.media = nil
+        copy.avatar = nil
+        copy.reply = nil
+        copy.pulses = false
+        return copy
+    }
 }
 
 /// File d'attente des notifications : une seule affichée à la fois, environ 5 secondes,
@@ -84,7 +122,13 @@ final class AlertCenter {
     private static let maxAge: TimeInterval = 60
 
     private(set) var current: NotchAlert?
-    /// Notifications reçues, plus récentes d'abord. En mémoire seulement : rien n'est écrit sur le disque.
+
+    /// Écran partagé ou enregistré : la notification affichée masque son contenu.
+    var hidesContent = false
+
+    /// La notification telle qu'elle s'affiche sous l'encoche (masquée pendant un partage d'écran).
+    var displayed: NotchAlert? { hidesContent ? current?.redacted : current }
+    /// Notifications reçues, plus récentes d'abord, gardées d'un lancement à l'autre.
     private(set) var history: [NotchAlert] = []
     private(set) var unreadCount = 0
     private static let historyLimit = 100
@@ -305,6 +349,15 @@ final class AlertCenter {
             history[index].buttons = []
         }
         if current?.buttons.contains(where: { $0.id == button.id }) == true { dismiss() }
+    }
+
+    /// Remplace une notification affichée ou en file par sa nouvelle version (même identifiant).
+    func replace(_ alert: NotchAlert) {
+        if current?.id == alert.id {
+            current = alert
+        } else if let index = queue.firstIndex(where: { $0.id == alert.id }) {
+            queue[index] = alert
+        }
     }
 
     /// Retire une notification précise, affichée ou en file (demande tranchée ailleurs).

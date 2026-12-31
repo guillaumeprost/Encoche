@@ -72,7 +72,7 @@ struct ClaudeTab: View {
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .help(showsQuota ? "Revenir à la session" : "Voir les quotas")
+                .help(showsQuota ? String(localized: "Revenir à la session") : String(localized: "Voir les quotas"))
             }
         }
         .animation(.snappy(duration: 0.25), value: showsQuota)
@@ -84,19 +84,19 @@ struct ClaudeTab: View {
 
 /// Endort le Mac une fois que Claude a tout terminé.
 private struct ClaudeSleepButton: View {
-    @Environment(ClaudeNight.self) private var night
+    @Environment(ClaudePower.self) private var power
     @Environment(ClaudeCodeMonitor.self) private var monitor
 
     var body: some View {
-        let on = night.sleepsWhenDone
+        let on = power.sleepsWhenDone
         LiveLineToggle(
             symbol: "moon.zzz",
             isOn: on,
             tint: .indigo,
             isAvailable: monitor.hooksInstalled,
-            help: on ? "Ne plus endormir le Mac" : "Endormir le Mac quand Claude a tout terminé"
+            help: on ? String(localized: "Ne plus endormir le Mac") : String(localized: "Endormir le Mac quand Claude a tout terminé")
         ) {
-            night.sleepsWhenDone.toggle()
+            power.sleepsWhenDone.toggle()
         }
     }
 }
@@ -112,12 +112,15 @@ private struct SessionQueue: View {
         if !prompts.isEmpty || resume != nil {
             VStack(alignment: .leading, spacing: 5) {
                 if let resume {
-                    row("arrow.clockwise", "Reprise \(ClaudeQuota.describe(resume.date))", help: "Annuler la reprise") {
+                    row(
+                        "arrow.clockwise", String(localized: "Reprise \(ClaudeQuota.describe(resume.date))"),
+                        help: String(localized: "Annuler la reprise")
+                    ) {
                         night.cancelResume(sessionID)
                     }
                 }
                 ForEach(prompts) { prompt in
-                    row("clock", prompt.text, help: "Retirer de la file") { night.remove(prompt) }
+                    row("clock", prompt.text, help: String(localized: "Retirer de la file")) { night.remove(prompt) }
                 }
                 if let hold = night.holds[sessionID], !prompts.isEmpty {
                     HStack(spacing: 8) {
@@ -169,7 +172,8 @@ private struct ClaudeLiveButton: View {
             isOn: on,
             tint: .claude,
             isAvailable: monitor.hooksInstalled,
-            help: on ? "Désactiver le direct de Claude" : "Direct : ce que fait Claude, sous l'encoche"
+            help: on
+                ? String(localized: "Désactiver le direct de Claude") : String(localized: "Direct : ce que fait Claude, sous l'encoche")
         ) {
             settings.claudeLive.toggle()
         }
@@ -183,7 +187,7 @@ struct ClaudeLiveLineView: View {
     var body: some View {
         let session = monitor.workingSession
         // Entre la question et le premier outil, Claude n'a pas encore d'action à montrer.
-        var detail = session?.detail.flatMap { $0.isEmpty ? nil : $0 } ?? "Réfléchit…"
+        var detail = session?.detail.flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "Réfléchit…")
         // Plusieurs sessions au travail : on précise laquelle parle.
         if monitor.workingCount > 1, let session { detail = "\(session.projectName) · \(detail)" }
         return HStack(spacing: 7) {
@@ -272,6 +276,7 @@ struct ClaudeTabField: View {
     @Environment(ClaudeAsk.self) private var ask
     @Environment(NotchViewModel.self) private var vm
     @Environment(ClaudeNight.self) private var night
+    @Environment(\.colorScheme) private var colorScheme
     /// Destinataire choisi dans le menu (propre à chaque champ : accueil, onglet Claude).
     @Binding var target: ClaudeAsk.Target?
     /// Session visée quand rien n'a été choisi ; sans session, une nouvelle conversation.
@@ -317,13 +322,13 @@ struct ClaudeTabField: View {
             Group {
                 switch resolved {
                 case .session(let session):
-                    TextField("Répondre à \(session.title ?? session.projectName)…", text: $reply)
+                    field("Répondre à \(session.title ?? session.projectName)…", text: $reply)
                 case .newConversation:
-                    TextField("Nouvelle conversation dans Claude…", text: $reply)
+                    field("Nouvelle conversation dans Claude…", text: $reply)
                 case .newSession(let cwd):
-                    TextField("Que doit faire Claude Code dans \(ClaudeCodeSession.projectName(for: cwd)) ?", text: $reply)
+                    field("Que doit faire Claude Code dans \(ClaudeCodeSession.projectName(for: cwd)) ?", text: $reply)
                 case .quickQuestion:
-                    TextField("Question rapide à Claude…", text: $ask.question)
+                    field("Question rapide à Claude…", text: $ask.question)
                 }
             }
             .textFieldStyle(.plain)
@@ -375,13 +380,20 @@ struct ClaudeTabField: View {
         .onDisappear { vm.holdOpen = false }
     }
 
+    /// Champ au texte indicatif de couleur explicite : sur le verre, celle par défaut peut sortir
+    /// sombre sur sombre.
+    private func field(_ placeholder: LocalizedStringKey, text: Binding<String>) -> some View {
+        let ink = colorScheme == .dark ? Color.white : .black
+        return TextField(placeholder, text: text, prompt: Text(placeholder).foregroundStyle(ink.opacity(0.55)))
+    }
+
     /// Dossier d'une nouvelle session, choisi dans le Finder.
     static func chooseFolder() -> String? {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
-        panel.prompt = "Démarrer ici"
-        panel.message = "Dossier où démarrer la session Claude Code"
+        panel.prompt = String(localized: "Démarrer ici")
+        panel.message = String(localized: "Dossier où démarrer la session Claude Code")
         NSApp.activate()
         return panel.runModal() == .OK ? panel.url?.path : nil
     }
@@ -461,9 +473,9 @@ struct ClaudeTabField: View {
     private func chipTitle(_ resolved: Resolved) -> String {
         switch resolved {
         case .session(let session): session.title ?? session.projectName
-        case .newConversation: "Nouvelle conversation"
-        case .newSession(let cwd): "Session · \(ClaudeCodeSession.projectName(for: cwd))"
-        case .quickQuestion: "Question rapide"
+        case .newConversation: String(localized: "Nouvelle conversation")
+        case .newSession(let cwd): String(localized: "Session · \(ClaudeCodeSession.projectName(for: cwd))")
+        case .quickQuestion: String(localized: "Question rapide")
         }
     }
 
@@ -565,7 +577,7 @@ private struct SessionConversation: View {
                     } else if session.state == .working {
                         HStack(spacing: 8) {
                             ThinkingDots()
-                            Text(session.detail ?? "Réfléchit…")
+                            Text(session.detail ?? String(localized: "Réfléchit…"))
                                 .font(.system(size: 12))
                                 .foregroundStyle(.primary.opacity(0.5))
                                 .lineLimit(1)

@@ -64,6 +64,19 @@ final class VolumeController {
         isSettingVolume = false
     }
 
+    /// Un cran de volume (geste sur l'encoche), avec l'indicateur.
+    func nudge(up: Bool) {
+        guard isAdjustable else { return }
+        let step = Self.step
+        if up {
+            let base = isMuted ? 0 : volume
+            setVolume(((base + step) / step).rounded() * step)
+        } else {
+            setVolume(max(((volume - step) / step).rounded() * step, 0))
+        }
+        flashHUD()
+    }
+
     // MARK: - Touches de volume (à la place de macOS)
 
     /// Comme macOS : 16 crans, ou 64 avec Option + Maj.
@@ -124,8 +137,8 @@ final class VolumeController {
             NotchAlert(
                 icon: .symbol("speaker.wave.2.fill", .gray),
                 source: "Encoche",
-                title: "Remplacer l'indicateur de volume de macOS ?",
-                body: "Clique pour autoriser Encoche dans « Accessibilité ».",
+                title: String(localized: "Remplacer l'indicateur de volume de macOS ?"),
+                body: String(localized: "Clique pour autoriser Encoche dans « Accessibilité »."),
                 action: .run { [weak self] in self?.requestAccessibility() }
             ))
     }

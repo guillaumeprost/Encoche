@@ -51,23 +51,30 @@ enum LockClaudeContent {
             default: nil
             }
         }
-        let shown = sessions.compactMap { session in rank(session).map { (session, $0) } }
-            .sorted { $0.1 != $1.1 ? $0.1 < $1.1 : $0.0.updatedAt > $1.0.updatedAt }
-            .map(\.0)
-        return Array(shown.prefix(maxSessions))
+        let ranked: [(session: ClaudeCodeSession, rank: Int)] = sessions.compactMap { session in
+            guard let rank = rank(session) else { return nil }
+            return (session, rank)
+        }
+        let sorted = ranked.sorted { lhs, rhs in
+            if lhs.rank != rhs.rank { return lhs.rank < rhs.rank }
+            return lhs.session.updatedAt > rhs.session.updatedAt
+        }
+        return sorted.prefix(maxSessions).map(\.session)
     }
 
     /// « depuis 12 min », « Terminé ✓ · tests ✓ »…
     static func status(_ session: ClaudeCodeSession, now: Date) -> String {
         switch session.state {
         case .done:
-            let result = session.failure.map { $0.kind == .limit ? "Limite atteinte" : "Erreur" } ?? "Terminé ✓"
+            let result =
+                session.failure.map { $0.kind == .limit ? String(localized: "Limite atteinte") : String(localized: "Erreur") }
+                ?? String(localized: "Terminé ✓")
             guard session.failure == nil, let tests = session.testsPassed else { return result }
-            return result + (tests ? " · tests ✓" : " · tests ✗")
+            return tests ? String(localized: "\(result) · tests ✓") : String(localized: "\(result) · tests ✗")
         case .waiting:
-            return "depuis " + ClaudeCodeSession.elapsed(since: session.updatedAt, now: now)
+            return String(localized: "depuis \(ClaudeCodeSession.elapsed(since: session.updatedAt, now: now))")
         default:
-            return "depuis " + ClaudeCodeSession.elapsed(since: session.workStartedAt ?? session.updatedAt, now: now)
+            return String(localized: "depuis \(ClaudeCodeSession.elapsed(since: session.workStartedAt ?? session.updatedAt, now: now))")
         }
     }
 }
@@ -153,7 +160,7 @@ private struct LockTimerCard: View {
                     }
                     .frame(width: 42, height: 42)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(timer.kind.label + (timer.isPaused ? " · en pause" : ""))
+                        Text(timer.isPaused ? String(localized: "\(timer.kind.label) · en pause") : timer.kind.label)
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(.white.opacity(0.75))
                         Text(Clock.text(seconds))
@@ -179,7 +186,7 @@ struct LockClaudeCard: View {
         case .waiting: .waiting
         case .done where session.failure != nil || session.testsPassed == false: .worried
         case .done: .celebrating
-        default: .working
+        default: .working(tool: session.currentTool, compacting: session.detail == ClaudeActivity.compacting)
         }
     }
 
@@ -194,9 +201,9 @@ struct LockClaudeCard: View {
 
     private var line: String {
         switch session.state {
-        case .waiting: session.detail ?? "T'attend"
-        case .done: session.lastMessage ?? session.changeSummary ?? "A terminé"
-        default: session.detail ?? "Réfléchit…"
+        case .waiting: session.detail ?? String(localized: "T'attend")
+        case .done: session.lastMessage ?? session.changeSummary ?? String(localized: "A terminé")
+        default: session.detail ?? String(localized: "Réfléchit…")
         }
     }
 
@@ -279,13 +286,15 @@ private struct LockDownloadCard: View {
                 }
                 .frame(width: 42, height: 42)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(downloads.finishedName ?? downloads.currentName ?? "Téléchargement")
+                    Text(downloads.finishedName ?? downloads.currentName ?? String(localized: "Téléchargement"))
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
                     Text(
                         downloads.finishedName != nil
-                            ? "Terminé" : downloads.fraction.map { "\(Int(($0 * 100).rounded())) %" } ?? "En cours…"
+                            ? String(localized: "Terminé")
+                            : downloads.fraction.map { String(localized: "\(Int(($0 * 100).rounded())) %") }
+                                ?? String(localized: "En cours…")
                     )
                     .font(.system(size: 12.5, weight: .medium))
                     .foregroundStyle(.blue)

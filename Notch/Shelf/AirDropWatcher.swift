@@ -60,17 +60,17 @@ final class AirDropWatcher {
                 icon: .symbol("dot.radiowaves.up.forward", .blue),
                 source: "AirDrop",
                 title: Self.title(for: received),
-                body: "Sur l'Étagère",
+                body: String(localized: "Sur l'Étagère"),
                 action: .run { NSWorkspace.shared.activateFileViewerSelecting(received) }
             ))
     }
 
     /// « IMG_3670.HEIC reçu », « 3 photos reçues », « 4 fichiers reçus ».
     nonisolated static func title(for urls: [URL]) -> String {
-        if urls.count == 1 { return "\(urls[0].lastPathComponent) reçu" }
+        if urls.count == 1 { return String(localized: "\(urls[0].lastPathComponent) reçu") }
         let images = ["heic", "jpg", "jpeg", "png", "dng", "gif", "tiff"]
         let allImages = urls.allSatisfy { images.contains($0.pathExtension.lowercased()) }
-        return "\(urls.count) \(allImages ? "photos reçues" : "fichiers reçus")"
+        return allImages ? String(localized: "\(urls.count) photos reçues") : String(localized: "\(urls.count) fichiers reçus")
     }
 
     private static func names(in folder: URL) -> [String] {

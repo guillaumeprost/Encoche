@@ -24,6 +24,20 @@ final class NotchScreenManager {
             self?.fullScreenDisplays = displays
             self?.applyFullScreenState()
         }
+        observeSize()
+    }
+
+    /// Taille sur les écrans externes changée dans les réglages : les encoches se redimensionnent.
+    private func observeSize() {
+        withObservationTracking {
+            _ = services.settings.externalOpenWidth
+            _ = services.settings.externalHomeHeight
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                self?.syncScreens()
+                self?.observeSize()
+            }
+        }
     }
 
     private func syncScreens() {

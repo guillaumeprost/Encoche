@@ -95,12 +95,17 @@ struct SidecarButton: View {
                         label
                     }
                     .buttonStyle(.plain)
-                    .help(sidecar.isConnected(device) ? "Arrêter Sidecar sur \(device.name)" : "Utiliser \(device.name) comme écran")
+                    .help(
+                        sidecar.isConnected(device)
+                            ? String(localized: "Arrêter Sidecar sur \(device.name)")
+                            : String(localized: "Utiliser \(device.name) comme écran"))
                 } else {
                     Menu {
                         ForEach(sidecar.devices) { device in
                             Button(
-                                sidecar.isConnected(device) ? "Arrêter Sidecar sur \(device.name)" : "Utiliser \(device.name) comme écran"
+                                sidecar.isConnected(device)
+                                    ? String(localized: "Arrêter Sidecar sur \(device.name)")
+                                    : String(localized: "Utiliser \(device.name) comme écran")
                             ) {
                                 sidecar.toggle(device)
                             }

@@ -36,18 +36,31 @@ struct AppServices {
     let presence: AppPresence
     let screenshots: ScreenshotWatcher
     let home: HomeShortcuts
+    let smartStack = SmartStackModel()
+    let messagesInbox = MessagesInbox()
+    let sentry = SentryWatch()
+    let weather: WeatherController
     let claudeCode: ClaudeCodeMonitor
     let ask: ClaudeAsk
     let claudeUsage: ClaudeUsage
     let claudeQuota: ClaudeQuota
     let claudeNight: ClaudeNight
     let claudePhone: ClaudePhone
+    /// Es-tu devant le Mac ? (économiseur, verrouillage, écran éteint, inactivité, veille)
+    let userPresence: UserPresence
+    /// Écran allumé, Mac éveillé ou endormi, selon ce que fait Claude Code.
+    let claudePower: ClaudePower
     let claudeJournal: ClaudeJournal
     let claudeBriefing: ClaudeBriefing
     let launchAtLogin: LaunchAtLogin
     let systemNotifications: SystemNotificationWatcher
     let bannerSuppressor: BannerSuppressor
     let focusGuard: FocusGuard
+    let screenShare: ScreenShareMonitor
+    let external: ExternalActivities
+    let health: SystemHealth
+    let prWatch: ClaudePRWatch
+    let updater: Updater
 
     init() {
         settings = AppSettings()
@@ -118,8 +131,14 @@ struct AppServices {
         screenshots = ScreenshotWatcher()
         home = HomeShortcuts()
         claudeCode = ClaudeCodeMonitor()
-        presence = AppPresence(music: music, claudeCode: claudeCode, clickUp: clickUp)
+        // Activités envoyées par d'autres programmes sur le serveur local (`POST /activity`).
+        external = ExternalActivities()
+        external.alerts = alerts
+        let externalActivities = external
+        claudeCode.onActivity = { externalActivities.handle($0) }
+        presence = AppPresence(music: music, claudeCode: claudeCode, clickUp: clickUp, settings: settings)
         claudeCode.alerts = alerts
+        claudeCode.preferredTerminal = { [settings] in settings.sessionTerminal }
         timer.alerts = alerts
         volume.alerts = alerts
         volume.hud = hud
@@ -149,9 +168,16 @@ struct AppServices {
         claudeQuota.watch { claudeMonitor.hasRecentActivity }
         claudeNight = ClaudeNight(claudeCode: claudeCode, quota: claudeQuota, settings: settings, alerts: alerts)
         claudePhone = ClaudePhone(claudeCode: claudeCode, settings: settings)
+        let listens = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil
+        userPresence = UserPresence(listens: listens)
+        claudePower = ClaudePower(
+            claudeCode: claudeCode, night: claudeNight, settings: settings, battery: battery, presence: userPresence,
+            alerts: alerts, runs: listens)
         let phone = claudePhone
         Task { await phone.loadTokens() }
         claudeJournal = ClaudeJournal(claudeCode: claudeCode, settings: settings, alerts: alerts)
+        prWatch = ClaudePRWatch(claudeCode: claudeCode, settings: settings, alerts: alerts)
+        weather = WeatherController(settings: settings)
         let claudeAsk = ask
         calendar.onPrepare = { claudeAsk.ask(ClaudePrompts.meeting($0)) }
         let calendarController = calendar
@@ -209,7 +235,9 @@ struct AppServices {
                 guard !alertCenter.hasRecent(title: title, body: body) else { return true }
                 if let alert = watcher.messageAlert(from: content) {
                     // Résumé d'un message que la base des notifications a déjà donné en entier.
-                    if !alertCenter.hasRecent(title: alert.title, body: alert.body) { alertCenter.post(alert) }
+                    if !alertCenter.hasRecent(title: alert.title, body: alert.body) {
+                        alertCenter.post(alert, silently: callMode.isActive)
+                    }
                     return true
                 }
             }
@@ -217,7 +245,7 @@ struct AppServices {
             if bundleID == CalendarController.calendarBundleID,
                 let invitation = calendarController.invitationAlert(title: title)
             {
-                alertCenter.post(invitation)
+                alertCenter.post(invitation, silently: callMode.isActive)
                 return true
             }
             alertCenter.post(
@@ -227,10 +255,35 @@ struct AppServices {
                     title: title,
                     body: body,
                     action: bundleID.map { .openApp(bundleID: $0) }
-                ))
+                ), silently: callMode.isActive)
             return true
         }
         bannerSuppressor.start()
+        // Un vocal en cours de lecture garde sa notification affichée.
+        VoiceNotes.shared.onPlayingChange = { alertCenter.setEditing($0) }
+        VoiceNotes.shared.isTranscriptionEnabled = { settings.transcribeVoiceNotes }
+
+        // Écran partagé : les notifications masquent leur contenu (expéditeur, texte, photo).
+        screenShare = ScreenShareMonitor()
+        let shareMonitor = screenShare
+        let updateHiding: @MainActor @Sendable () -> Void = {
+            alertCenter.hidesContent = settings.hideNotificationsWhileSharing && shareMonitor.isSharing
+        }
+        screenShare.onChange = { _ in updateHiding() }
+        settings.onHideWhileSharingChange = updateHiding
+        updateHiding()
+
+        // Mécanismes non documentés de macOS : prévient une fois si l'un cesse de répondre.
+        health = SystemHealth()
+        health.alerts = alerts
+        health.notificationAccess = { watcher.access }
+        health.openSettings = { settings.openSettings(.permissions) }
+
+        // Nouvelle version sur GitHub : proposée une fois par jour au plus.
+        updater = Updater()
+        updater.alerts = alerts
+        updater.isEnabled = { settings.checkForUpdates }
+        updater.start()
     }
 }
 
@@ -267,15 +320,25 @@ extension View {
             .environment(services.presence)
             .environment(services.screenshots)
             .environment(services.home)
+            .environment(services.smartStack)
+            .environment(services.messagesInbox)
+            .environment(services.sentry)
+            .environment(services.weather)
             .environment(services.claudeCode)
             .environment(services.ask)
             .environment(services.claudeUsage)
             .environment(services.claudeQuota)
             .environment(services.claudeNight)
             .environment(services.claudePhone)
+            .environment(services.claudePower)
             .environment(services.claudeJournal)
             .environment(services.launchAtLogin)
             .environment(services.systemNotifications)
             .environment(services.focusGuard)
+            .environment(services.screenShare)
+            .environment(services.external)
+            .environment(services.health)
+            .environment(services.prWatch)
+            .environment(services.updater)
     }
 }
