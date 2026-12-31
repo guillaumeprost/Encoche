@@ -9,7 +9,11 @@
   music, calendar, notifications, Claude and live activities, right under your mouse.
 </p>
 
-🇫🇷 [Version française](README.md)
+🇫🇷 [Version française](README.md) · 📖 [Wiki: the full guide (in French)](https://github.com/guillaumeprost/Encoche/wiki)
+
+<p align="center">
+  <img src="docs/screenshots/en/home.jpg" alt="The open notch on Home: music, agenda, Up next stack and Claude field">
+</p>
 
 ---
 
@@ -18,20 +22,46 @@ Encoche lives in your screen's notch. Black at the top to blend in with the Mac'
 ## Features
 
 ### In the open notch
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/en/messages.jpg" alt="Messages tab: latest conversations"></td>
+    <td width="50%"><img src="docs/screenshots/en/claude.jpg" alt="Claude tab: a Claude Code session at work"></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/en/music.jpg" alt="Music tab: the player and synced lyrics"></td>
+    <td width="50%"><img src="docs/screenshots/en/clickup.jpg" alt="ClickUp tab: today's tasks"></td>
+  </tr>
+</table>
+
 - **Home**: the current track with its controls, today's agenda, the **Up next** stack and a field to ask Claude a question. You can reorder the columns, and up to 4 favorite shortcuts show at the bottom. Up next gathers what needs your attention: messages (iMessage, WhatsApp, Messenger), mail, a meeting about to start, Claude waiting, PRs, Sentry issues, reminders and ClickUp tasks. The **Messages** tab, also next to Up next, lists your latest iMessage, WhatsApp, Messenger and Instagram conversations, with photos and quick replies (Messenger and Instagram: read by a personal companion app, no replies; without it, only Messenger messages that sent a notification). An item can be put off until **later** (1 hour or tomorrow morning), and a PR or Sentry issue handed over to **Claude Code**.
 - **Calendar**: the month on the left, the chosen day's agenda on the right, with buttons to join video calls.
 - **Reminders**: today's and overdue reminders, ready to tick off right in the notch.
 - **Music**: the player (Music, Spotify, and also YouTube in the browser, Deezer, Podcasts…), and your choice of **synced lyrics** (the line being sung is highlighted, and a click jumps to it) or Music's **Up Next queue**. Albums that have one show their Apple Music **animated cover art**. The microphone button turns on **karaoke mode**: the line being sung appears under the closed notch.
 - **Shortcuts**: one tile per shortcut in the "Encoche" folder of the Shortcuts app (turn on a light, run a scene…).
-- **Shelf**: your latest screenshots, ready to drag wherever you like. Right-click to have Claude describe or summarize them.
+- **Shelf**: the files you drop on the notch, those received over AirDrop and your latest screenshots, ready to drag wherever you like or send over AirDrop. Right-click to have Claude describe or summarize them.
 - **Clipboard**: the history of what you copied (text, images, files), with items you can pin. Passwords from password managers are ignored. Right-click to **ask Claude**: explain, translate or correct a text, understand an error, describe an image or summarize a file.
 - **ClickUp** (when the ClickUp app is open, or always, your choice): your overdue, today's and in-progress tasks, to finish with one click. The creation field understands the date, time, priority and list: "Review the PR tomorrow 2pm !urgent #Mobile" (also "friday", "24/12", "in 2 weeks", "no date"). Right-click a task to **change its status**, **postpone** it (to a specific date and time if needed), start a **Pomodoro timed in ClickUp** (the timer follows the timer's pause and end) or a simple stopwatch, and hand it to **Claude**: summarize it, **split it into subtasks** you can tick before they're created, or **start a Claude Code session** on it in one of your projects. The **Activity** section shows the latest comment on each task and flags when you're mentioned. The **Chat** section lists your channels and direct messages, with their latest messages and a field to reply. An alert warns you a few minutes before a task is due, and a ClickUp error shows at the top of the tab instead of going unnoticed. The API token is set in Settings and stays in the Keychain.
 - **Notifications**: the notification history, kept across restarts, and a button to **summarize it with Claude**.
 - **Claude**: your token usage for the day and the week (broken down by project and by model on hover; a click shows your quotas and the **last 30 days' history**, day by day and by project), your 5 latest Claude Code sessions, with their progress, their agents, their conversation and how long they've been working, plus context fill and tokens used by each session, a field to **reply to a session** (drop a file on the session to attach it to your message, or right-click on the Shelf and the clipboard → "Send to Claude Code"), **start a Claude Code session** in one of your projects (new Terminal, iTerm, Ghostty or Warp tab) or ask a quick question. While a session is working, the clock in the field **queues** your request: it goes out when Claude is done, unless it asks you a question. The moon **puts the Mac to sleep** once everything is finished. When a task ends, the notification gives a recap (files changed, lines, tests). A file-edit request shows the changed lines before you approve it, and the notch warns you when your 5-hour or weekly quota goes past 80% then 95%.
 
+Every tab except Home can be **turned off** in **Settings → Tabs**. A tab you turn off leaves the bar, but still opens if an action leads to it (a dropped file, a click on a Claude notification).
+
 When music is loaded, a mini cover with play/pause and next shows at the top right, next to the **timer** button (Pomodoro, break, 1 to 60 minutes). **Drag a file onto the notch** to drop it on the Shelf.
 
 ### Around the closed notch
+
+<p align="center">
+  <img src="docs/screenshots/en/closed.jpg" alt="Live activities around the closed notch">
+</p>
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/en/permission.jpg" alt="A Claude Code permission request, to allow or deny from the notch"></td>
+    <td width="50%"><img src="docs/screenshots/en/message.jpg" alt="A WhatsApp message with a reply field and ready-made answers"></td>
+  </tr>
+</table>
+
 - **Live activities**: music, Claude Code at work (the little Claude Code character trots along on a command, looks up when it thinks, sweeps over the lines when it reads, types with both arms when it writes, shades its eyes when it searches the web and squashes down when it compacts), timer and Pomodoro, a meeting in less than 10 minutes, Focus mode, downloads, camera and microphone. The notch grows a little, and a second activity shows in a **bubble** beside it, like on iPhone.
 - **iPhone-style notifications**: all of the Mac's notifications show in the notch instead of macOS banners, on the main screen. On hover they expand and offer to dismiss; a click opens the app and dismisses the notification. When your screen is being **shared or recorded** (video call, screen capture), they show only the app name: no sender, no message, no photo.
 - **WhatsApp and Messages**: the sender's photo, a preview of photos and videos, a player for **voice messages** and their transcript, made on the Mac. On hover, reply or send a ready-made answer.
@@ -41,17 +71,19 @@ When music is loaded, a mini cover with play/pause and next shows at the top rig
 - **Claude without you**: a session stopped by the usage limit **resumes** when the limit is lifted (if that's within 6 hours). The notch warns you when **two sessions edit the same file**, and in the evening shows the **log** of Claude's work by project. With an ntfy topic protected by a token, you can **answer permission requests from your phone**: allow reads and edits in the project (if they fit entirely in the notification), tests and builds, and deny the rest. The buttons never contain that token: either a second token, limited to write access on the "-reponse" topic, or none if that topic is open to everyone for write-only.
 - **Morning briefing**: the first time you open the Mac before noon, Claude summarizes your day (calendar, ClickUp tasks, reminders). Can be turned off in Settings.
 - **Invitations**: an invitation received in Calendar shows with **Decline**, **Maybe** and **Accept**. With no answer, it leaves the notch after a few seconds but keeps its buttons in the Notifications tab.
-- **Meetings**: a reminder one minute before, with a **Prepare** button (Claude summarizes the invitation and suggests questions) and a **Join** button for Meet, Zoom, Teams, Webex, FaceTime or Whereby. During the call, the open notch offers to **mute the microphone**, **turn off the camera** (Meet, Zoom, Teams) and **leave the call**.
+- **Meetings**: a reminder one minute before, with a **Prepare** button (Claude summarizes the invitation and suggests questions) and a **Join** button for Meet, Zoom, Teams, Webex, FaceTime or Whereby. During the call, the open notch offers to **mute the microphone**, **turn off the camera** (Meet, Zoom, Teams) and **leave the call**. **⌃⌥M** mutes the microphone from anywhere (hold it to talk for as long as you press), a level meter shows that you're being heard, and **call mode** pauses the music and files notifications away without showing them.
 - **Volume, brightness, battery**: shown under the notch, without hiding the current activity.
 - **Trackpad gestures**: on the notch, two fingers left or right change track, up or down adjust the volume (a mouse wheel works too).
-- **Bluetooth devices**: AirPods, headphones or keyboards that connect, with their battery level.
+- **Bluetooth devices**: AirPods, headphones or keyboards that connect, with their battery level, and a warning when AirPods or headphones run low.
 - **Distraction guard** (✋ button next to the timer): after 30 seconds on a site or app from your list (YouTube, Instagram, Facebook…), a claw comes out of the notch, grabs the tab and carries it into the notch. While it's watching, a face under the notch follows your mouse and squints on a site from the list. Click the claw to shoo it away: it comes back 2 minutes later, then faster and angrier, and the third time it won't be pushed around anymore. The guard also turns on by itself during a Pomodoro (and, if you choose, during a Focus mode).
 - **Lock screen**: a padlock in the notch that opens when you unlock, activities under the clock, the music player above the profile picture, and a sound of your choice. A card shows what Claude Code is doing, and the screen saver is replaced by a Claude scene: its work live, or the sleeping mascot and the latest sessions.
 
 ### And also
+- At the top left of the open notch: AirPods and their battery, the **VPN** (with a switch) and the iPad as a second display (**Sidecar**).
+- The **Mac stays awake** while Claude works, and an **alert** tells you when memory is full, naming the app that uses the most.
 - A notch on **every screen**. On an external display, you can set the open notch's width and Home's height; by default, Home takes the same share of the screen's height as on the Mac.
 - Hidden when an app is **full screen**; it comes back down with the menu bar when the mouse touches the top of the screen.
-- **Settings** (right-click the notch → Settings…), arranged in panes with a sidebar: notch style (black, black glass, Liquid Glass), activities, lock screen, the status of each permission, and **diagnostics** for the internal macOS mechanisms Encoche depends on.
+- **Settings** (right-click the notch → Settings…), arranged in panes with a sidebar: notch style (black, black glass, Liquid Glass), which tabs to show, activities, lock screen, the status of each permission, and **diagnostics** for the internal macOS mechanisms Encoche depends on.
 - **Updates**: Encoche checks for a new version every day and offers to install it in one click (can be turned off).
 - **In French or English**, depending on the Mac's language.
 - Very light: about 0.1% CPU at rest.
@@ -96,12 +128,14 @@ Encoche guides you through each one. Their status is visible in its settings.
 
 | Permission | What it's for |
 |---|---|
-| **Full Disk Access** | Reading other apps' notifications |
+| **Full Disk Access** | Reading other apps' notifications, Messages and WhatsApp conversations, and the Focus mode |
 | **Accessibility** | Volume and brightness keys, reading and hiding macOS banners, reading the Music queue, turning off the camera or leaving a Meet call, pasting a reply into a Claude session |
 | **Calendar** | The agenda and meeting reminders |
 | **Reminders** | Today's reminders, to tick off |
-| **Automation** (Music, Spotify, Terminal, iTerm, Ghostty) | Controlling music, sending a reply to a Claude session in its terminal |
+| **Automation** (Music, Spotify, Messages, browser, Terminal, iTerm, Ghostty) | Controlling music, replying in Messages, finding the tab of a video or a Meet call, sending a reply to a Claude session in its terminal |
 | **Bluetooth** | Announcing device connections |
+| **Contacts** | The photo and name of people who message you |
+| **Microphone** | The level meter during a call; nothing is recorded |
 
 ### Claude Code hooks
 
@@ -117,10 +151,12 @@ These features query a public service, with no account or key:
 - **Rest of the album** (when the Music queue isn't readable): Apple's iTunes search receives the title, artist and album.
 - **Animated cover art**: the same search, then the album's page on Apple Music.
 - **Updates** (once a day, can be turned off): the GitHub API is read to find the latest published version. Nothing is sent.
+- **Site icons** (YouTube, Meet…): requested directly from the site itself, only once.
 - **Weather** (if you pick a city): [Open-Meteo](https://open-meteo.com) receives the name you search for, then the city's coordinates.
 
-These services are optional and only used if you connect them. Their tokens stay in the Keychain:
+These services are optional and only used if you connect them. The tokens you give Encoche stay in the Keychain:
 
+- **Claude**: your questions, and whatever you hand over to it (copied text, file, invitation, notifications to summarize…), go to Anthropic through the `claude` command, with your subscription. So does the morning briefing, if it's on. Your quotas are read from Anthropic's API.
 - **ClickUp** and **Sentry**: accessed with your personal token.
 - **ntfy**: receives the notifications sent to your phone, on the topic and server you choose.
 
@@ -143,7 +179,7 @@ Or directly over HTTP:
 curl -X POST http://127.0.0.1:47823/activity -d '{"id":"tests","title":"Tests","progress":0.3,"color":"green"}'
 ```
 
-Fields: `id` and `title` (required), `symbol` (an SF Symbol), `color` (`blue`, `green`, `orange`, `red`, `purple`, `pink`, `yellow`, `teal`, `gray`), `progress` (0 to 1), `detail`, `url` (opened on click, `https` or `file` only), `ttl` (seconds without news before it disappears, 10 minutes by default) and `state` (`running`, `done`, `failed`, or `end` to remove it without a word). A request coming from a web page (with an `Origin` header) is refused.
+Fields: `id` and `title` (required), `symbol` (an SF Symbol), `color` (`blue`, `green`, `orange`, `red`, `purple`, `pink`, `yellow`, `teal`, `gray`), `progress` (0 to 1), `detail`, `url` (opened on click, `http`, `https` or `file` only), `ttl` (seconds without news before it disappears, 10 minutes by default) and `state` (`running`, `done`, `failed`, or `end` to remove it without a word). A request coming from a web page (with an `Origin` header) is refused.
 
 ### Troubleshooting
 

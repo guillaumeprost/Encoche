@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Panneaux de la fenêtre de réglages, dans l'ordre de la barre latérale.
 enum SettingsPane: String, CaseIterable, Identifiable {
-    case general, home, activities, notifications, lockScreen
+    case general, tabs, home, activities, notifications, lockScreen
     case messages, music, calls, focusGuard, connections
     case claude, away
     case permissions, about
@@ -20,7 +20,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
 
     static var groups: [Group] {
         [
-            Group(id: "notch", title: nil, panes: [.general, .home, .activities, .notifications, .lockScreen]),
+            Group(id: "notch", title: nil, panes: [.general, .tabs, .home, .activities, .notifications, .lockScreen]),
             Group(id: "apps", title: String(localized: "Apps"), panes: [.messages, .music, .calls, .focusGuard, .connections]),
             Group(id: "claude", title: String(localized: "Claude"), panes: [.claude, .away]),
             Group(id: "app", title: String(localized: "Encoche"), panes: [.permissions, .about]),
@@ -30,6 +30,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .general: String(localized: "Général")
+        case .tabs: String(localized: "Onglets")
         case .home: String(localized: "Accueil")
         case .activities: String(localized: "Activités en direct")
         case .notifications: String(localized: "Notifications")
@@ -49,6 +50,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .general: "gearshape.fill"
+        case .tabs: "square.grid.2x2.fill"
         case .home: "house.fill"
         case .activities: "waveform"
         case .notifications: "bell.badge.fill"
@@ -68,6 +70,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     var color: Color {
         switch self {
         case .general, .about: .gray
+        case .tabs: .cyan
         case .home, .connections: .blue
         case .activities, .claude: .orange
         case .notifications: .red

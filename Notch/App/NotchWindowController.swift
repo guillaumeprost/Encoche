@@ -416,6 +416,7 @@ final class NotchWindowController {
         if !open {
             viewModel.holdOpen = false
             bluetooth.hideBatteries()
+            settings.leaveDisabledTab()
         }
         panel.ignoresMouseEvents = !open
         if open {

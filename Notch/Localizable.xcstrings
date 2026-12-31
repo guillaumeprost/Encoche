@@ -10324,6 +10324,26 @@
           }
         }
       }
+    },
+    "Onglets" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tabs"
+          }
+        }
+      }
+    },
+    "L'Accueil est toujours affiché. Calendrier, Rappels, ClickUp, Musique et Claude n'apparaissent que s'ils servent : app ouverte, lecture ou session en cours. Un onglet désactivé s'ouvre encore si une action y mène, comme un fichier déposé sur l'encoche." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Home is always shown. Calendar, Reminders, ClickUp, Music and Claude only appear when they're useful: app open, something playing or a session running. A tab you turn off still opens if an action leads to it, like dropping a file on the notch."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

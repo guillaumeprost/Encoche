@@ -403,6 +403,21 @@ final class AppSettings {
         didSet { Self.save(tab.rawValue, as: "tab") }
     }
 
+    /// Onglets désactivés dans les réglages.
+    private(set) var disabledTabs: Set<NotchTab> = NotchTab.disabled(from: AppSettings.saved("disabledTabs", or: [])) {
+        didSet { Self.save(disabledTabs.map(\.rawValue).sorted(), as: "disabledTabs") }
+    }
+
+    func setTab(_ tab: NotchTab, enabled: Bool) {
+        if enabled { disabledTabs.remove(tab) } else { disabledTabs.insert(tab) }
+        leaveDisabledTab()
+    }
+
+    /// Retour à l'Accueil si l'onglet affiché est désactivé.
+    func leaveDisabledTab() {
+        if disabledTabs.contains(tab) { tab = .home }
+    }
+
     /// Réglage « Liquid Glass » de macOS (Réglages → Apparence, de Transparent à Teinté),
     /// entre 0 et 1. Le verre SwiftUI d'une fenêtre comme l'encoche ne l'applique pas
     /// de lui-même : on le lit et on teinte le verre en conséquence.
@@ -410,6 +425,7 @@ final class AppSettings {
     private var glassTintObservation: NSKeyValueObservation?
 
     init() {
+        leaveDisabledTab()
         // Suivi en direct quand le curseur bouge dans les Réglages.
         glassTintObservation = UserDefaults.standard.observe(\.NSGlassTintAmount, options: [.new]) { @Sendable [weak self] _, _ in
             Task { @MainActor in self?.refreshSystemGlassTint() }

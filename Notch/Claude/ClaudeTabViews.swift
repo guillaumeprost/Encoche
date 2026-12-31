@@ -276,6 +276,7 @@ struct ClaudeTabField: View {
     @Environment(ClaudeAsk.self) private var ask
     @Environment(NotchViewModel.self) private var vm
     @Environment(ClaudeNight.self) private var night
+    @Environment(\.colorScheme) private var colorScheme
     /// Destinataire choisi dans le menu (propre à chaque champ : accueil, onglet Claude).
     @Binding var target: ClaudeAsk.Target?
     /// Session visée quand rien n'a été choisi ; sans session, une nouvelle conversation.
@@ -321,13 +322,13 @@ struct ClaudeTabField: View {
             Group {
                 switch resolved {
                 case .session(let session):
-                    TextField("Répondre à \(session.title ?? session.projectName)…", text: $reply)
+                    field("Répondre à \(session.title ?? session.projectName)…", text: $reply)
                 case .newConversation:
-                    TextField("Nouvelle conversation dans Claude…", text: $reply)
+                    field("Nouvelle conversation dans Claude…", text: $reply)
                 case .newSession(let cwd):
-                    TextField("Que doit faire Claude Code dans \(ClaudeCodeSession.projectName(for: cwd)) ?", text: $reply)
+                    field("Que doit faire Claude Code dans \(ClaudeCodeSession.projectName(for: cwd)) ?", text: $reply)
                 case .quickQuestion:
-                    TextField("Question rapide à Claude…", text: $ask.question)
+                    field("Question rapide à Claude…", text: $ask.question)
                 }
             }
             .textFieldStyle(.plain)
@@ -377,6 +378,13 @@ struct ClaudeTabField: View {
         .animation(.snappy, value: feedback)
         .onChange(of: focused) { vm.holdOpen = focused }
         .onDisappear { vm.holdOpen = false }
+    }
+
+    /// Champ au texte indicatif de couleur explicite : sur le verre, celle par défaut peut sortir
+    /// sombre sur sombre.
+    private func field(_ placeholder: LocalizedStringKey, text: Binding<String>) -> some View {
+        let ink = colorScheme == .dark ? Color.white : .black
+        return TextField(placeholder, text: text, prompt: Text(placeholder).foregroundStyle(ink.opacity(0.55)))
     }
 
     /// Dossier d'une nouvelle session, choisi dans le Finder.
